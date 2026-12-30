@@ -2,7 +2,7 @@
 
 Run Windows programs made for **DEC Alpha** and programs and games made for the **NEC PC-98** on an ordinary x86-64 Linux PC, each in its own window, without setting up an emulated computer first.
 
-> **Status: just started (December 2026). Nothing runs yet.** The project is in its research and design stage, and there is nothing to install.
+> **Status: just started (December 2026).** The PC-98 side has a first working part, [pc98run](pc98run/README.md), which opens PC-98 disk images and programs with an emulator that you have installed. The Alpha side is still in research and design.
 
 ## The goal
 

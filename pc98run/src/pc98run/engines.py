@@ -413,7 +413,7 @@ class DosboxX(Engine):
         if len(job.floppies) < 2:
             return ""
         return ("All disks are loaded in drive A:. To change to the next one: "
-                "menu Drive, A, Swap floppy, or the host key (F11) with O. "
+                "menu Drive, A, Swap disk, or hold F12 and press O. "
                 "Drive B: stays empty.")
 
 
