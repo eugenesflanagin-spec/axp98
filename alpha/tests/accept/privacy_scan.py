@@ -36,14 +36,14 @@ SIZE_LIMIT = 64 << 20
 DEPTH = 3
 # names that say nothing about a person: these are looked for only where they form a path or an address
 EVERYDAY = {'user', 'root', 'admin', 'guest', 'linux', 'localhost', 'home', 'test', 'me', 'pc', 'desktop', 'laptop', 'computer'}
-PLACEHOLDER = r'(?:axp98|YOU|NAME|USER|USERNAME|you|yourname|\.\.\.|\$\w+|\$\{\w+\}|<\w+>)(?![\w.-])'
+PLACEHOLDER = r'(?:axp98|YOU|NAME|USER|USERNAME|you|me|yourname|\.\.\.|\$\w+|\$\{\w+\}|<\w+>)(?![\w.-])'
 NEVER_ALLOWED = {'word', 'title', 'secret', 'original', 'home-folder'}
 
 RULES = [(name, re.compile(pattern, flags)) for name, pattern, flags in (
     ('home-folder', r'/(?:var/)?home/(?!' + PLACEHOLDER + r')[\w.-][^\s/"\'`<>|:;,)\]}*$\\]*', 0),
     ('home-folder', r'(?<![\w.])/Users/(?!' + PLACEHOLDER + r')[\w.-][^\s/"\'`<>|:;,)\]}*$\\]*', 0),
     ('home-folder', r'\b[A-Za-z]:(?:\\{1,2}|/)(?:Users|Documents and Settings)(?:\\{1,2}|/)(?!' + PLACEHOLDER + r'|Public|All Users|Default)[^\s/"\'`<>|:;,)\]}*$\\]+', re.I),
-    ('home-folder', r'/(?:run/media|media)/(?!' + PLACEHOLDER + r')[\w.-]+', 0),
+    ('home-folder', r'(?<![\w%.)}-])/(?:run/media|media)/(?!' + PLACEHOLDER + r')[\w.-]+', 0),
     ('mail', r'\b[A-Za-z0-9][\w.+-]*@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b', 0),
     ('secret', r'-----BEGIN [A-Z ]*PRIVATE KEY', 0),
     ('secret', r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|glpat-[\w-]{20,}|xox[baprs]-[\w-]{10,}|AKIA[A-Z0-9]{16}|sk-[A-Za-z0-9_-]{30,})', 0),

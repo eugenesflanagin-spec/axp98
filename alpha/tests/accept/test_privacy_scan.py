@@ -92,6 +92,15 @@ class ScanTest(unittest.TestCase):
         for n, t in enumerate((j('/Us', 'ers/alice/x'), j('C:\\Us', 'ers\\alice\\x'), j('/run/me', 'dia/alice/DISK/x'))):
             self.found('home-folder', t, 'f%d' % n)
 
+    def test_media_inside_a_longer_path_is_no_drive(self):
+        self.clean(j('/titles/example/me', 'dia/Disk 01.d88 ') + j('%s/me', 'dia/Disk\n'))
+        self.found('home-folder', j('"/me', 'dia/alice/DISK"'), 'b')
+        self.found('home-folder', j('/mnt/old/ho', 'me/alice/x'), 'c')       # a copy of a home folder is one, too
+
+    def test_nobody_is_called_me(self):
+        self.clean(j('/ho', 'me/me/programs\n'))
+        self.found('home-folder', j('/ho', 'me/melanie/programs\n'), 'b')
+
     def test_computer_name(self):
         for n, t in enumerate(('host X7E\n', 'me@x7e:~$ ls\n', 'log_x7e_2.txt\n', '<x7e.local>\n')):
             self.found('word', t, 'f%d' % n)
