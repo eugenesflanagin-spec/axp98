@@ -6,6 +6,11 @@
 //! The functions in `rules` use only the trait. The adapter of the real engine can take them over with its own
 //! `build` and a free start disk.
 
+use std::{
+    collections::BTreeMap,
+    hash::{DefaultHasher, Hasher},
+};
+
 use pc98_contract::{
     engine::{
         Build, Disk, Drive, Engine, EngineEvent, ErrorKind, ImageKind, MAX_EVENTS, MOUSE_LEFT, MachineJob, PadState,
@@ -60,9 +65,12 @@ fn run(engine: &mut dyn Engine, seconds: f64) {
     engine.run((engine.cpu_hz() * seconds) as u64);
 }
 
-fn sum(picture: &Picture) -> String {
+/// A short number for the points of a picture.
+fn sum(picture: &Picture) -> u64 {
     assert_eq!(picture.rgba.len(), picture.width * picture.height * 4);
-    sha256::hex(&picture.rgba)
+    let mut sum = DefaultHasher::new();
+    sum.write(&picture.rgba);
+    sum.finish()
 }
 
 fn row(engine: &dyn Engine, row: usize) -> String {
@@ -204,6 +212,102 @@ fn all_picture_sizes() {
             assert_eq!((point(0, y), point(639, y)), (&[255; 4][..], &[255; 4][..]));
         }
         press(&mut *engine, "f6");
+    }
+}
+
+/// The same number means the same picture. So only `run` and `restore` may change it, and the picture without text
+/// belongs to the same moment.
+#[test]
+fn between_two_pictures_nothing_moves() {
+    for f6 in 0..3 {
+        let mut engine = start(&MachineJob { model: Model::Pc9821As, ..job() });
+        for _ in 0..f6 {
+            press(&mut *engine, "f6");
+            run(&mut *engine, 0.1);
+        }
+        run(&mut *engine, 0.1);
+        let look = |engine: &dyn Engine| {
+            let (whole, graphics) = (engine.picture(), engine.graphics().unwrap());
+            assert_eq!((whole.width, whole.height, whole.number), (graphics.width, graphics.height, graphics.number));
+            assert_eq!(engine.text().unwrap().rows().count(), if whole.height == 480 { 30 } else { 25 });
+            (whole.number, whole.height, sum(&whole), sum(&graphics), engine.picture_hz().to_bits())
+        };
+        let before = look(&*engine);
+        for (name, _) in keys::KEYS {
+            press(&mut *engine, name);
+        }
+        assert_eq!(look(&*engine), before, "a key");
+        engine.mouse(50, 50, MOUSE_LEFT);
+        engine.pad(1, PadState { up: true, ..PadState::default() });
+        engine.paste(b"abc");
+        engine.eject(Drive::Fdd1).unwrap();
+        engine.insert(floppy(Drive::Fdd1, true)).unwrap();
+        engine.insert_cd(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").as_ref()).unwrap();
+        assert_eq!(look(&*engine), before, "an input");
+        let state = engine.snapshot().unwrap();
+        assert_eq!(look(&*engine), before, "a snapshot");
+        engine.restore(&state).unwrap();
+        let after = look(&*engine);
+        assert_eq!((after.1, after.2, after.3), (before.1, before.2, before.3), "the picture of the state");
+        run(&mut *engine, 0.1);
+        let next = look(&*engine);
+        assert!(next.0 > after.0 && next.1 != before.1 && next.2 != before.2, "now everything is seen");
+    }
+}
+
+#[test]
+fn a_number_never_means_two_pictures() {
+    let mut engine = start(&job());
+    let mut seen = BTreeMap::new();
+    let mut look = |engine: &dyn Engine| {
+        let picture = engine.picture();
+        let sum = sum(&picture);
+        assert_eq!(*seen.entry(picture.number).or_insert(sum), sum, "number {}", picture.number);
+    };
+    run(&mut *engine, 0.1);
+    look(&*engine);
+    let state = engine.snapshot().unwrap();
+    for step in 1..5 {
+        engine.mouse(step, 0, 0);
+        run(&mut *engine, 0.1);
+        look(&*engine);
+        engine.restore(&state).unwrap();
+        look(&*engine);
+    }
+}
+
+/// What is on a picture depends on the moment of the vertical blank and not on the end of the turn.
+#[test]
+fn pictures_are_equal_however_the_run_is_cut() {
+    let result = |cut: u64| {
+        let mut engine = start(&job());
+        let mut sums = Vec::new();
+        engine.run(3_000_000);
+        press(&mut *engine, "f6");
+        engine.eject(Drive::Fdd1).unwrap();
+        engine.insert(floppy(Drive::Fdd1, false)).unwrap();
+        // The disk is ready half a second later. Look at every picture around that moment and after it.
+        for _ in 0..80 {
+            let mut left = 150_000;
+            while left > 0 {
+                left -= engine.run(cut.min(left));
+            }
+            sums.push((engine.picture().number, engine.picture().height, sum(&engine.picture())));
+        }
+        press(&mut *engine, "f6");
+        press(&mut *engine, "f6");
+        let mut left = 5_000_000;
+        while left > 0 {
+            left -= engine.run(cut.min(left));
+        }
+        sums.push((engine.picture().number, engine.picture().height, sum(&engine.picture())));
+        sums
+    };
+    let whole = result(u64::MAX);
+    for cut in [150_000, 50_000, 7_777] {
+        for (one, other) in result(cut).iter().zip(&whole) {
+            assert_eq!(one, other, "in turns of {cut} cycles");
+        }
     }
 }
 

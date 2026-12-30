@@ -59,6 +59,10 @@ is switched on. `src/engine.rs` describes every call. The rules behind them:
   and events.
 - With a date in the job, equal calls at equal cycles give equal pictures, samples and disks. It does not matter how
   the cycles are cut into turns.
+- **The number of a picture tells whether it is new.** The same number always means the same picture, so a window sends
+  a picture to the graphics card only when the number has changed. Keys, mouse and disks change nothing on it before the
+  next `run`. `graphics` is the same picture without the text, with the same size and number. `text` is the text memory
+  at this moment and can be a little ahead of the picture.
 - The machine belongs to one thread, the one that built it.
 - **The engine writes to no file.** Disks are given as bytes, and what the program wrote is read back with
   `image_bytes`. An image to which nothing was written comes back unchanged, byte for byte.

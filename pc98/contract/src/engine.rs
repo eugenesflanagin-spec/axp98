@@ -132,7 +132,7 @@ pub struct Picture<'a> {
     pub height: usize,
     /// Red, green, blue and 255 for each point, row by row without gaps.
     pub rgba: Cow<'a, [u8]>,
-    /// Counts the pictures since the start. The same number means the same picture.
+    /// Counts the pictures since the start and never goes back. The same number means the same picture.
     pub number: u64,
 }
 
@@ -302,17 +302,20 @@ pub trait Engine {
     /// instruction is never cut in two. The caller subtracts them from the next turn.
     fn run(&mut self, cycles: u64) -> u64;
 
-    /// The picture of the last vertical blank. Nothing is drawn by this call.
+    /// The picture of the last vertical blank. Nothing is drawn by this call. Only [`run`](Self::run) and
+    /// [`restore`](Self::restore) bring another picture, and it has a higher number.
     fn picture(&self) -> Picture<'_>;
 
     /// Pictures in a second, from the clock of the video circuit. It changes when a program changes the mode.
     fn picture_hz(&self) -> f64;
 
-    /// The text screen. `None` when the engine cannot tell or the program has switched text off.
+    /// The text screen as it stands in memory now. It can be newer than [`picture`](Self::picture), which shows a new
+    /// character only after the next vertical blank. `None` when the engine cannot tell or the program has switched
+    /// text off.
     fn text(&self) -> Option<TextLayer>;
 
-    /// The picture of the same moment without the text, or `None` when the engine cannot tell. It may be drawn by
-    /// this call, so it is for tests and not for every picture.
+    /// The last [`picture`](Self::picture) without the text: the same moment, size and number. `None` when the engine
+    /// cannot tell. It may be drawn by this call, so it is for tests and not for every picture.
     fn graphics(&self) -> Option<Picture<'_>>;
 
     /// A key goes down, or up with bit 7 ([`keys`](crate::keys)).
@@ -365,6 +368,6 @@ pub trait Engine {
     fn snapshot(&mut self) -> Result<Vec<u8>>;
 
     /// Goes back to a state. After an error the machine is as it was. After a success every disk counts as written,
-    /// because it may differ from what was saved last.
+    /// because it may differ from what was saved last. If the picture changes at once, it gets a new number.
     fn restore(&mut self, state: &[u8]) -> Result<()>;
 }
