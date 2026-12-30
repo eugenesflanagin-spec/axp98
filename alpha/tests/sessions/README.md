@@ -44,5 +44,6 @@ $box $s/session.sh x11 $s/wine-tests.sh run/tests gdi32:dib opengl32:opengl
 ## What these tests do not show
 
 - **The graphics card is not used.** These sessions prove that the drivers work, not that anything is accelerated.
-- The Wayland desktop here is Wayfire. KWin cannot take part with pictures, because since version 6.8 it draws only when it has a graphics device.
+- The Wayland desktop here is Wayfire. KWin takes part only without pictures: the version tried here (6.8.3) did not draw in the box, where it finds no graphics device.
 - Printers and game controllers do not exist in the box.
+- A result that Alpha and i386 share in `wine-tests.sh` can still be wrong in both. The comparison only finds faults of the Alpha part.

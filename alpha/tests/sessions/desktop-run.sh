@@ -12,7 +12,6 @@
 # It uses its own Windows folder ($AXP98_DESKTOP/run/desktop-prefix) and never your Wine, your Proton or ~/.wine.
 #   AXP98_DESKTOP  work folder with build/ and src/ (the Wine of axp98). Needed.
 : "${AXP98_DESKTOP:?set AXP98_DESKTOP to the work folder}"
-here=$(dirname "$(readlink -f "$0")")
 yes=; x11=; gpu=; sound=; only=
 while :; do
     case $1 in
