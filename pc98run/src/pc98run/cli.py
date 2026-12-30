@@ -11,7 +11,8 @@ import subprocess
 import sys
 import time
 
-from . import (__version__, ask, detect, engines, profiles, titles, workdir)
+from . import (__version__, ask, detect, display, engines, profiles, titles,
+               workdir)
 
 OK, FAILED, USAGE, NO_ANSWER, CANNOT = 0, 1, 2, 3, 4
 
@@ -42,6 +43,10 @@ def parser():
     p.add_argument("--saves", choices=profiles.CHOICES["saves"],
                    help="where changes go: a private copy (the default for "
                         "most), an overlay over a folder, or the original")
+    p.add_argument("--display", choices=profiles.CHOICES["display"],
+                   help="use this display system instead of choosing one")
+    p.add_argument("--drawing", choices=profiles.CHOICES["drawing"],
+                   help="draw with the graphics driver or with the processor")
     p.add_argument("--drives", metavar="N[,N]",
                    help="numbers of the disks to insert at the start")
     p.add_argument("--no-siblings", action="store_true",
@@ -56,7 +61,9 @@ def parser():
     p.add_argument("--dry-run", action="store_true",
                    help="show what would be done and change nothing")
     p.add_argument("--info", action="store_true",
-                   help="show what the files are, then stop")
+                   help="show what the files are, or without files the "
+                        "display route and graphics driver of each emulator, "
+                        "then stop")
     p.add_argument("--list-engines", action="store_true",
                    help="show the known emulators, then stop")
     p.add_argument("--version", action="version",
@@ -69,6 +76,8 @@ def main(argv=None):
     try:
         if options.list_engines:
             return list_engines()
+        if options.info and not options.files:
+            return show_display(options)
         if not options.files:
             parser().print_usage(sys.stderr)
             return USAGE
@@ -93,6 +102,28 @@ def list_engines():
             engine.name, engine.label,
             engine.command() or "not installed",
             "" if engine.tested else "  (untested)"))
+    return OK
+
+
+def show_display(options):
+    """Which way each emulator's window takes to the screen."""
+    offered = display.session()
+    common = profiles.common()
+    print("session:       " + (", ".join(offered) or "none"))
+    print("OpenGL driver: %s" % display.driver())
+    for engine in engines.ENGINES:
+        job = engines.Job(engine.name, "")
+        job.display = options.display or common.get("display", "auto")
+        job.drawing = options.drawing or common.get("drawing", "auto")
+        print("\n%s%s" % (engine.label, "" if engine.command() else
+                          " (not installed)"))
+        try:
+            view = engine.view(job)
+        except engines.EngineError as error:
+            print("  %s" % error)
+            continue
+        print("  display: " + view.route_text)
+        print("  drawing: " + view.drawing_text)
     return OK
 
 
@@ -146,6 +177,7 @@ class Run:
         self.title = titles.from_paths(options.files,
                                        not options.no_siblings)
         self.profile = profiles.load(self.title.title_id, self.title.source)
+        self.common = profiles.common()
         self.work = workdir.Work(profiles.title_folder(self.profile.title_id))
         self.notes = list(self.title.notes)
         self.unsettled = []
@@ -153,18 +185,19 @@ class Run:
     # ---- settings
 
     def setting(self, key, default=""):
-        """Command line first, then the profile, then the default."""
+        """Command line first, then the title's profile, then settings.ini,
+        then the default."""
         value = getattr(self.options, key, None)
         if value:
             if self.options.remember:
                 self.profile.set(key, value)
             return value
-        value = self.profile.get(key) or default
+        value = self.profile.get(key) or self.common.get(key) or default
         allowed = profiles.CHOICES.get(key)
         if allowed and value and value not in allowed and key != "speed":
             raise engines.EngineError(
-                "the profile %s has %s = %s; use one of: %s" % (
-                    self.profile.path, key, value, ", ".join(allowed)))
+                "%s = %s in %s or settings.ini is not known; use one of: %s"
+                % (key, value, self.profile.path, ", ".join(allowed)))
         return value
 
     def question(self, text, choices):
@@ -182,6 +215,8 @@ class Run:
         job = engines.Job(self.title.name, "")
         job.speed = self.setting("speed", "normal")
         job.sound = self.setting("sound", "86")
+        job.display = self.setting("display", "auto")
+        job.drawing = self.setting("drawing", "auto")
         if self.title.root:
             self.choose_program(job)
             self.choose_platform(job)
@@ -207,6 +242,9 @@ class Run:
             self.notes.append("%d disks: %s" % (len(job.floppies), help_text))
         if self.dry:
             return self.show(plan, engine, steps, job)
+        if not plan.view.route:
+            raise engines.EngineError("no window can be opened. Display: "
+                                      + plan.view.route_text)
         for step in steps:
             step[1]()
         plan.write()
@@ -428,6 +466,8 @@ class Run:
             print("font:    %s from %s" % (name, source))
         for key, value in plan.environment.items():
             print("setting: %s=%s" % (key, value))
+        print("display: " + plan.view.route_text)
+        print("drawing: " + plan.view.drawing_text)
         print("command: " + shlex.join(plan.command))
         for name, text in plan.files.items():
             print("\n--- %s\n%s" % (os.path.join(plan.folder, name),

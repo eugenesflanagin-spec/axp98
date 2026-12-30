@@ -13,7 +13,7 @@ import re
 import shutil
 from dataclasses import dataclass, field
 
-from . import detect
+from . import detect, display
 
 CLOCK = {"slow": 4, "normal": 8, "fast": 20}           # x 2.4576 MHz
 CYCLES = {"slow": 5000, "normal": 15000, "fast": 40000}
@@ -30,7 +30,7 @@ OUTLINE_FONTS = ("/usr/share/fonts/OTF/ipagp.ttf",
                  "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
                  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
 
-FLOPPY, HARD_DISK, FOLDER = "floppy", "hard-disk", "folder"
+APP_ID = "pc98run"            # also the name of the .desktop file
 
 
 class EngineError(Exception):
@@ -55,6 +55,18 @@ class Job:
     speed: str = "normal"
     sound: str = "86"
     extras: dict = field(default_factory=dict)
+    display: str = "auto"                     # or "x11", "wayland"
+    drawing: str = "auto"                     # or "gpu", "software"
+
+
+@dataclass
+class View:
+    """How the window reaches the screen."""
+    route: str = ""                           # "x11", "wayland" or "" (none)
+    route_text: str = ""
+    gpu: bool = False
+    drawing_text: str = ""
+    notes: list = field(default_factory=list)
 
 
 @dataclass
@@ -68,6 +80,7 @@ class Plan:
     folders: list = field(default_factory=list)
     environment: dict = field(default_factory=dict)
     notes: list = field(default_factory=list)
+    view: View = field(default_factory=View)
 
     def write(self):
         for name in [self.folder] + self.folders:
@@ -149,6 +162,53 @@ class Engine:
         """How to change floppies while the title runs."""
         return ""
 
+    def routes(self):
+        """Display systems this engine can use, the preferred one first."""
+        return (display.X11,)
+
+    can_use_gpu = False
+
+    def view(self, job):
+        """Choose the display route and the way of drawing."""
+        view, offered = View(), display.session()
+        able = [route for route in self.routes() if route in offered]
+        if job.display != "auto":
+            if job.display not in self.routes():
+                raise EngineError("%s has no %s support; it can use: %s" % (
+                    self.label, job.display, ", ".join(self.routes())))
+            able = [route for route in able if route == job.display]
+        view.route = able[0] if able else ""
+        if view.route:
+            view.route_text = "X11, through Xwayland in this Wayland session" \
+                if view.route == display.X11 and display.WAYLAND in offered \
+                else {"x11": "X11", "wayland": "Wayland"}[view.route]
+        elif offered:
+            view.route_text = "none: %s needs %s, and this session offers " \
+                "only %s. Installing Xwayland usually helps" % (
+                    self.label, " or ".join(self.routes()),
+                    ", ".join(offered))
+        else:
+            view.route_text = "none: there is no graphical session here"
+        if not self.can_use_gpu:
+            view.drawing_text = "software: %s draws and scales with the " \
+                "processor; it has no GPU output" % self.label
+            if job.drawing == "gpu":
+                view.notes.append(view.drawing_text)
+            return view
+        if job.drawing == "software":
+            view.drawing_text = "software, as asked"
+            return view
+        found = display.driver()
+        view.gpu = found.usable or job.drawing == "gpu"
+        view.drawing_text = ("OpenGL: %s" if view.gpu else
+                             "software; OpenGL driver: %s") % found
+        if not found.usable:
+            view.notes.append("no working graphics driver was found (%s); "
+                              "%s" % (found, "OpenGL is used anyway, as asked"
+                                      if view.gpu else
+                                      "the picture is drawn by the processor"))
+        return view
+
     def _formats(self, job):
         wrong = sorted(job.formats - self.formats)
         return "%s cannot open %s images" % (self.label, ", ".join(wrong)) \
@@ -165,6 +225,11 @@ class NekoProject(Engine):
     section = ""
     outline_font = False
 
+    def private_home(self, job):
+        """Both programs also look for menu settings (`gtkrc`, `accels`)
+        beside the user's own configuration, so point them elsewhere."""
+        raise NotImplementedError
+
     def refuses(self, job):
         if job.root:
             return "%s starts disk images, not programs in a folder" \
@@ -179,7 +244,8 @@ class NekoProject(Engine):
             "pc_model": "VX", "clk_base": "2457600",
             "clk_mult": str(_number(job.speed, CLOCK, 1, 255)),
             "ExMemory": "13", "SNDboard": self.SOUND[job.sound],
-            "Seek_Snd": "false", "s_NOWAIT": "false", "e_resume": "false"}
+            "Seek_Snd": "false", "s_NOWAIT": "false", "e_resume": "false",
+            "np2title": _window_title(job)}
         for number, path in enumerate(job.hard_disks[:2], 1):
             settings["HDD%dFILE" % number] = _checked(path)
         inserted = job.drives or job.floppies[:2]
@@ -199,10 +265,15 @@ class NekoProject(Engine):
             links["default.ttf"] = outline
         else:
             notes.append("no Japanese font was found; text may be missing")
+        view = self.view(job)
+        # GTK's own options set what a task bar uses to find the icon.
         return Plan(self.name, [self.command() or self.programs[0],
+                                "--name=" + APP_ID, "--class=" + APP_ID,
                                 "--config",
                                 os.path.join(job.folder, "np2rc")] + inserted,
-                    job.folder, {"np2rc": text}, links, fonts, notes=notes)
+                    job.folder, {"np2rc": text}, links, fonts,
+                    folders=["settings"], environment=self.private_home(job),
+                    notes=notes + view.notes, view=view)
 
     def disk_help(self, job):
         if len(job.floppies) < 2:
@@ -219,12 +290,27 @@ class Xnp21kai(NekoProject):
     formats = frozenset({"D88", "FDI", "HDM", "NFD", "VFDD", "DCP", "FIM",
                          "HDB", "HDI", "NHD", "THD"})
 
+    def private_home(self, job):
+        return {"XDG_CONFIG_HOME": os.path.join(job.folder, "settings")}
+
 
 class Xnp2(NekoProject):
     name, label = "xnp2", "Neko Project II (xnp2)"
     programs = ("xnp2",)
     section = "NekoProjectII"
     formats = frozenset({"D88", "FDI", "HDM", "HDI", "NHD", "THD"})
+
+    def private_home(self, job):
+        # It only knows ~/.np2. Everything else that is found through the
+        # home folder keeps its usual place.
+        home = os.path.expanduser("~")
+        kept = {"XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share",
+                "XDG_CACHE_HOME": ".cache", "XAUTHORITY": ".Xauthority",
+                "GTK2_RC_FILES": ".gtkrc-2.0"}
+        out = {"HOME": os.path.join(job.folder, "settings")}
+        for name, place in kept.items():
+            out[name] = os.environ.get(name) or os.path.join(home, place)
+        return out
 
 
 # ---------------------------------------------------------------- DOSBox-X
@@ -233,6 +319,7 @@ class DosboxX(Engine):
     name, label = "dosbox-x", "DOSBox-X"
     programs = ("dosbox-x",)
     formats = frozenset({"D88", "FDI", "HDM", "NFD", "HDI", "NHD"})
+    can_use_gpu = True
     BOARD = {"26k": "board26k", "86": "board86", "86+26k": "board86",
              "none": "off"}
 
@@ -243,9 +330,12 @@ class DosboxX(Engine):
 
     def plan(self, job):
         pc98 = job.platform == detect.PC98
+        view = self.view(job)
         swaps = len(job.floppies) > 1
         settings = {
-            "sdl": {"showmenu": "true" if swaps else "false"},
+            "sdl": {"showmenu": "true" if swaps else "false",
+                    "output": "opengl" if view.gpu else "surface",
+                    "titlebar": _window_title(job), "showbasic": "false"},
             "dosbox": {"machine": "pc98" if pc98 else "svga_s3",
                        "fastbioslogo": "true", "startbanner": "false",
                        "quit warning": "false", "memsize": "14",
@@ -274,12 +364,22 @@ class DosboxX(Engine):
                                 "-nopromptfolder", "-fastlaunch"],
                     job.folder,
                     environment={"XDG_CONFIG_HOME":
-                                 os.path.join(job.folder, "settings")},
-                    folders=["settings"])
+                                 os.path.join(job.folder, "settings"),
+                                 "SDL_VIDEO_X11_WMCLASS": APP_ID,
+                                 "SDL_VIDEO_WAYLAND_WMCLASS": APP_ID},
+                    folders=["settings"], notes=list(view.notes), view=view)
+        if view.route:
+            plan.environment["SDL_VIDEODRIVER"] = view.route
         lines = self._disks(job) if not job.root else self._folder(job, plan)
         text += "[autoexec]\n@echo off\n" + "\n".join(lines) + "\n"
         plan.files["dosbox-x.conf"] = text
         return plan
+
+    def routes(self):
+        """The usual build uses SDL 1 and with it X11. A build with SDL 2
+        can also open a Wayland window."""
+        return (display.X11, display.WAYLAND) if _uses_sdl2(self.command()) \
+            else (display.X11,)
 
     def _folder(self, job, plan):
         # A link keeps odd characters in the real path out of the batch lines.
@@ -317,6 +417,19 @@ class DosboxX(Engine):
                 "Drive B: stays empty.")
 
 
+def _uses_sdl2(program):
+    try:
+        with open(program, "rb") as handle:
+            head = handle.read(1 << 20)        # library names are near the top
+    except OSError:
+        return False
+    return b"libSDL2-2.0.so" in head
+
+
+def _window_title(job):
+    return re.sub(r"[\x00-\x1f]", " ", job.name)[:60].strip() or "PC-98"
+
+
 def _start_lines(program, arguments):
     folder, _, name = program.replace("\\", "/").rpartition("/")
     for part in (folder, name, arguments):
@@ -337,6 +450,7 @@ class Neetan(Engine):
     programs = ("neetan",)
     formats = frozenset({"D88", "FDI", "HDM", "NFD", "HDI", "NHD", "THD"})
     tested = False
+    can_use_gpu = True
     MACHINE = {"slow": "PC9801VX", "normal": "PC9801RA", "fast": "PC9821AS"}
 
     def refuses(self, job):
@@ -366,7 +480,17 @@ class Neetan(Engine):
             command += ["--hdd%d" % number, path]
         return Plan(self.name, command, job.folder,
                     {"neetan.conf": "# written by pc98run\n"},
-                    notes=["the Neetan adapter is untested"])
+                    notes=["the Neetan adapter is untested"],
+                    view=self.view(job))
+
+    def routes(self):
+        return display.WAYLAND, display.X11
+
+    def view(self, job):
+        view = super().view(job)
+        view.drawing_text = "chosen by Neetan itself (untested)"
+        view.notes = []
+        return view
 
     def disk_help(self, job):
         if len(job.floppies) < 2:

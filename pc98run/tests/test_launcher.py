@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, os.pardir, "src")]
 
 import builders as b  # noqa: E402
-from pc98run import (ask, cli, detect, engines, profiles, siblings,  # noqa
+from pc98run import (ask, cli, detect, display, engines, profiles, siblings,  # noqa
                      titles, workdir)
 
 DOS = {"IO.SYS": b"io", "MSDOS.SYS": b"dos", "COMMAND.COM": b"c",
@@ -50,10 +50,10 @@ class Home(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {
             "XDG_CONFIG_HOME": self.base + "/config",
             "XDG_DATA_HOME": self.base + "/data", "HOME": self.base,
-            "PATH": self.bin})
+            "PATH": self.bin, "DISPLAY": ":pc98run-test"})
         patch.start()
         self.addCleanup(patch.stop)
-        for name in ("DISPLAY", "WAYLAND_DISPLAY"):
+        for name in ("WAYLAND_DISPLAY",):
             os.environ.pop(name, None)
 
     def install(self, *names, script="exit 0"):
@@ -205,6 +205,76 @@ class Engines(Home):
             + b"x" * 100
         self.assertEqual(int.from_bytes(
             engines.complete_bitmap(font)[34:38], "little"), 100)
+
+
+class View(Home):
+    """Display route and way of drawing, with a pretended session."""
+
+    GOOD = display.Driver("Some Card", "4.6")
+    SOFT = display.Driver("llvmpipe (LLVM)", "4.6")
+
+    def view(self, engine, session, driver=GOOD, **settings):
+        self.install("dosbox-x", "xnp21kai")
+        job = engines.Job("T", self.base + "/engine")
+        for key, value in settings.items():
+            setattr(job, key, value)
+        with mock.patch.object(display, "session", return_value=session), \
+                mock.patch.object(display, "driver", return_value=driver):
+            return engines.BY_NAME[engine].view(job)
+
+    def test_routes(self):
+        self.assertEqual(self.view("xnp21kai", ["x11"]).route_text, "X11")
+        both = self.view("dosbox-x", ["wayland", "x11"])
+        self.assertEqual(both.route, "x11")
+        self.assertIn("Xwayland", both.route_text)
+        only = self.view("xnp21kai", ["wayland"])
+        self.assertEqual(only.route, "")
+        self.assertIn("Xwayland", only.route_text)
+        with self.assertRaisesRegex(engines.EngineError, "no wayland"):
+            self.view("xnp21kai", ["wayland", "x11"], display="wayland")
+
+    def test_build_with_sdl2_can_use_wayland(self):
+        self.install("dosbox-x", script="# libSDL2-2.0.so.0")
+        with mock.patch.object(self, "install"):
+            view = self.view("dosbox-x", ["wayland", "x11"],
+                             display="wayland")
+        self.assertEqual(view.route, "wayland")
+
+    def test_drawing(self):
+        self.assertTrue(self.view("dosbox-x", ["x11"]).gpu)
+        soft = self.view("dosbox-x", ["x11"], self.SOFT)
+        self.assertFalse(soft.gpu)
+        self.assertIn("processor", soft.notes[0])
+        self.assertTrue(self.view("dosbox-x", ["x11"], self.SOFT,
+                                  drawing="gpu").gpu)
+        self.assertFalse(self.view("dosbox-x", ["x11"],
+                                   drawing="software").gpu)
+        self.assertFalse(self.view("xnp21kai", ["x11"]).gpu)
+
+    def test_info_and_common_settings(self):
+        os.makedirs(self.base + "/config/pc98run")
+        with open(self.base + "/config/pc98run/settings.ini", "w",
+                  encoding="utf-8") as out:
+            out.write("[run]\ndrawing = software\n")
+        self.install("dosbox-x")
+        code, out, _ = self.run_cli("--info")
+        self.assertEqual(code, 0)
+        self.assertIn("software, as asked", out)
+
+    def test_no_session(self):
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.install("xnp21kai")
+        del os.environ["DISPLAY"]
+        code, _, err = self.run_cli("--no-ask", path)
+        self.assertEqual(code, cli.CANNOT)
+        self.assertIn("no graphical session", err)
+
+    def test_own_settings_of_the_user_are_not_reached(self):
+        job = engines.Job("T", "/private")
+        for name in ("xnp21kai", "xnp2", "dosbox-x"):
+            env = engines.BY_NAME[name].plan(job).environment
+            place = env["HOME" if name == "xnp2" else "XDG_CONFIG_HOME"]
+            self.assertEqual(place, "/private/settings")
 
 
 class Running(Home):

@@ -15,6 +15,8 @@ CHOICES = {
     "saves": ("auto", "copy", "overlay", "original"),
     "speed": ("slow", "normal", "fast"),       # or a number
     "sound": ("26k", "86", "86+26k", "none"),
+    "display": ("auto", "x11", "wayland"),
+    "drawing": ("auto", "gpu", "software"),
 }
 
 
@@ -93,6 +95,16 @@ class Profile:
             self.data.write(out)
         os.replace(temporary, self.path)
         self.changed = False
+
+
+def common():
+    """The user's own defaults for all titles: settings.ini, [run]."""
+    parser = _parser()
+    path = os.path.join(config_home(), "settings.ini")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", errors="surrogateescape") as handle:
+            parser.read_file(handle)
+    return dict(parser.items("run")) if parser.has_section("run") else {}
 
 
 def _parser():
