@@ -95,7 +95,7 @@ class Wine:
         self.procs = []
         if screen:
             os.makedirs('/tmp/.X11-unix', mode=0o1777, exist_ok=True)
-            self.procs.append(subprocess.Popen(['Xvfb', ':7', '-screen', '0', '1024x768x24', '-nolisten', 'tcp'],
+            self.procs.append(subprocess.Popen(['Xvfb', ':7', '-screen', '0', '1600x1200x24', '-nolisten', 'tcp'],
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             self.env['DISPLAY'] = ':7'
             for _ in range(100):
@@ -199,10 +199,19 @@ class Program:
     def shot(self, name=None):
         from PIL import Image
         path = OUT + '/%s.png' % (name or self.name)
-        subprocess.run(['import', '-window', self.win, path], env=self.w.env, stderr=subprocess.DEVNULL)
-        if not os.path.exists(path):
+        # the part of the screen where the window is: an open menu is a window of its own and would be black otherwise
+        x, y, width, height = self.geo()
+        whole = OUT + '/screen.png'
+        subprocess.run(['import', '-window', 'root', whole], env=self.w.env, stderr=subprocess.DEVNULL)
+        if not os.path.exists(whole) or not width:
             return None
-        return Image.open(path).convert('RGB')
+        im = Image.open(whole).convert('RGB')
+        os.remove(whole)
+        if x < 0 or y < 0 or x + width > im.width or y + height > im.height:
+            raise RuntimeError('the window is not completely on the screen: %s' % ((x, y, width, height),))
+        im = im.crop((x, y, x + width, y + height))
+        im.save(path)
+        return im
 
     def key(self, *keys, pause=0.4):
         self.w.x('xdotool', 'key', *keys)
@@ -544,14 +553,14 @@ def m05():
     w.close()
 
 
-def standing_clock():
+def standing_clock(slow=10000):
     """the same date and time for each program, see src/fixedtime.c"""
-    with open('/proc/uptime') as f:
-        return {'LD_PRELOAD': OWN + '/fixedtime.so', 'FIXED_TIME': '1767348672', 'FIXED_START': f.read().split('.')[0]}
+    return {'LD_PRELOAD': OWN + '/fixedtime.so', 'FIXED_TIME': '1767348672', 'FIXED_START': str(int(time.monotonic())), 'FIXED_SLOW': str(slow)}
 
 
-def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=False, ends=0, close=None):
+def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=False, at=None, ends=0, close=None):
     """Starts the Alpha program and its i386 build, does the same steps in both and compares every picture.
+    clock: both get the same date and time. at: the time runs, and the first picture is taken so many seconds after the start.
     steps(prog, shot) gets the program and a function that takes a picture under a name."""
     a, i = ORIG + '/%s.exe' % name, REF + '/%s.exe' % name
     pics = {}
@@ -569,7 +578,8 @@ def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=
         if clock:                                     # the desktop process of Wine has to start with the normal clock
             other = Program(w, OWN + '/i386/msgbox.exe', 'other')
             time.sleep(1)
-        p = Program(w, exe, '%s-%s' % (name, arch), env=standing_clock() if clock else None)
+        env = standing_clock(1 if at else 10000) if clock else None
+        p = Program(w, exe, '%s-%s' % (name, arch), env=env)
         ok = check('%s.%s.%s.window' % (m, name, arch), 'original %s, %s: its window appears' % (name, arch),
                    bool(p.win) and re.search(title, p.title()) is not None, p.title() if p.win else 'no window, exit code %s' % p.p.poll(), p.ms)
         if not ok:
@@ -577,7 +587,7 @@ def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=
             if other:
                 other.kill()
             continue
-        time.sleep(1.5)
+        time.sleep(1.5 if not at else max(0, int(env['FIXED_START']) + at - time.monotonic()))
         if arch == 'alpha':
             check('%s.%s.machine' % (m, name), 'original %s: the process runs Alpha code' % name, machine(exe) == 0x184 and is_alpha(p)[0],
                   'machine 0x%x, %s' % (machine(exe), is_alpha(p)[1]))
@@ -794,7 +804,8 @@ def m08():
         check('m08.sol.%s.turn' % arch, 'sol, %s: a click on the pile turns cards' % arch, n > 100, '%s pixels changed in %s' % (n, box))
         shot('turned')
     open_both(w, 'sol', sol, r'^Solitaire', clock=True)
-    open_both(w, 'clock', lambda p, shot, arch: None, r'^Clock', clock=True)
+    # clock waits for the next full second before it opens its window, so here the time runs; both pictures show the same second
+    open_both(w, 'clock', lambda p, shot, arch: None, r'^Clock', clock=True, at=20.5)
     for name, why in (('charmap', 'reported by the builder as without a window'), ('cmd /c with a script', 'no check yet')):
         skip('m08.' + name.split()[0], name, why)
     for part, why in (('double-click, launcher, messages', 'packages WP9 and WP10'), ('printing, 200 % scaling, second monitor, sound, Japanese input', 'package WP7'),
