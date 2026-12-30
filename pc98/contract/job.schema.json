@@ -7,6 +7,8 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "title", "title_folder", "machine"],
+  "if": {"required": ["cd"]},
+  "then": {"properties": {"machine": {"properties": {"model": {"enum": ["pc9821as", "pc9821ap"]}}}}},
   "properties": {
     "format": {"const": 1},
     "title": {
@@ -38,7 +40,7 @@
       "required": ["model", "boot"],
       "properties": {
         "model": {
-          "description": "slow is pc9801vx, normal is pc9801ra, fast is pc9821ap or pc9821as. A CD or a hard disk with 512-byte sectors needs pc9821as or pc9821ap.",
+          "description": "slow is pc9801vx, normal is pc9801ra, fast is pc9821ap or pc9821as. A CD or a hard disk with 512-byte sectors needs pc9821as or pc9821ap. The CD is checked here and by pc98play; the sectors are known only when the image is opened.",
           "enum": ["pc9801vm", "pc9801vx", "pc9801rs", "pc9801ra", "pc9821as", "pc9821ap"]
         },
         "mhz": {
@@ -124,7 +126,7 @@
       }
     },
     "cd": {
-      "description": "A CD image, opened for reading only.",
+      "description": "A CD image, opened for reading only. Only with the models pc9821as and pc9821ap; the others have no CD drive.",
       "type": "object",
       "additionalProperties": false,
       "required": ["file", "label"],

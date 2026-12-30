@@ -11,7 +11,7 @@ use std::{
 
 use crate::{
     engine::{Disk, Drive, MachineJob},
-    form::{Form, FormError, Item, Out, Word, words},
+    form::{Form, FormError, Item, Out, Word, proven, words},
     json::{self, Value},
     keys,
 };
@@ -101,6 +101,13 @@ words! {
         Pc9821As = "pc9821as",
         /// Faster 486: `fast`.
         Pc9821Ap = "pc9821ap",
+    }
+}
+
+impl Model {
+    /// Only the PC-9821 models have a CD drive.
+    pub fn has_cd_drive(self) -> bool {
+        matches!(self, Self::Pc9821As | Self::Pc9821Ap)
     }
 }
 
@@ -540,12 +547,17 @@ impl Job {
         }
         job.control = all.optional("control", read_control)?;
         all.end()?;
-        job.check()?;
+        job.fits_together()?;
         Ok(job)
     }
 
-    /// Checks what one field alone cannot tell. [`from_json`](Self::from_json) has done this already.
+    /// Checks everything that [`from_json`](Self::from_json) checks, for a job that was made in Rust.
     pub fn check(&self) -> Form<()> {
+        self.to_json().map(|_| ())
+    }
+
+    /// Checks what one field alone cannot tell.
+    fn fits_together(&self) -> Form<()> {
         let fail = |place: String, reason: &str| Err(FormError::new(place, reason));
         for (at, floppy) in self.floppies.iter().enumerate() {
             let before = &self.floppies[..at];
@@ -560,6 +572,10 @@ impl Job {
             if self.hard_disks[..at].iter().any(|other| other.drive == disk.drive) {
                 return fail(format!("hard_disks[{at}].drive"), "already has a hard disk");
             }
+        }
+        if self.cd.is_some() && !self.machine.model.has_cd_drive() {
+            let models = Model::WORDS.iter().filter(|(_, model)| model.has_cd_drive()).map(|(word, _)| *word);
+            return fail("cd".into(), &format!("needs a CD drive: machine.model {}", crate::form::one_of(models)));
         }
         if self.folder.is_some() && self.folder_drive().is_none() {
             return fail("folder".into(), "needs a hard-disk drive, and both are taken");
@@ -618,8 +634,14 @@ impl Job {
         }
     }
 
-    /// The job as a file. Everything is written, defaults too.
-    pub fn to_json(&self) -> Value {
+    /// The job as a file. Everything is written, defaults too. A job that pc98play would refuse is an error here.
+    pub fn to_json(&self) -> Form<Value> {
+        let value = self.write();
+        let read = Self::from_json(value.line().as_bytes());
+        proven(self, value, read)
+    }
+
+    fn write(&self) -> Value {
         let list = |items: &[PathBuf]| items.iter().map(Value::from).collect::<Vec<_>>();
         Out::default()
             .put("format", JOB_FORMAT)
@@ -889,7 +911,7 @@ fn read_input(item: &Item, default: Input) -> Form<Input> {
 
 impl Input {
     fn to_json(&self) -> Value {
-        let map = self.pad_keys.iter().map(|(button, code)| (button.clone(), keys::name(*code).unwrap_or("").into()));
+        let map = self.pad_keys.iter().map(|(button, code)| (button.clone(), key_name(*code).into()));
         Out::default()
             .put("keys", self.keys)
             .put("panel_key", &self.panel_key)
@@ -905,6 +927,11 @@ pub(crate) fn key_code(item: &Item) -> Form<u8> {
         Some(code) => Ok(code),
         None => item.fail("is not the name of a PC-98 key; the list is in src/keys.rs"),
     }
+}
+
+/// The name for a scan code, or an empty text, which [`key_code`] refuses.
+pub(crate) fn key_name(code: u8) -> &'static str {
+    if code & keys::RELEASED == 0 { keys::name(code).unwrap_or("") } else { "" }
 }
 
 fn read_roms(item: &Item) -> Form<RomFiles> {

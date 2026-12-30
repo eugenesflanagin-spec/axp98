@@ -6,14 +6,14 @@
 //! The panel gives the same [`Command`]s inside the program that a test sends over the socket, so a test goes the way
 //! that a user goes.
 
-use std::path::PathBuf;
+use std::{fmt::Display, path::PathBuf};
 
 use crate::{
     engine::{Drive, PadState},
-    form::{Form, FormError, Item, Out, Word, words},
+    form::{Form, FormError, Item, Out, Word, proven, words},
     job::{self, BootDevice, DiskSpeed, KeyMode, Language, PadMode, Shape},
     json::{self, Value},
-    keys::{self, MouseButton, PadPart},
+    keys::{MouseButton, PadPart},
     text::TextLayer,
 };
 
@@ -22,6 +22,31 @@ pub const CONTROL_FORMAT: u32 = 1;
 
 /// The longest line on the socket, line end included.
 pub const LONGEST_LINE: usize = 1 << 20;
+
+/// The digits of a physical address in an event: all 32 bits, because the 386 and 486 models can use them.
+const ADDRESS: usize = 8;
+
+/// The longest text that [`reason`] makes, in characters.
+const LONGEST_REASON: usize = 1000;
+
+/// Makes the `reason` of an event out of any text, for example from an error of the system: one line, not empty and not
+/// too long. An answer must never be missing because its reason could not be sent.
+pub fn reason(why: impl Display) -> String {
+    let text: String = why.to_string().chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    match text.trim().char_indices().nth(LONGEST_REASON) {
+        Some((end, _)) => format!("{}...", &text.trim()[..end]),
+        None if text.trim().is_empty() => "no reason is known".into(),
+        None => text.trim().to_owned(),
+    }
+}
+
+/// Reads a line of the socket, given without its line end.
+fn parse_line(line: &[u8]) -> Form<Value> {
+    if line.len() >= LONGEST_LINE {
+        return Err(FormError::new("", format!("is longer than the {LONGEST_LINE} bytes that a line may have")));
+    }
+    Ok(json::parse(line)?)
+}
 
 /// Exit codes of `pc98play`. They are those of `pc98run`.
 pub mod exit {
@@ -282,7 +307,7 @@ fn put_words<T: Word>(words: &[T]) -> Value {
 impl Order {
     /// Reads one line from the socket.
     pub fn from_json(line: &[u8]) -> Form<Self> {
-        let value = json::parse(line)?;
+        let value = parse_line(line)?;
         let mut all = Item::root(&value).fields()?;
         let id = all.optional("id", |item| item.whole(0..=i64::from(u32::MAX)))?;
         let name = all.need("command")?;
@@ -351,13 +376,18 @@ impl Order {
         Ok(Self { id, command })
     }
 
-    /// The order as one line for the socket, without the line end.
-    pub fn to_line(&self) -> String {
+    /// The order as one line for the socket, without the line end. An order that the other side would refuse is an
+    /// error here.
+    pub fn to_line(&self) -> Form<String> {
+        let line = self.write();
+        let read = Self::from_json(line.as_bytes());
+        proven(self, line, read)
+    }
+
+    fn write(&self) -> String {
         let order = |name: &str| Out::default().some("id", self.id).put("command", name);
         match &self.command {
-            Command::Key { key, action } => {
-                order("key").put("key", keys::name(*key).unwrap_or("")).put("action", *action)
-            }
+            Command::Key { key, action } => order("key").put("key", job::key_name(*key)).put("action", *action),
             Command::Mouse { dx, dy, buttons } => {
                 order("mouse").put("dx", f64::from(*dx)).put("dy", f64::from(*dy)).put("buttons", put_words(buttons))
             }
@@ -433,7 +463,7 @@ pub enum Event {
     },
     /// The device of the job has nothing to start.
     NotBootable {
-        /// Why.
+        /// Why, in the form that [`reason`] makes.
         reason: String,
     },
     /// The machine was reset.
@@ -471,7 +501,7 @@ pub enum Event {
     SaveFailed {
         /// The file.
         file: PathBuf,
-        /// Why.
+        /// Why, in the form that [`reason`] makes.
         reason: String,
     },
     /// See [`EngineEvent::UnknownBios`](crate::engine::EngineEvent::UnknownBios).
@@ -514,7 +544,7 @@ pub enum Event {
     Done,
     /// The order was not carried out, and nothing has changed.
     Refused {
-        /// Why.
+        /// Why, in the form that [`reason`] makes.
         reason: String,
     },
     /// The last line: pc98play ends.
@@ -589,7 +619,7 @@ fn hex(number: u32, digits: usize) -> Value {
 impl Notice {
     /// Reads one line from the socket.
     pub fn from_json(line: &[u8]) -> Form<Self> {
-        let value = json::parse(line)?;
+        let value = parse_line(line)?;
         let mut all = Item::root(&value).fields()?;
         let time = all.need("time")?.number(0.0..=1e9)?;
         let id = all.optional("id", |item| item.whole(0..=i64::from(u32::MAX)))?;
@@ -608,7 +638,7 @@ impl Notice {
             "booted" => Event::Booted { device: all.need("device")?.word()? },
             "not-bootable" => Event::NotBootable { reason: all.need("reason")?.line()? },
             "reset" => Event::Reset,
-            "halted" => Event::Halted { address: all.need("address")?.hex(6)? },
+            "halted" => Event::Halted { address: all.need("address")?.hex(ADDRESS)? },
             "text" => {
                 let lines =
                     all.need("lines")?.list()?.iter().map(|l| l.text().map(str::to_owned)).collect::<Form<_>>()?;
@@ -632,12 +662,12 @@ impl Notice {
             "unknown-bios" => Event::UnknownBios {
                 interrupt: all.need("interrupt")?.hex(2)? as u8,
                 function: all.need("function")?.hex(2)? as u8,
-                address: all.need("address")?.hex(6)?,
+                address: all.need("address")?.hex(ADDRESS)?,
             },
             "unknown-port" => Event::UnknownPort {
                 port: all.need("port")?.hex(4)? as u16,
                 value: all.optional("value", |item| item.hex(4))?.map(|value| value as u16),
-                address: all.need("address")?.hex(6)?,
+                address: all.need("address")?.hex(ADDRESS)?,
             },
             "missing-glyph" => Event::MissingGlyph { code: all.need("code")?.hex(4)? as u16 },
             "program-ended" => Event::ProgramEnded,
@@ -663,8 +693,15 @@ impl Notice {
         Ok(Self { time, id, event })
     }
 
-    /// The notice as one line for the socket, without the line end.
-    pub fn to_line(&self) -> String {
+    /// The notice as one line for the socket, without the line end. A notice that the other side would refuse is an
+    /// error here.
+    pub fn to_line(&self) -> Form<String> {
+        let line = self.write();
+        let read = Self::from_json(line.as_bytes());
+        proven(self, line, read)
+    }
+
+    fn write(&self) -> String {
         let notice = |name: &str| Out::default().put("time", self.time).some("id", self.id).put("event", name);
         match &self.event {
             Event::Hello { engine } => notice("hello").put("format", CONTROL_FORMAT).put("engine", engine),
@@ -674,7 +711,7 @@ impl Notice {
             Event::Booted { device } => notice("booted").put("device", *device),
             Event::NotBootable { reason } => notice("not-bootable").put("reason", reason),
             Event::Reset => notice("reset"),
-            Event::Halted { address } => notice("halted").put("address", hex(*address, 6)),
+            Event::Halted { address } => notice("halted").put("address", hex(*address, ADDRESS)),
             Event::Text { lines, layer } => {
                 let out = notice("text").put("lines", lines.iter().map(Value::from).collect::<Vec<_>>());
                 match layer {
@@ -689,11 +726,11 @@ impl Notice {
             Event::UnknownBios { interrupt, function, address } => notice("unknown-bios")
                 .put("interrupt", hex((*interrupt).into(), 2))
                 .put("function", hex((*function).into(), 2))
-                .put("address", hex(*address, 6)),
+                .put("address", hex(*address, ADDRESS)),
             Event::UnknownPort { port, value, address } => notice("unknown-port")
                 .put("port", hex((*port).into(), 4))
                 .some("value", value.map(|value| hex(value.into(), 4)))
-                .put("address", hex(*address, 6)),
+                .put("address", hex(*address, ADDRESS)),
             Event::MissingGlyph { code } => notice("missing-glyph").put("code", hex((*code).into(), 4)),
             Event::ProgramEnded => notice("program-ended"),
             Event::Picture { file, width, height, sha256 } => {
@@ -715,7 +752,7 @@ fn write_layer(out: Out, layer: &TextLayer) -> Out {
     };
     out.put("codes", rows(|cell| format!("{:04X}", cell.word)))
         .put("attributes", rows(|cell| format!("{:02X}", cell.attribute)))
-        .some("cursor", layer.cursor.map(|(row, column)| vec![(row as u32).into(), (column as u32).into()]))
+        .some("cursor", layer.cursor.map(|(row, column)| vec![(row as f64).into(), (column as f64).into()]))
 }
 
 fn read_layer(codes: &[Item], attributes: &[Item], cursor: Option<(usize, usize)>) -> Form<TextLayer> {
@@ -810,15 +847,21 @@ impl Question {
         Ok(Self { title, text, choices, default: default.unwrap_or(1) })
     }
 
-    /// The question as a file.
-    pub fn to_json(&self) -> Value {
+    /// The question as a file. A question that pc98play would refuse is an error here.
+    pub fn to_json(&self) -> Form<Value> {
+        let value = self.write();
+        let read = Self::from_json(value.line().as_bytes());
+        proven(self, value, read)
+    }
+
+    fn write(&self) -> Value {
         let asks = !self.choices.is_empty();
         Out::default()
             .put("format", CONTROL_FORMAT)
             .put("title", &self.title)
             .put("text", &self.text)
             .some("choices", asks.then(|| self.choices.iter().map(Value::from).collect::<Vec<_>>()))
-            .some("default", asks.then_some(self.default))
+            .some("default", (asks || self.default != 1).then_some(self.default))
             .done()
     }
 }

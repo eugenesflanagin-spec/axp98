@@ -392,7 +392,7 @@
             "time": {"$ref": "#/$defs/time"},
             "id": {"$ref": "#/$defs/id"},
             "event": {"const": "halted"},
-            "address": {"type": "string", "pattern": "^0x[0-9A-F]{6}$"}
+            "address": {"$ref": "#/$defs/address"}
           }
         },
         {
@@ -492,7 +492,7 @@
             "event": {"const": "unknown-bios"},
             "interrupt": {"type": "string", "pattern": "^0x[0-9A-F]{2}$"},
             "function": {"description": "From AH.", "type": "string", "pattern": "^0x[0-9A-F]{2}$"},
-            "address": {"description": "Physical address of the call.", "type": "string", "pattern": "^0x[0-9A-F]{6}$"}
+            "address": {"description": "Of the call.", "$ref": "#/$defs/address"}
           }
         },
         {
@@ -506,7 +506,7 @@
             "event": {"const": "unknown-port"},
             "port": {"type": "string", "pattern": "^0x[0-9A-F]{4}$"},
             "value": {"description": "Of a write. Left out for a read.", "type": "string", "pattern": "^0x[0-9A-F]{4}$"},
-            "address": {"description": "Physical address of the instruction.", "type": "string", "pattern": "^0x[0-9A-F]{6}$"}
+            "address": {"description": "Of the instruction.", "$ref": "#/$defs/address"}
           }
         },
         {
@@ -615,6 +615,11 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1000000000
+    },
+    "address": {
+      "description": "Physical address, all 32 bits.",
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{8}$"
     },
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "pc98_key": {

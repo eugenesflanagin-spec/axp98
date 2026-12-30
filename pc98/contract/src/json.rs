@@ -11,7 +11,10 @@
 //! Everything else is stricter than usual: a name that occurs twice in one object is an error, and so are lone
 //! surrogates of any other kind.
 
-use std::fmt::{self, Write as _};
+use std::{
+    collections::HashSet,
+    fmt::{self, Write as _},
+};
 
 /// How deep lists and objects may lie in each other. Our own files need five.
 const DEEPEST: usize = 32;
@@ -131,6 +134,7 @@ impl Reader<'_> {
     fn object(&mut self, depth: usize) -> Step<Value> {
         self.at += 1;
         let mut fields: Vec<(String, Value)> = Vec::new();
+        let mut names = HashSet::new();
         self.space();
         if self.take(b'}') {
             return Ok(Value::Object(fields));
@@ -144,7 +148,7 @@ impl Reader<'_> {
             let Value::Text(name) = self.string()? else {
                 return Err("a name must be text");
             };
-            if fields.iter().any(|(known, _)| *known == name) {
+            if !names.insert(name.clone()) {
                 self.at = start;
                 return Err("this name occurs twice");
             }
@@ -471,6 +475,19 @@ mod tests {
             assert_eq!((error.line, error.column), (line, column), "{text}: {error}");
         }
         assert_eq!(parse(b"\"ab\xFFc\"").unwrap_err().column, 4);
+    }
+
+    /// The time must grow with the length of the text and not with its square. With the square this takes minutes.
+    #[test]
+    fn an_object_with_very_many_names() {
+        let mut text = String::from("{");
+        (0..300_000).for_each(|number| _ = write!(text, "\"k{number}\":0,"));
+        let start = std::time::Instant::now();
+        let error = parse((text.clone() + "\"k7\":0}").as_bytes()).unwrap_err();
+        assert_eq!((error.reason, error.column), ("this name occurs twice", text.len() + 1));
+        let Value::Object(fields) = read(&(text + "\"k\":0}")) else { panic!() };
+        assert_eq!((fields.len(), &*fields[7].0), (300_001, "k7"));
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     }
 
     #[test]

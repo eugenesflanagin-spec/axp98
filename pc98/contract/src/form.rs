@@ -53,6 +53,12 @@ impl From<json::SyntaxError> for FormError {
 
 pub(crate) type Form<T> = Result<T, FormError>;
 
+/// The end of every writer: `written` is given back only when reading it gives the same value again. So a value that
+/// the other side would refuse, or would understand in another way, is found where it was made.
+pub(crate) fn proven<T: PartialEq, W>(meant: &T, written: W, read: Form<T>) -> Form<W> {
+    if read? == *meant { Ok(written) } else { Err(FormError::new("", "has a value that this form cannot hold")) }
+}
+
 /// A type with a fixed list of words.
 pub trait Word: Sized + Copy + PartialEq + 'static {
     /// Every word with its value.

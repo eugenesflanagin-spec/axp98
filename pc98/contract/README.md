@@ -43,7 +43,11 @@ writes the test picture and the tone of the test-pattern engine into files.
   `pc98run` needs no extra code. Most JSON libraries for Rust refuse it; that is why this crate has a small reader
   of its own.
 - Checksums are SHA-256 in small hexadecimal digits. Other hexadecimal numbers are texts with `0x`, capital letters
-  and a fixed number of digits.
+  and a fixed number of digits. An address in an event has 8 digits, because the 386 and 486 models have 32 address
+  lines; the address of a ROM piece has 5.
+- **A writer never writes what a reader would refuse.** In Rust, `to_json` and `to_line` read their own result again and
+  return an error with the place, such as `sound.volume: must be a whole number from 0 to 100`. `Job::check` asks the
+  same of a job without writing it.
 
 ## I1: the engine
 
@@ -80,6 +84,11 @@ made by then: `pc98play` searches nothing and asks nothing. In particular, **the
 empty, a program is started only by the built-in DOS and lies in a place that exists. Any mistake ends it with exit
 code 2 and one line such as `machine.boot: names a drive that is empty at the start`.
 
+A CD needs one of the models `pc9821as` and `pc9821ap`; the others have no CD drive. A job that asks for both a CD and
+another model is a mistake, and the schema refuses it too. When a user has chosen such a model for a title with a CD,
+the launcher decides what to leave out, and says so. A hard disk with 512-byte sectors needs the same models, but this
+can be seen only in the image. There the engine refuses with `wrong-model`, and `pc98play` ends with exit code 4.
+
 The launcher holds the lock of the title until `pc98play` has ended.
 
 Exit codes of `pc98play`: 0 good, 1 failed, 2 wrong command line or job, 3 a question was closed without an answer, 4
@@ -103,7 +112,8 @@ Without `control` in the job there is no socket. With it:
 - A line that is not a command is answered with `refused`, and the connection stays open.
 - After `refused`, nothing has changed.
 - `time` in an event is the time inside the machine. It stands still while the panel is open.
-- Events are for a program to read. The words in `reason` are for people and may change.
+- Events are for a program to read. The words in `reason` are for people and may change. A `reason` is one line; the
+  Rust function `control::reason` makes one out of any text, so that no answer is missing because of its reason.
 
 `"pace": "steps"` is for tests that must give the same result every time. The machine then runs only inside `run-until`.
 Commands in between happen at exactly that moment.

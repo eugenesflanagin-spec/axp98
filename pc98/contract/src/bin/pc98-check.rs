@@ -9,7 +9,7 @@
 use std::{path::Path, process::ExitCode};
 
 use pc98_contract::{
-    control::{Notice, Order, Question, exit},
+    control::{self, Notice, Order, Question, exit},
     form::FormError,
     job::Job,
     roms::RomPiece,
@@ -34,20 +34,19 @@ fn main() -> ExitCode {
             Ok(_) => println!("{}: good", file.display()),
             Err(error) => {
                 good = false;
-                eprintln!("{}: {error}", file.display());
+                eprintln!("{}: {}", file.display(), control::reason(error));
             }
         }
     }
     if good { exit::GOOD.into() } else { exit::FAILED.into() }
 }
 
+fn read(path: &Path, place: &str) -> Result<Vec<u8>, FormError> {
+    std::fs::read(path).map_err(|error| FormError { place: place.into(), reason: error.to_string() })
+}
+
 fn check(kind: &str, path: &Path) -> Result<String, FormError> {
-    if kind == "piece" {
-        let raw = path.with_extension("bin");
-        return RomPiece::load(path)
-            .map(|piece| piece.to_json(&raw.file_name().unwrap_or_default().to_string_lossy()).pretty());
-    }
-    let text = std::fs::read(path).map_err(|error| FormError { place: String::new(), reason: error.to_string() })?;
+    let text = read(path, "")?;
     let lines = |read: fn(&[u8]) -> Result<String, FormError>| {
         let mut out = String::new();
         for (number, line) in text.split(|byte| *byte == b'\n').enumerate() {
@@ -61,9 +60,17 @@ fn check(kind: &str, path: &Path) -> Result<String, FormError> {
         Ok(out)
     };
     match kind {
-        "job" => Job::from_json(&text).map(|job| job.to_json().pretty()),
-        "question" => Question::from_json(&text).map(|question| question.to_json().pretty()),
-        "commands" => lines(|line| Order::from_json(line).map(|order| order.to_line())),
-        _ => lines(|line| Notice::from_json(line).map(|notice| notice.to_line())),
+        "job" => Ok(Job::from_json(&text)?.to_json()?.pretty()),
+        "question" => Ok(Question::from_json(&text)?.to_json()?.pretty()),
+        "piece" => {
+            let mut raw = String::new();
+            let piece = RomPiece::from_json(&text, |file| {
+                raw = file.to_owned();
+                read(&path.with_file_name(file), file)
+            })?;
+            Ok(piece.to_json(&raw)?.pretty())
+        }
+        "commands" => lines(|line| Order::from_json(line)?.to_line()),
+        _ => lines(|line| Notice::from_json(line)?.to_line()),
     }
 }

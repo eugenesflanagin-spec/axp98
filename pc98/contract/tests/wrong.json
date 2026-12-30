@@ -44,6 +44,10 @@
     [["program", "on"], "c:", "program.on: must be \"folder\", \"fdd1\", "],
     [["program", "arguments"], "/A\n/B", "program.arguments: must be one line"]
   ],
+  "job-cd.json": [
+    [["machine", "model"], "pc9801ra", "cd: needs a CD drive: machine.model must be \"pc9821as\" or \"pc9821ap\""],
+    [["machine", "model"], "pc9801vm", "cd: needs a CD drive"]
+  ],
   "piece.json": [
     [["address"], "0xf9900", "address: must be \"0x\" and 5 hexadecimal digits in capital letters"],
     [["address"], 1021184, "address: must be \"0x\" and 5 hexadecimal digits"],
@@ -108,7 +112,10 @@
   "events": [
     ["{\"event\": \"reset\"}", "time: is missing"],
     ["{\"time\": 0, \"event\": \"hello\", \"format\": 2, \"engine\": \"x\"}", "format: this program understands only format 1"],
-    ["{\"time\": 0, \"event\": \"halted\", \"address\": \"0xFD80E\"}", "address: must be \"0x\" and 6 hexadecimal digits"],
+    ["{\"time\": 0, \"event\": \"halted\", \"address\": \"0x0FD80E\"}", "address: must be \"0x\" and 8 hexadecimal digits"],
+    ["{\"time\": 0, \"event\": \"halted\", \"address\": \"0x1000FD80E\"}", "address: must be \"0x\" and 8 hexadecimal digits"],
+    ["{\"time\": 0, \"event\": \"unknown-bios\", \"interrupt\": \"0x18\", \"function\": \"0x1E\", \"address\": \"0x000fd80e\"}", "address: must be \"0x\" and 8 hexadecimal digits"],
+    ["{\"time\": 0, \"event\": \"unknown-port\", \"port\": \"0x04A0\", \"address\": 74565}", "address: must be \"0x\" and 8 hexadecimal digits"],
     ["{\"time\": 0, \"event\": \"text\", \"lines\": [], \"codes\": [\"0041\"], \"attributes\": [\"E1\"]}", "codes[0]: every row must have 80 words, or every row 40"],
     ["{\"time\": 0, \"event\": \"text\", \"lines\": [], \"cursor\": [0, 0]}", "\"codes\" and \"attributes\" belong together"],
     ["{\"time\": 0, \"event\": \"key-on\", \"count\": 0}", "count: must be a whole number from 1"],

@@ -25,7 +25,7 @@ impl TextLayer {
 
     /// The rows from top to bottom.
     pub fn rows(&self) -> impl Iterator<Item = &[Cell]> {
-        self.cells.chunks(self.columns)
+        self.cells.chunks(self.columns.max(1))
     }
 
     /// Writes half-width characters. What does not fit into the row is left out.

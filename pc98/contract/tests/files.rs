@@ -4,17 +4,17 @@
 //! The examples are read and written, and the files of `wrong.json` are refused with a useful message.
 //! `pc98/tools/check_schemas.py` puts the same files to the schemas.
 
-use std::{collections::BTreeSet, fs, path::PathBuf};
+use std::{collections::BTreeSet, fs, path::PathBuf, process};
 
 use pc98_contract::{
-    control::{Command, Event, Medium, Notice, Order, Question},
+    control::{Command, Event, KeyAction, LONGEST_LINE, Medium, Notice, Order, Question, Setting, reason},
     engine::Drive,
     form::{FormError, Word},
-    job::{BootDevice, DosVersion, Job, KeyMode, Model, Pace, SoundBoard},
+    job::{BootDevice, DosVersion, Job, KeyMode, Model, Pace, PadMode, SoundBoard},
     json::{self, Value},
-    keys,
+    keys::{self, MouseButton},
     roms::RomPiece,
-    text::Glyph,
+    text::{Glyph, TextLayer},
 };
 
 fn example(name: &str) -> Vec<u8> {
@@ -25,9 +25,9 @@ fn example(name: &str) -> Vec<u8> {
 fn read(name: &str, text: &[u8]) -> Result<Value, FormError> {
     let raw = |file: &str| Ok(example(file));
     match name.split(['-', '.']).next() {
-        Some("job") => Job::from_json(text).map(|job| job.to_json()),
-        Some("piece") => RomPiece::from_json(text, raw).map(|piece| piece.to_json("piece.bin")),
-        Some("question" | "message") => Question::from_json(text).map(|question| question.to_json()),
+        Some("job") => Job::from_json(text)?.to_json(),
+        Some("piece") => RomPiece::from_json(text, raw)?.to_json("piece.bin"),
+        Some("question" | "message") => Question::from_json(text)?.to_json(),
         _ => panic!("{name}?"),
     }
 }
@@ -108,9 +108,9 @@ fn every_command_and_event_has_an_example() {
         for line in lines(file) {
             let value = json::parse(line.as_bytes()).unwrap();
             let written = if kind == "command" {
-                Order::from_json(line.as_bytes()).map(|order| order.to_line())
+                Order::from_json(line.as_bytes()).and_then(|order| order.to_line())
             } else {
-                Notice::from_json(line.as_bytes()).map(|notice| notice.to_line())
+                Notice::from_json(line.as_bytes()).and_then(|notice| notice.to_line())
             };
             let written = written.unwrap_or_else(|error| panic!("{line}: {error}"));
             contains(&line, &json::parse(written.as_bytes()).unwrap(), &value);
@@ -158,9 +158,9 @@ fn wrong_files_are_refused() {
             let (result, wanted) = match &case[..] {
                 [Value::Text(line), Value::Text(wanted)] => {
                     let result = if group == "commands" {
-                        Order::from_json(line.as_bytes()).map(|order| order.to_line())
+                        Order::from_json(line.as_bytes()).and_then(|order| order.to_line())
                     } else {
-                        Notice::from_json(line.as_bytes()).map(|notice| notice.to_line())
+                        Notice::from_json(line.as_bytes()).and_then(|notice| notice.to_line())
                     };
                     (result, wanted)
                 }
@@ -198,6 +198,156 @@ fn change(whole: &mut Value, place: &[Value], new: &Value) {
         (Value::List(items), [Value::Number(at), rest @ ..]) => change(&mut items[*at as usize], rest, new),
         _ => panic!("no such place"),
     }
+}
+
+/// The 386 and 486 models have 32 address lines.
+#[test]
+fn every_address_can_be_told() {
+    for address in [0, 0xFD80E, 0xFF_FFFF, 0x100_0000, 0x1234_5678, u32::MAX] {
+        for event in [
+            Event::Halted { address },
+            Event::UnknownBios { interrupt: 0x18, function: 0x1E, address },
+            Event::UnknownPort { port: 1, value: None, address },
+        ] {
+            let notice = Notice { time: 1.5, id: None, event };
+            let line = notice.to_line().unwrap();
+            assert!(line.contains(&format!("\"address\": \"0x{address:08X}\"")), "{line}");
+            assert_eq!(Notice::from_json(line.as_bytes()), Ok(notice));
+        }
+    }
+}
+
+/// Who makes a wrong value in Rust hears it at once and not from the other side.
+#[test]
+fn writers_refuse_what_readers_refuse() {
+    fn refused<T: std::fmt::Debug>(result: Result<T, FormError>, place: &str) {
+        let error = result.expect_err(place);
+        assert_eq!(error.place, place, "{error}");
+        assert!(!error.reason.is_empty());
+    }
+    let key = |key| Command::Key { key, action: KeyAction::Tap };
+    for (command, place) in [
+        (key(0x57), "key"),
+        (key(0xFF), "key"),
+        (key(0x1C | keys::RELEASED), "key"),
+        (Command::Mouse { dx: 0, dy: 0, buttons: vec![MouseButton::Left; 2] }, "buttons[1]"),
+        (Command::Pad { port: 3, pressed: vec![] }, "port"),
+        (Command::Insert { drive: Drive::Hdd1, disk: Medium::Number(1) }, "drive"),
+        (Command::Insert { drive: Drive::Cd, disk: Medium::Number(1) }, "disk"),
+        (Command::Insert { drive: Drive::Fdd1, disk: Medium::Number(0) }, "disk"),
+        (Command::Insert { drive: Drive::Fdd1, disk: Medium::File("a.hdm".into()) }, "file"),
+        (Command::GoBack { session: "../x".into() }, "session"),
+        (Command::Set(Setting::Volume(101)), "value"),
+        (Command::Set(Setting::PanelKey(String::new())), "value"),
+        (Command::RunUntil { seconds: f64::NAN }, "seconds"),
+        (Command::Paste { text: "a".repeat(LONGEST_LINE) }, ""),
+    ] {
+        refused(Order { id: Some(1), command }.to_line(), place);
+    }
+    let layer = |columns, cursor| Event::Text {
+        lines: vec![],
+        layer: Some(TextLayer { cursor, ..TextLayer::new(columns, 2) }),
+    };
+    for (event, place) in [
+        (Event::Refused { reason: "two\nlines".into() }, "reason"),
+        (Event::NotBootable { reason: String::new() }, "reason"),
+        (Event::KeyOn { count: 0 }, "count"),
+        (Event::Saved { file: "a.hdm".into() }, "file"),
+        (Event::Hello { engine: " ".into() }, "engine"),
+        (Event::Picture { file: "/a".into(), width: 1, height: 1, sha256: "AB".into() }, "sha256"),
+        (layer(79, None), "codes[0]"),
+        (layer(0, None), "codes"),
+        (layer(80, Some((0, 80))), "cursor[1]"),
+        (layer(80, Some((1 << 32, 0))), "cursor[0]"),
+    ] {
+        refused(Notice { time: 0.0, id: None, event }.to_line(), place);
+    }
+    for time in [f64::NAN, f64::INFINITY, -1.0] {
+        refused(Notice { time, id: None, event: Event::Done }.to_line(), "time");
+    }
+
+    let question = Question { title: "A".into(), text: "B".into(), choices: vec![], default: 1 };
+    assert!(question.to_json().is_ok());
+    refused(Question { choices: vec!["one".into()], ..question.clone() }.to_json(), "choices");
+    refused(Question { default: 2, ..question.clone() }.to_json(), "default");
+    refused(Question { title: "two\nlines".into(), ..question }.to_json(), "title");
+
+    let good = Job::from_json(&example("job-floppies.json")).unwrap();
+    assert_eq!(good.check(), Ok(()));
+    type Change = fn(&mut Job);
+    let changes: [(Change, &str); 9] = [
+        (|job| job.title.id = "../x".into(), "title.id"),
+        (|job| job.title.name.clear(), "title.name"),
+        (|job| job.title_folder = "titles".into(), "title_folder"),
+        (|job| job.sound.volume = 200, "sound.volume"),
+        (|job| job.machine.mhz = Some(f64::NAN), "machine.mhz"),
+        (|job| _ = job.input.pad_keys.insert("a".into(), 0x57), "input.pad_keys.a"),
+        (|job| _ = job.input.pad_keys.insert("knob".into(), 0x34), "input.pad_keys.knob"),
+        (|job| job.input.pad = PadMode::Off, "input.pad_keys"),
+        (|job| job.floppies[0].drive = Some(Drive::Hdd1), "floppies[0].drive"),
+    ];
+    for (change, place) in changes {
+        let mut job = good.clone();
+        change(&mut job);
+        refused(job.check(), place);
+        refused(job.to_json(), place);
+    }
+
+    let piece = RomPiece::from_json(&example("piece.json"), |file| Ok(example(file))).unwrap();
+    refused(piece.to_json("../piece.bin"), "file");
+    refused(RomPiece { address: 0x10_0000, ..piece.clone() }.to_json("piece.bin"), "address");
+    refused(RomPiece { name: String::new(), ..piece }.to_json("piece.bin"), "name");
+}
+
+/// A command from outside can have anything in it. Its answer must still be one good line.
+#[test]
+fn a_reason_can_always_be_sent() {
+    let name = "x\\n".repeat(200_000);
+    let long = Order::from_json(format!("{{\"command\": \"save\", \"{name}\": 1}}").as_bytes()).unwrap_err();
+    for (why, wanted) in [
+        ("no space left on the disk".to_owned(), "no space left on the disk"),
+        ("one\r\n\ttwo\n".into(), "one   two"),
+        ("\n \u{85}".into(), "no reason is known"),
+        ("あ".repeat(1000), &"あ".repeat(1000)),
+        ("あ".repeat(1001), &("あ".repeat(1000) + "...")),
+        (long.to_string(), &("x ".repeat(500) + "...")),
+    ] {
+        assert_eq!(reason(&why), wanted);
+        let notice = Notice { time: 0.0, id: Some(1), event: Event::Refused { reason: reason(why) } };
+        assert_eq!(Notice::from_json(notice.to_line().unwrap().as_bytes()), Ok(notice));
+    }
+}
+
+#[test]
+fn a_line_that_is_too_long_is_refused() {
+    let line = |length: usize| format!("{{\"command\": \"save\"{}}}", " ".repeat(length - 19));
+    assert_eq!(line(100).len(), 100);
+    assert!(Order::from_json(line(LONGEST_LINE - 1).as_bytes()).is_ok(), "with its line end it fits");
+    let error = Order::from_json(line(LONGEST_LINE).as_bytes()).unwrap_err();
+    assert!(error.reason.contains("longer than"), "{error}");
+}
+
+/// `pc98-check --print piece` names the raw file that the description names, whatever it is called.
+#[test]
+fn the_program_prints_a_piece_that_can_be_read_again() {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("piece-{}", process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let check = |arguments: &[&str]| {
+        let program = env!("CARGO_BIN_EXE_pc98-check");
+        let done = process::Command::new(program).args(arguments).current_dir(&folder).output().unwrap();
+        (done.status.success(), String::from_utf8(done.stdout).unwrap(), String::from_utf8(done.stderr).unwrap())
+    };
+    fs::write(folder.join("lio.rom"), example("piece.bin")).unwrap();
+    let text = String::from_utf8(example("piece.json")).unwrap().replace("\"piece.bin\"", "\"lio.rom\"");
+    fs::write(folder.join("first.json"), text).unwrap();
+    let (good, printed, _) = check(&["--print", "piece", "first.json"]);
+    assert!(good && printed.contains("\"file\": \"lio.rom\""), "{printed}");
+    fs::write(folder.join("again.json"), &printed).unwrap();
+    assert_eq!(check(&["--print", "piece", "again.json"]), (true, printed, String::new()));
+    fs::remove_file(folder.join("lio.rom")).unwrap();
+    let (good, _, said) = check(&["piece", "again.json"]);
+    assert!(!good && said.starts_with("again.json: lio.rom: ") && said.lines().count() == 1, "{said}");
+    fs::remove_dir_all(folder).unwrap();
 }
 
 /// The words of the contract that `pc98run` 0.1 uses in its profiles.

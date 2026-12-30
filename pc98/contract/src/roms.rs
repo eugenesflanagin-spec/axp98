@@ -6,7 +6,7 @@
 use std::{fs, path::Path};
 
 use crate::{
-    form::{Form, FormError, Item, Out},
+    form::{Form, FormError, Item, Out, proven},
     json::{self, Value},
     sha256,
     text::FONT_SIZE,
@@ -167,8 +167,15 @@ impl RomPiece {
         Ok(piece)
     }
 
-    /// The JSON file for this piece, when its bytes lie in `file`.
-    pub fn to_json(&self, file: &str) -> Value {
+    /// The JSON file for this piece, when its bytes lie in `file`. A piece that the engine would refuse is an error
+    /// here.
+    pub fn to_json(&self, file: &str) -> Form<Value> {
+        let value = self.write(file);
+        let read = Self::from_json(value.line().as_bytes(), |_| Ok(self.bytes.clone()));
+        proven(self, value, read)
+    }
+
+    fn write(&self, file: &str) -> Value {
         let vectors = self.vectors.iter().map(|vector| {
             Out::default()
                 .put("number", &format!("0x{:02X}", vector.number))
@@ -248,7 +255,7 @@ mod tests {
     #[test]
     fn a_piece_survives_its_file() {
         let lio = piece("lio", 0xF9900, 0x3F00, &[(0xA0, 0xF990, 0x50), (0xAF, 0xF990, 0xC8)]);
-        let text = lio.to_json("lio.bin").pretty();
+        let text = lio.to_json("lio.bin").unwrap().pretty();
         let read = RomPiece::from_json(text.as_bytes(), |file| {
             assert_eq!(file, "lio.bin");
             Ok(lio.bytes.clone())
