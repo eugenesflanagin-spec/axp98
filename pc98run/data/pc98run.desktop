@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=pc98run
+GenericName=PC-98 Program Starter
+Comment=Open PC-98 disk images and programs in their own window
+Exec=pc98run %F
+Icon=media-floppy
+Terminal=false
+NoDisplay=true
+Categories=Game;Emulator;
+MimeType=application/x-pc98-floppy-image;application/x-pc98-hard-disk-image;

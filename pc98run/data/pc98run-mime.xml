@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later
+     axp98 is Copyright (C) 2026 by Eugene Flanagin.
+     File types for PC-98 disk images. DOS programs are left out on purpose:
+     their endings are shared with Windows and IBM PC programs. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-pc98-floppy-image">
+    <comment>PC-98 floppy disk image</comment>
+    <icon name="media-floppy"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="T98FDDIMAGE.R"/>
+      <match type="string" offset="0" value="VFD1."/>
+    </magic>
+    <glob pattern="*.fdi"/>
+    <glob pattern="*.d88"/>
+    <glob pattern="*.88d"/>
+    <glob pattern="*.d98"/>
+    <glob pattern="*.98d"/>
+    <glob pattern="*.hdm"/>
+    <glob pattern="*.nfd"/>
+    <glob pattern="*.fdd"/>
+    <glob pattern="*.fim"/>
+    <glob pattern="*.dcp"/>
+    <glob pattern="*.dcu"/>
+    <glob pattern="*.hdb"/>
+  </mime-type>
+  <mime-type type="application/x-pc98-hard-disk-image">
+    <comment>PC-98 hard disk image</comment>
+    <icon name="drive-harddisk"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="T98HDDIMAGE.R0"/>
+    </magic>
+    <glob pattern="*.hdi"/>
+    <glob pattern="*.nhd"/>
+    <glob pattern="*.thd"/>
+  </mime-type>
+</mime-info>
