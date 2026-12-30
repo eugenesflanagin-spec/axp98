@@ -16,6 +16,7 @@ RUSTDOCFLAGS="-D warnings" "${rust[@]}" cargo doc --offline --locked --no-deps -
 program=${CARGO_TARGET_DIR:-target}/debug/pc98-check
 python3 -B tools/check_schemas.py --program "$program"
 python3 -B tools/check_paths.py --program "$program"
+"${rust[@]}" python3 -B tools/check_workspace.py
 for tool in fmt clippy; do
     if "${rust[@]}" cargo "$tool" --version >/dev/null 2>&1; then
         case $tool in

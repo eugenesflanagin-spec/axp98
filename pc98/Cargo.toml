@@ -10,13 +10,15 @@
 #   player     the program pc98play
 #
 # Cargo refuses a workspace that names a missing crate, and these crates arrive one after the other. So the
-# pattern takes every folder here that begins with c, m, s or p. A new crate needs no change in this file.
+# pattern takes every folder here that has a folder `src` in it. A new crate needs no change in this file. A folder
+# without `src`, such as `tools` or one that is still empty, does no harm; one with `src` needs a Cargo.toml.
 
 [workspace]
 resolver = "3"
-members = ["[cmsp]*"]
-# Imported code keeps a workspace file, a licence and a compiler version of its own.
-exclude = ["engine", "present", "vendor"]
+members = ["*/src/.."]
+# These folders are not a part of this workspace. Imported code keeps a workspace file, a licence and a compiler
+# version of its own. A small build tool in assets or firmware is a crate for itself.
+exclude = ["engine", "present", "vendor", "assets", "firmware"]
 
 [workspace.package]
 version = "0.1.0"
