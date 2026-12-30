@@ -147,6 +147,28 @@ class PlanTest(unittest.TestCase):
             self.plan(disks=[{"from": self.disk, "as": "../1.fdi"}])
 
 
+class ExampleTest(unittest.TestCase):
+    def test_the_example_plan_is_accepted(self):
+        plan = yardstick.load_plan(os.path.join(
+            os.path.dirname(HERE), "plan.example.json"))
+        for title in plan["titles"]:
+            headless.parse_events(title["v1"]["events"])
+            names = [os.path.basename(d.get("member", d["from"]))
+                     for d in title["disks"]]
+            self.assertLessEqual(set(title["v1"]["open"]), set(names))
+
+    def test_a_script_is_joined_with_the_helper(self):
+        with tempfile.TemporaryDirectory() as base:
+            write(os.path.join(base, "t.scm"), b"(yard 'floppy '() '())")
+            yardstick.join_script(os.path.join(base, "t.scm"),
+                                  os.path.join(base, "all.scm"))
+            with open(os.path.join(base, "all.scm"), encoding="utf-8") as f:
+                text = f.read()
+        self.assertIn("(define (yard kind", text)
+        self.assertTrue(text.rstrip().endswith("(yard 'floppy '() '())"))
+        self.assertEqual(text.count("("), text.count(")"))
+
+
 class ResultTest(unittest.TestCase):
     def test_one_line_at_a_time(self):
         with tempfile.TemporaryDirectory() as base:

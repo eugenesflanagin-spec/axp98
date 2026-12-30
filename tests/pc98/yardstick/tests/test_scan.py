@@ -72,6 +72,21 @@ def as_fdi(flat):
                        77).ljust(4096, b"\0") + flat
 
 
+def as_vfd(flat):
+    """Kind VFD1: one table entry for each sector, 26 places for a track."""
+    table, body, at = b"", b"", 0xdc + 160 * 26 * 12
+    for index in range(160 * 26):
+        track, sector = divmod(index, 26)
+        begin = (track * 8 + sector) * SECTOR
+        if sector >= 8 or begin >= FLOPPY:
+            table += b"\xff" * 12
+            continue
+        table += struct.pack("<5B3xI", track >> 1, track & 1, sector + 1, 3,
+                             0, at + len(body))
+        body += flat[begin:begin + SECTOR]
+    return b"VFD1.00".ljust(0xdc, b"\0") + table + body
+
+
 def as_hdi(files):
     """A hard disk with one partition that begins at cylinder 1."""
     heads, sectors, size = 8, 33, 256
@@ -92,7 +107,8 @@ class Images(unittest.TestCase):
     def test_every_container_shows_the_same_files(self):
         flat = fat_floppy([("GAME.COM", PROGRAM), ("README.TXT", b"x" * 3000)])
         for name, data in (("a.hdm", flat), ("a.d88", as_d88(flat)),
-                           ("a.fdi", as_fdi(flat))):
+                           ("a.fdi", as_fdi(flat)), ("a.fdd", flat),
+                           ("b.fdd", as_vfd(flat))):
             with self.subTest(name):
                 self.assertEqual(self.names(name, data),
                                  [["GAME.COM", "README.TXT"]])
@@ -108,6 +124,12 @@ class Images(unittest.TestCase):
         self.assertEqual(self.names("a.hdi", as_hdi([("GAME.EXE", PROGRAM)])),
                          [["GAME.EXE"]])
 
+    def test_basic_disk_with_a_short_first_track(self):
+        """26 sectors of 128 bytes, then sectors of 256 bytes."""
+        disk = b"\1" * 3328 + b"\2" * (1021696 - 3328)
+        self.assertEqual([len(flat) for flat in images.floppies("a.hdb", disk)],
+                         [1025024])
+
     def test_a_ring_in_the_table_ends(self):
         flat = bytearray(fat_floppy([("A.BIN", b"1" * 2048)]))
         for copy in (SECTOR, 3 * SECTOR):           # cluster 3 points to 2
@@ -117,8 +139,10 @@ class Images(unittest.TestCase):
         self.assertLessEqual(len(disk.read(2, 10 ** 7)), 1232 * SECTOR)
 
     def test_rubbish_is_no_disk(self):
-        for name in ("a.d88", "a.hdi", "a.fdi", "a.nfd", "a.hdm", "a.dcp"):
-            for data in (b"", b"\xff" * 700, os.urandom(9000)):
+        for name in ("a.d88", "a.hdi", "a.fdi", "a.nfd", "a.hdm", "a.dcp",
+                     "a.fdd", "a.thd"):
+            for data in (b"", b"\xff" * 700, b"VFD1" + b"\1" * 900,
+                         os.urandom(9000)):
                 with self.subTest(name=name, size=len(data)):
                     for part in images.file_systems(name, io.BytesIO(data)):
                         list(part.walk())
@@ -149,6 +173,31 @@ class Analysis(unittest.TestCase):
     def test_packed(self):
         self.assertEqual(usage.analyse(b"MZ" + b"\0" * 26 + b"LZ91")["packed"],
                          {"LZEXE"})
+
+
+class Disks(unittest.TestCase):
+    def calls(self, data, name="a.hdm"):
+        title = usage.Title("x")
+        title.file(name, len(data), lambda: io.BytesIO(data))
+        self.assertEqual(title.line["errors"], 0)
+        return title.found["calls"]
+
+    def test_boot_sector(self):
+        self.assertEqual(self.calls(fat_floppy(
+            [("GAME.COM", PROGRAM)], b"\xb8\x90\x70\xcd\x1b")),
+            {"18:42", "1B:70"})
+
+    def test_a_disk_without_program_files_is_searched_as_a_whole(self):
+        self.assertEqual(self.calls(fat_floppy([("GAME.DAT", PROGRAM)])),
+                         {"18:42"})
+
+    def test_a_tiny_program_is_a_program(self):
+        self.assertEqual(self.calls(fat_floppy([
+            ("GO.COM", b"\xcd\x20"), ("GAME.DAT", PROGRAM)])), set())
+
+    def test_a_disk_without_file_system(self):
+        self.assertEqual(self.calls((b"\0" * 5000 + PROGRAM).ljust(
+            FLOPPY, b"\0")), {"18:42"})
 
 
 class Collection(unittest.TestCase):

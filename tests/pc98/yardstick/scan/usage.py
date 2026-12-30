@@ -41,7 +41,7 @@ import images                                               # noqa: E402
 
 PROGRAMS = {"exe", "com", "sys", "bin", "drv", "ovl", "ovr"}
 SKIPPED = {"iso", "bin", "img", "cue", "ccd", "mdf", "chd", "lzh", "rar", "7z",
-           "thd", "hdd", "fdd", "vfd"}
+           "hdd", "vfd"}
 LARGEST_PROGRAM = 3000000
 LARGEST_IMAGE = 256 << 20
 MOST_PROGRAMS = 400
@@ -120,21 +120,19 @@ class Title:
 
     def image(self, name, source):
         self.line["images"] += 1
-        disks = images.file_systems(name, source)
-        for disk in disks:
-            for path, size, cluster in disk.walk():
+        for flat, disk in images.disks(name, source):
+            before = self.line["programs"]
+            for path, size, cluster in disk.walk() if disk else ():
                 if images.extension(path) in PROGRAMS and \
-                        64 <= size < LARGEST_PROGRAM and \
+                        size < LARGEST_PROGRAM and \
                         not OF_DOS.search(path) and \
                         self.line["programs"] < MOST_PROGRAMS:
                     self.line["programs"] += 1
                     self.program(disk.read(cluster, size))
-        if not disks and images.extension(name) in images.FLOPPY_NAMES:
-            # A disk of its own kind: look at all of it.
-            source.seek(0)
-            data = source.read(images.LARGEST_FLOPPY)
-            for flat in images.floppies(name, data):
-                self.program(flat)
+            if flat and self.line["programs"] > before:
+                self.program(flat[:1024])               # the boot sector
+            elif flat:
+                self.program(flat)      # no program file: look at everything
 
     def file(self, name, size, start):
         """`start` opens the file; it is called only when the file is read."""
@@ -150,7 +148,7 @@ class Title:
                                 item.file_size <= LARGEST_IMAGE:
                             self.file(item.filename, item.file_size,
                                       lambda i=item: io.BytesIO(packed.read(i)))
-            elif kind in PROGRAMS and 64 <= size < LARGEST_PROGRAM:
+            elif kind in PROGRAMS and size < LARGEST_PROGRAM:
                 if not OF_DOS.search(name):
                     with start() as source:
                         self.line["programs"] += 1

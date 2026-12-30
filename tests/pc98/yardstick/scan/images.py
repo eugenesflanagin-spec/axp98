@@ -2,8 +2,8 @@
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """Read files out of PC-98 disk images. Nothing here writes.
 
-Floppies: sector images (HDM and others), FDI, D88, NFD (r0 and r1), DCP.
-Hard disks: HDI, NHD. File systems: FAT12 and FAT16.
+Floppies: sector images (HDM and others), FDI, D88, NFD (r0 and r1), DCP,
+FDD of the kind VFD1. Hard disks: HDI, NHD, THD. File systems: FAT12, FAT16.
 
 A floppy becomes one flat run of sectors in the order of their numbers. That
 is right for reading files and wrong for copy protection, so these functions
@@ -15,8 +15,8 @@ import collections
 import struct
 
 FLOPPY_NAMES = {"fdi", "d88", "88d", "d98", "98d", "hdm", "nfd", "dcp", "dcu",
-                "fim", "dip", "xdf", "dup", "2hd", "tfd", "hdb"}
-HARD_DISK_NAMES = {"hdi", "nhd"}
+                "fim", "dip", "xdf", "dup", "2hd", "tfd", "hdb", "fdd"}
+HARD_DISK_NAMES = {"hdi", "nhd", "thd"}
 IMAGE_NAMES = FLOPPY_NAMES | HARD_DISK_NAMES
 LARGEST_FLOPPY = 8 << 20
 
@@ -140,11 +140,29 @@ def _dcp(data):
     return [_flatten(tracks)]
 
 
+def _vfd(data):
+    tracks = collections.defaultdict(list)
+    for index in range(160 * 26):
+        item = data[0xdc + index * 12:0xe8 + index * 12]
+        if len(item) < 12:
+            break
+        cylinder, head, number, code, fill = item[:5]
+        if cylinder == 0xff or cylinder * 2 + head != index // 26:
+            continue
+        length, at = 128 << (code & 7), _u32(item, 8)
+        tracks[index // 26].append((number, bytes((fill,)) * length
+                                    if at == 0xffffffff
+                                    else data[at:at + length]))
+    return [_flatten(tracks)]
+
+
 def floppies(name, data):
     """The flat content of every disk in a floppy image."""
     kind, size = extension(name), len(data)
     if data[:12] == b"T98FDDIMAGE." and size > 0x120:
         return _nfd(data)
+    if data[:4] == b"VFD1":
+        return _vfd(data)
     if kind in ("d88", "88d", "d98", "98d"):
         return _d88(data)
     if kind in ("dcp", "dcu"):
@@ -155,6 +173,8 @@ def floppies(name, data):
         return [data[_u32(data, 8):]]                                   # FDI
     if size in PLAIN:
         return [data]
+    if size == 1021696:         # BASIC disk, track 0 in sectors of 128 bytes
+        return [data[:3328].ljust(6656, b"\0") + data[3328:]]
     if size - 256 in PLAIN:
         return [data[256:]]
     if size > 0x2b0 and _u32(data, 0x1c) == size:
@@ -267,8 +287,8 @@ def _floppy_fat(flat):
     return None
 
 
-def _hard_disk(source):
-    """The FAT partitions of an HDI or NHD image, by the table of NEC."""
+def _hard_disk(name, source):
+    """The FAT partitions of a hard disk image, by the partition table of NEC."""
     def raw(offset, count):
         source.seek(offset)
         return source.read(count)
@@ -279,6 +299,8 @@ def _hard_disk(source):
     if head[:12] == b"T98HDDIMAGE.":
         begin, heads = _u32(head, 0x110), _u16(head, 0x118)
         sectors, size = _u16(head, 0x11a), _u16(head, 0x11c)
+    elif extension(name) == "thd":
+        begin, heads, sectors, size = 256, 8, 33, 256
     else:
         begin, size, sectors, heads = (_u32(head, at)
                                        for at in (8, 16, 20, 24))
@@ -305,11 +327,17 @@ def _hard_disk(source):
         yield Fat(read_at, 0, *block)
 
 
-def file_systems(name, source):
-    """Every FAT file system in the image that is open as `source`."""
+def disks(name, source):
+    """Every disk or partition in the image that is open as `source`, as pairs
+    (all sectors, file system). Sectors are None for a hard disk; the file
+    system is None if there is no readable one."""
     if extension(name) in HARD_DISK_NAMES:
-        return list(_hard_disk(source))
+        return [(None, part) for part in _hard_disk(name, source)]
     data = source.read(LARGEST_FLOPPY + 1)
     if len(data) > LARGEST_FLOPPY:
         return []
-    return [disk for disk in map(_floppy_fat, floppies(name, data)) if disk]
+    return [(flat, _floppy_fat(flat)) for flat in floppies(name, data)]
+
+
+def file_systems(name, source):
+    return [part for _, part in disks(name, source) if part]
