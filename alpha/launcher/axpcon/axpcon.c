@@ -15,6 +15,8 @@
  *                  hexadecimal), or "error N" when Windows could not start it
  *   /dir FOLDER    folder in which the program starts
  *   /cpus N        let the program use only N processors
+ *   /drives FILE   tell Wine about new drive letters. FILE holds, for each one, the letter and the Linux path of its
+ *                  folder, ended by a zero byte. It is deleted after reading.
  *   /window TEXT   open a console window; show TEXT at the end, with the code for %s, and wait for a key
  *   /desktop       start Wine's desktop process here and not as a child of the program
  *
@@ -22,9 +24,11 @@
  * installer often goes on in a second program, and that one still needs the drive letter which the launcher gave.
  *
  * It uses no C library. How to give a child process a new console window (clear the standard handles before
- * AllocConsole) was learned from wineconsole of Wine, Copyright 2001, 2002 Eric Pouech; no code was taken.
+ * AllocConsole) was learned from wineconsole of Wine, Copyright 2001, 2002 Eric Pouech; no code was taken. The
+ * request to the drive manager is the one that Wine declares in include/ddk/mountmgr.h.
  */
 #include <windows.h>
+#include <winioctl.h>
 
 #define MAX_TEXT 1024
 
@@ -105,6 +109,50 @@ static BOOL open_window(void)
     SetStdHandle( STD_OUTPUT_HANDLE, NULL );
     SetStdHandle( STD_ERROR_HANDLE, NULL );
     return AllocConsole();
+}
+
+/* Wine looks for drive letters only when it starts. A letter that comes later works, but programs that ask for a list
+ * of drives do not find it until the drive manager knows it. */
+static void announce_drives( const WCHAR *name )
+{
+    struct drive_request
+    {
+        ULONG size, type, fs_type;
+        DWORD serial;
+        ULONGLONG device;
+        WCHAR letter;
+        USHORT mount_point_offset, device_offset, label_offset;
+    } *request;
+    static char list[16384], buffer[sizeof(*request) + 4200];
+    const DWORD define_drive = CTL_CODE( 'm', 32, METHOD_BUFFERED, FILE_READ_ACCESS | FILE_WRITE_ACCESS );
+    unsigned int i, used;
+    DWORD size = 0, done;
+    HANDLE file, manager;
+
+    file = CreateFileW( name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
+    if (file == INVALID_HANDLE_VALUE) return;
+    if (!ReadFile( file, list, sizeof(list), &size, NULL )) size = 0;
+    CloseHandle( file );
+    DeleteFileW( name );
+
+    manager = CreateFileW( L"\\\\.\\MountPointManager", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           NULL, OPEN_EXISTING, 0, NULL );
+    if (manager == INVALID_HANDLE_VALUE) return;
+    request = (struct drive_request *)buffer;
+    for (i = 0; i < size; i++)
+    {
+        SecureZeroMemory( buffer, sizeof(buffer) );
+        request->letter = list[i++];
+        for (used = sizeof(*request); i < size && list[i]; i++) if (used < sizeof(buffer) - 1) buffer[used++] = list[i];
+        if (i == size || used == sizeof(buffer) - 1) break;  /* cut off */
+        if (request->letter < 'd' || request->letter > 'y') continue;
+        if (GetLogicalDrives() & (1 << (request->letter - 'a'))) continue;
+        request->type = DRIVE_FIXED;
+        request->mount_point_offset = sizeof(*request);
+        request->size = used + 1;
+        DeviceIoControl( manager, define_drive, request, request->size, NULL, 0, &done, NULL );
+    }
+    CloseHandle( manager );
 }
 
 /* The program may have left the console in any state, so everything is opened again. */
@@ -214,6 +262,11 @@ static DWORD run( const WCHAR *line )
         else if (equal( option, L"/dir" )) next_word( &line, folder, MAX_PATH );
         else if (equal( option, L"/window" )) window = next_word( &line, end_text, MAX_TEXT );
         else if (equal( option, L"/desktop" )) desktop = TRUE;
+        else if (equal( option, L"/drives" ))
+        {
+            next_word( &line, option, MAX_TEXT );
+            announce_drives( option );
+        }
         else if (equal( option, L"/cpus" ))
         {
             next_word( &line, option, MAX_TEXT );

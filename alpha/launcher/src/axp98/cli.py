@@ -191,6 +191,7 @@ class Start:
         self.reports = result.Reports(self.prefix.data)
         self.drives = drives.Drives(self.prefix)
         self.in_terminal = self.where()
+        self.log = self.output = ""
 
     def where(self):
         """Does a text program write into a terminal, file or pipe that is
@@ -226,18 +227,19 @@ class Start:
         self.prefix.choose(self.info.name, self.chosen)
         self.drives.give(self.visible())
         try:
-            command, output = self.command()
-            end = self.run(command)
+            end = self.run(self.command())
         finally:
             self.drives.release()
+            if self.output:
+                for name in (self.output, self.output + ".drives"):
+                    with contextlib.suppress(OSError):
+                        os.unlink(name)
         result.add_log(end, self.log)
         if end.stopped:
             self.reports.keep(result.report_text(
                 self.info, self.digest, end, self.chosen, version(self.wine)))
         result.explain(self.info, end, self.reports,
                        not self.info.console)
-        with contextlib.suppress(OSError):
-            os.unlink(output)
         return end.exit_code()
 
     def check_place(self):
@@ -340,14 +342,19 @@ class Start:
                 "C:\\windows\\%s\\%s" % (HELPER_FOLDER, helper),
                 "/result", "C:\\windows\\temp\\" + os.path.basename(output),
                 "/dir", folder or self.drives.path(self.folder)]
+        if self.drives.folders:
+            with open(output + ".drives", "wb") as handle:
+                handle.write(self.drives.announcement())
+            line += ["/drives",
+                     "C:\\windows\\temp\\" + os.path.basename(output) +
+                     ".drives"]
         if self.chosen.cores:
             line += ["/cpus", str(self.chosen.cores)]
         if window:
             line += ["/window", ui.text("console-end").replace('"', "'")]
         elif not self.info.console:
             line += ["/desktop"]
-        return line + ["--", self.drives.path(self.info.path),
-                       *arguments], output
+        return line + ["--", self.drives.path(self.info.path), *arguments]
 
     def run(self, command):
         """Start the helper and wait until the program has ended."""

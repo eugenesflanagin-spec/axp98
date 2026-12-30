@@ -101,6 +101,11 @@ class Drives:
         table[letter] = folder      # the last one was used last
         self.used[letter], self.folders[letter] = handle, folder
 
+    def announcement(self):
+        """What the helper tells Wine's drive manager, see axpcon.c."""
+        return b"".join(letter.encode("ascii") + os.fsencode(folder) + b"\0"
+                        for letter, folder in self.folders.items())
+
     def release(self):
         """The program has ended. Another one may still use the letter."""
         with lock(os.path.join(self.base, "lock")):

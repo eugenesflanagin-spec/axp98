@@ -73,7 +73,12 @@ def helper(words, plan):
         write("error %d" % plan["error"])
         return 1
     program = unix(words[words.index("--") + 1])
-    note(program_exists=os.path.isfile(program),
+    announced = ""
+    if "/drives" in words:
+        with open(unix(words[words.index("/drives") + 1]),
+                  encoding="utf-8") as file:
+            announced = file.read()
+    note(announced=announced, program_exists=os.path.isfile(program),
          drives=sorted(os.listdir(os.path.join(os.environ["WINEPREFIX"],
                                                "dosdevices"))))
     write("run 1")

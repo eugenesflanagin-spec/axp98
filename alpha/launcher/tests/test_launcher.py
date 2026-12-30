@@ -486,8 +486,8 @@ class Running(Scratch):
         self.assertEqual(words[words.index("--") + 1:],
                          ["D:\\GAME.EXE", "a b", "/x"])
         self.assertEqual(words[words.index("/dir") + 1], "D:\\")
-        self.assertIn({"program_exists": True, "drives": ["c:", "d:"]},
-                      self.calls())
+        self.assertTrue(self.calls()[-1]["program_exists"])
+        self.assertEqual(self.calls()[-1]["drives"], ["c:", "d:"])
         self.assertEqual(self.drives(), ["c:"])
 
     def test_console_program_by_double_click(self):
@@ -578,6 +578,22 @@ class Running(Scratch):
 
 
 class Letters(Scratch):
+    def test_letters_are_announced_and_nothing_is_left(self):
+        path = self.program()
+        self.write(self.home + "/.drives", b"mine")
+        self.start("--share", self.home + "/Documents", path)
+        words = self.helper()["words"]
+        self.assertIn("/drives", words)
+        self.assertEqual(self.calls()[-1]["announced"],
+                         "d%s\0e%s\0" % (self.games, self.home +
+                                         "/Documents"))
+        self.assertEqual(os.listdir(self.prefix + "/drive_c/windows/temp"),
+                         [])
+        # a start that stops early must not touch the current folder
+        self.assertEqual(self.start("--windows", "nt40", path,
+                                    "/etc/passwd").returncode, 120)
+        self.assertTrue(os.path.isfile(self.home + "/.drives"))
+
     def test_same_folder_same_letter(self):
         other = self.write(self.home + "/games/two/B.EXE", b.pe())
         path = self.program()
