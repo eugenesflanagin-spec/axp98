@@ -6,7 +6,7 @@ axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later
 /work is the judge's folder, /accept this folder, /orig the user's own Alpha programs. Each check is one JSON line in
 /work/out/MILESTONE/checks.jsonl. Pictures stay in that folder; they show programs of others and are not published.
 """
-import hashlib, json, os, random, re, shutil, struct, subprocess, sys, time
+import hashlib, json, os, random, re, shutil, struct, subprocess, sys, tempfile, time
 
 M = sys.argv[1]
 OUT = '/work/out/' + M
@@ -80,7 +80,14 @@ def ms_since(t):
 # --------------------------------------------------------------------------------------------- Wine
 
 class Wine:
-    def __init__(self, prefix='/work/prefix', screen=True):
+    def __init__(self, screen=True, fresh=False):
+        prefix = '/work/prefix'
+        if not fresh:                                 # a copy, so that no milestone sees what another one has left
+            if not os.path.isdir(prefix):
+                sys.exit('inbox: run m03.sh first, it makes the prefix')
+            prefix = OUT + '/prefix'
+            shutil.rmtree(prefix, ignore_errors=True)
+            subprocess.run(['cp', '-a', '--reflink=auto', '/work/prefix', prefix], check=True)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith('WINE')}
         self.env.update(WINEPREFIX=prefix, WINEDEBUG='-all,err+all', WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree=;mshtml=',
                         XDG_RUNTIME_DIR='/tmp/run')
@@ -108,12 +115,20 @@ class Wine:
     def run(self, *args, timeout=60, env=None, cwd=None, stdin=subprocess.DEVNULL):
         """(exit code or None, output, time in ms)"""
         t = time.monotonic()
-        try:
-            p = subprocess.run([WINE, *args], env=dict(self.env, **(env or {})), capture_output=True, timeout=timeout, cwd=cwd, stdin=stdin)
-        except subprocess.TimeoutExpired as e:
-            return None, (e.stdout or b''), ms_since(t)
-        self.err = p.stderr.decode(errors='replace')
-        return p.returncode, p.stdout, ms_since(t)
+        # files, not pipes: the services that the first program starts would keep a pipe open for seconds
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            p = subprocess.Popen([WINE, *args], env=dict(self.env, **(env or {})), stdout=out, stderr=err, cwd=cwd, stdin=stdin)
+            try:
+                rc = p.wait(timeout)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+                rc = None
+            ms = ms_since(t)
+            out.seek(0)
+            err.seek(0)
+            self.err = err.read().decode(errors='replace')
+            return rc, out.read(), ms
 
     def stop(self):
         subprocess.run([SERVER, '-k'], env=self.env, stderr=subprocess.DEVNULL)
@@ -124,6 +139,8 @@ class Wine:
         for p in reversed(self.procs):
             p.terminate()
             p.wait()
+        if self.env['WINEPREFIX'] != '/work/prefix':
+            shutil.rmtree(self.env['WINEPREFIX'], ignore_errors=True)
 
     def new_prefix(self):
         """a fresh prefix, made with the Wine that is judged"""
@@ -232,18 +249,16 @@ def is_alpha(prog):
 
 def differ(a, b, masks=()):
     """(number of different pixels, box around them, size equal)"""
-    import numpy
-    if a is None or b is None:
+    from PIL import ImageChops, ImageDraw
+    if a is None or b is None or a.size != b.size:
         return -1, None, False
-    if a.size != b.size:
-        return -1, None, False
-    d = (numpy.asarray(a).astype(int) != numpy.asarray(b).astype(int)).any(axis=2)
+    d = ImageChops.difference(a, b)
+    draw = ImageDraw.Draw(d)
     for x0, y0, x1, y1 in masks:
-        d[y0:y1, x0:x1] = False
-    if not d.any():
-        return 0, None, True
-    y, x = d.any(axis=1).nonzero()[0], d.any(axis=0).nonzero()[0]
-    return int(d.sum()), (int(x[0]), int(y[0]), int(x[-1]) + 1, int(y[-1]) + 1), True
+        draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=(0, 0, 0))
+    r, g, blue = (c.point(lambda v: 255 if v else 0) for c in d.split())
+    one = ImageChops.lighter(ImageChops.lighter(r, g), blue)
+    return one.histogram()[255], one.getbbox(), True
 
 
 def colours(im):
@@ -321,7 +336,7 @@ def m00():
 
 def m03():
     """the real Alpha DLLs start a program"""
-    w = Wine(screen=False)
+    w = Wine(screen=False, fresh=True)
     rc, ms = w.new_prefix()
     n = {d: len(os.listdir('/work/prefix/drive_c/windows/' + d)) if os.path.isdir('/work/prefix/drive_c/windows/' + d) else 0
          for d in ('system32', 'syswow64', 'sysalpha')}
@@ -363,15 +378,14 @@ def m04():
     text_files()
     cat, wc, sleep = KIT + '/FILEBAT/CAT.EXE', KIT + '/FILEBAT/WC.EXE', KIT + '/FILEBAT/SLEEP.EXE'
     wait = KIT + '/COMPDIAG/WAIT.EXE'
-    t1, t2 = '/work/out/t1.txt', '/work/out/t2.txt'
-    if not os.path.isdir('/work/prefix'):
-        w.new_prefix()
+    t1, t2 = 't1.txt', 't2.txt'                       # relative: wc takes a leading / for an option
+    here = '/work/out'
 
     # 1. the script of the builder, unchanged, from the judged commit
     if have('m04.builder', "the builder's script m2.sh, 10 checks", cat, wc, sleep, '/work/tests/wine/bin/hello.exe'):
         os.makedirs('/work/run', exist_ok=True)
-        shutil.copy(t1, '/work/run/t1.txt')
-        shutil.copy(t2, '/work/run/t2.txt')
+        shutil.copy(here + '/t1.txt', '/work/run/t1.txt')
+        shutil.copy(here + '/t2.txt', '/work/run/t2.txt')
         p = subprocess.run(['bash', '/work/tests/wine/m2.sh'], env=dict(w.env, WINE=WINE, WINESERVER=SERVER), capture_output=True, text=True, cwd='/work/run')
         with open(OUT + '/m2.log', 'w') as f:
             f.write(p.stdout + p.stderr)
@@ -387,13 +401,12 @@ def m04():
         if PLANT == 'program' and exe == cat:
             shown = wc
         def data():
-            return open(stdin, 'rb') if stdin else subprocess.DEVNULL
-        rc, out, ms = w.run(shown, *args, stdin=data())
-        q = subprocess.run([AXPRUN, exe, *args], capture_output=True, stdin=data())
-        ok = rc == q.returncode and out == q.stdout
-        check('m04.' + name, text + ': same bytes and exit code as in axprun', ok and out + b'x' != b'x' or ok and exe in (sleep, wait),
+            return open(here + '/' + stdin, 'rb') if stdin else subprocess.DEVNULL
+        rc, out, ms = w.run(shown, *args, stdin=data(), cwd=here)
+        q = subprocess.run([AXPRUN, exe, *args], capture_output=True, stdin=data(), cwd=here)
+        # equal errors are no success: except for sleep there must be some output, and the exit code must be 0
+        check('m04.' + name, text + ': same bytes and exit code as in axprun', rc == q.returncode == 0 and out == q.stdout and (out or exe == sleep),
               'exit codes %s and %s, %d and %d bytes' % (rc, q.returncode, len(out), len(q.stdout)), ms)
-        return out
     both('cat', 'original cat, 5000 lines', cat, t2)
     both('cat-stdin', 'original cat, standard input', cat, stdin=t2)
     both('wc', 'original wc', wc, t1, t2)
@@ -410,37 +423,58 @@ def m04():
             shutil.copy(wait, own + '/wait.exe')
             shutil.copy(used(CORE + '/msvcrt.dll'), own + '/msvcrt.dll')
             env = {'WINEDLLOVERRIDES': w.env['WINEDLLOVERRIDES'] + ';msvcrt=n'}
+            # while the server runs, msvcrt is one of the "known DLLs", and Wine then takes no other, also not for i386
+            rc2, _, _ = w.run('wait.exe', '1', env=env, cwd=own)
+            value('exit code with msvcrt=n while the server runs (0 = works, 53 = not found)', rc2)
+            w.stop()
             rc2, out2, ms2 = w.run(own + '/wait.exe', '1', env=env, cwd=own)
             check('m04.wait-own', "original wait 1 with the user's msvcrt gives the same", rc2 == rc and out2 == out and 1000 <= ms2 < 8000,
                   'exit code %s, output %r, %s' % (rc2, out2, w.err.strip()[:200]), ms2)
             # is it really that file?
+            w.stop()
             p = subprocess.Popen([WINE, 'wait.exe', '3'], cwd=own, env=dict(w.env, **env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            time.sleep(2)
-            with open('/proc/%d/maps' % p.pid) as f:
-                maps = f.read()
+            maps, end = '', time.monotonic() + 30
+            while time.monotonic() < end and p.poll() is None and 'msvcrt.dll' not in maps:
+                with open('/proc/%d/maps' % p.pid) as f:
+                    maps = f.read()
+                time.sleep(0.05)
             p.wait()
-            check('m04.wait-own-file', "the user's msvcrt was really in use", '/tmp/wait/msvcrt.dll' in maps and 'sysalpha/msvcrt.dll' not in maps)
+            w.stop()
+            names = sorted({l.split()[-1] for l in maps.splitlines() if l.endswith('msvcrt.dll')})
+            check('m04.wait-own-file', "the user's msvcrt was really in use", names == ['/tmp/wait/msvcrt.dll'], ', '.join(names))
 
-    # 4. a program that cannot be moved is at its own address
-    fixed = None
-    for exe in (sleep, cat, wc, wait):
-        if os.path.exists(exe):
-            d, o = pe(exe)
-            if struct.unpack_from('<H', d, o + 22)[0] & 1:
-                fixed = exe
-                break
-    if fixed is None:
-        skip('m04.base', 'a program without relocations is at its own address', 'none of the four programs is without relocations')
-    else:
-        d, o = pe(fixed)
-        base = struct.unpack_from('<I', d, o + 52)[0]
-        p = subprocess.Popen([WINE, fixed, *(['3'] if fixed in (sleep, wait) else ['-'])], env=w.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(2)
-        with open('/proc/%d/maps' % p.pid) as f:
-            at = [l for l in f if l.startswith('%08x-' % base) and l.rstrip().lower().endswith(os.path.basename(fixed).lower())]
-        p.stdin.close()
-        p.wait()
-        check('m04.base', 'a program without relocations is at its own address', bool(at), '%s wants 0x%x: %s' % (os.path.basename(fixed), base, at[0].split()[0] if at else 'not there'))
+    # 4. programs that cannot be moved are at their own address (test T9), on every disc that is there
+    fixed = OWN + '/alpha/fixed.exe'
+    if have('m04.base', 'programs without relocations are at their own address', fixed):
+        names = []
+        for disc in ('disc1', 'resource-kit', 'disc2', 'disc3'):
+            for folder, dirs, files in os.walk('/orig/' + disc):
+                dirs.sort()
+                for f in sorted(files):
+                    if f.lower().endswith(('.exe', '.com', '.scr')):
+                        d, o = pe(folder + '/' + f)
+                        # machine 0x184, no relocations, a console or window program
+                        if o and struct.unpack_from('<H', d, o + 4)[0] == 0x184 and struct.unpack_from('<H', d, o + 22)[0] & 1 and struct.unpack_from('<H', d, o + 92)[0] in (2, 3):
+                            names.append(folder + '/' + f)
+        if not names:
+            skip('m04.base', 'programs without relocations are at their own address', 'no such program found')
+        else:
+            if PLANT == 'base':                       # a copy whose header asks for another address than the file is made for
+                d = bytearray(open(names[0], 'rb').read())
+                o = struct.unpack_from('<I', d, 60)[0]
+                struct.pack_into('<I', d, o + 52, 0x7fff0000)
+                with open('/tmp/planted.exe', 'wb') as f:
+                    f.write(d)
+                names = ['/tmp/planted.exe'] + names[:3]
+            with open('/tmp/list.txt', 'w') as f:
+                f.write(''.join('Z:' + n.replace('/', '\\') + '\r\n' for n in names))
+            rc, out, ms = w.run(fixed, 'Z:\\tmp\\list.txt', timeout=600)
+            text = out.decode(errors='replace').replace('\r', '')
+            with open(OUT + '/fixed.log', 'w') as f:
+                f.write(text)
+            m = re.search(r'right (\d+), wrong (\d+), not started (\d+)', text)
+            check('m04.base', 'programs without relocations are at their own address', rc == 0 and bool(m) and int(m.group(1)) == len(names),
+                  '%d programs: %s' % (len(names), m.group(0) if m else 'no result'), ms)
 
     # 5. what GetSystemInfo says
     hello = '/work/tests/wine/bin/hello.exe'
@@ -449,18 +483,22 @@ def m04():
         m = re.search(rb'architecture (\d+) level (\d+) processors (\d+) page size (\d+)', out)
         got = tuple(map(int, m.groups())) if m else None
         check('m04.sysinfo', 'GetSystemInfo: Alpha (2), level 21164, all processors of the PC, pages of 8 KB or 4 KB', bool(got) and got[:3] == (2, 21164, os.cpu_count()) and got[3] in (4096, 8192), got)
-        skip('m04.cputype', 'dwProcessorType is 21064 (design 7.5)', 'the program of the builder does not print it')
     skip('m04.msvcrt', "Wine's msvcrt tests at -O0, -O2 and for i386 agree", 'the build has no tests of Wine (packages WP4 and WP7)')
 
     # 6. times
     if os.path.exists(hello):
-        times = sorted(w.run(hello)[2] for _ in range(5))
+        w.run(hello)                                  # starts the server
+        runs = [w.run(hello) for _ in range(5)]
+        times = sorted(r[2] for r in runs)
+        check('m04.starts', 'five starts of a small program, each to its end', all(r[0] == 7 and b'caught' in r[1] for r in runs), [(r[0], len(r[1])) for r in runs])
         value('start and end of a small program', times[2], 'ms')
     speed = OWN + '/alpha/speed.exe'
     if have('m04.speed', 'a loop with a known number of instructions', speed):
         rc, out, _ = w.run(speed, '20000000', timeout=120)
         m = re.search(rb'(\d+) instructions (\d+) ms', out)
         if check('m04.speed', 'a loop with a known number of instructions ends', rc == 0 and bool(m), out.decode(errors='replace').strip()):
+            t = re.search(rb'processor type (\d+)', out)
+            check('m04.cputype', 'GetSystemInfo: dwProcessorType is 21064 (design 7.5)', bool(t) and t.group(1) == b'21064', t.group(0).decode() if t else '')
             value('speed of the interpreter', round(int(m.group(1)) / max(1, int(m.group(2))) / 1000, 1), 'million instructions per second')
     w.close()
 
@@ -468,8 +506,6 @@ def m04():
 def m05():
     """our own window; today only the message box of the builder"""
     w = Wine()
-    if not os.path.isdir('/work/prefix'):
-        w.new_prefix()
     pics = {}
     for arch, exe in (('alpha', '/work/tests/wine/bin/msgbox.exe'), ('i386', OWN + '/i386/msgbox.exe')):
         if not have('m05.%s' % arch, 'message box, %s' % arch, exe):
@@ -483,16 +519,22 @@ def m05():
         pics[arch] = p.shot()
         if arch == 'alpha':
             check('m05.alpha.machine', 'the process runs Alpha code', *is_alpha(p))
-        p.key('Right' if PLANT == 'answer' else 'Left')
+        if PLANT == 'answer':
+            p.key('Right')
         p.key('Return')
         rc = p.end()
         check('m05.%s.answer' % arch, 'Return on the button Yes ends it with 6, %s' % arch, rc == 6, 'exit code %s' % rc)
     if len(pics) == 2:
-        # the text names the processor, so the first line differs
-        n, box, same = differ(pics['alpha'], pics['i386'])
-        value('pixels that differ between Alpha and i386', n)
-        check('m05.picture', 'size equal to that of the i386 build, only the line with the processor differs',
-              same and (n == 0 or box[3] - box[1] <= 16), 'different: %s pixels in %s' % (n, box))
+        # the first line names the processor. It is longer on Alpha, and the box is as wide as that line. So: the same
+        # height, and equal in the icon and the text below the first line; the buttons are in the middle
+        a, i = pics['alpha'], pics['i386']
+        value('width of the message box, Alpha', a.width)
+        value('width of the message box, i386', i.width)
+        left = (0, 28, 230, 70)
+        compare('m05.picture', 'icon and text below the first line: equal to the i386 build', a.crop(left), i.crop(left))
+        middle = lambda im: im.crop(((im.width - 132) // 2, 70, (im.width - 132) // 2 + 132, im.height))
+        compare('m05.buttons', 'the buttons, in the middle of the window: equal to the i386 build', middle(a), middle(i), limit=0)
+        check('m05.height', 'the same height as the i386 build', a.height == i.height, '%d and %d' % (a.height, i.height))
     for part, why in (('own window with title, class and icon, both sessions', 'program of package WP8'),
                       ('colour at five points, timer, key, mouse, resize, clipboard', 'program of package WP8'),
                       ('German and Japanese keyboard layout', 'program of package WP8'),
@@ -502,26 +544,38 @@ def m05():
     w.close()
 
 
-FREEZE = {'LD_PRELOAD': '/usr/lib/faketime/libfaketime.so.1', 'FAKETIME': '2026-01-02 10:11:12', 'FAKETIME_DONT_FAKE_MONOTONIC': '1', 'DONT_FAKE_MONOTONIC': '1'}
+def standing_clock():
+    """the same date and time for each program, see src/fixedtime.c"""
+    with open('/proc/uptime') as f:
+        return {'LD_PRELOAD': OWN + '/fixedtime.so', 'FIXED_TIME': '1767348672', 'FIXED_START': f.read().split('.')[0]}
 
 
-def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', env=None, ends=0, close=None):
+def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=False, ends=0, close=None):
     """Starts the Alpha program and its i386 build, does the same steps in both and compares every picture.
     steps(prog, shot) gets the program and a function that takes a picture under a name."""
     a, i = ORIG + '/%s.exe' % name, REF + '/%s.exe' % name
     pics = {}
+    w.stop()
+    before = settings(w)
     for arch, exe in (('i386', i), ('alpha', a)):
         if not have('%s.%s.%s' % (m, name, arch), 'original %s, %s' % (name, arch), exe):
             continue
         if PLANT == 'wrong-machine' and arch == 'alpha':
             exe = i
         used(exe)
-        w.stop()                                      # each program begins with a server of its own and no program before it
-        p = Program(w, exe, '%s-%s' % (name, arch), env=env)
+        w.stop()                                      # each program begins with a server of its own and with the same settings
+        settings(w, before)
+        other = None
+        if clock:                                     # the desktop process of Wine has to start with the normal clock
+            other = Program(w, OWN + '/i386/msgbox.exe', 'other')
+            time.sleep(1)
+        p = Program(w, exe, '%s-%s' % (name, arch), env=standing_clock() if clock else None)
         ok = check('%s.%s.%s.window' % (m, name, arch), 'original %s, %s: its window appears' % (name, arch),
                    bool(p.win) and re.search(title, p.title()) is not None, p.title() if p.win else 'no window, exit code %s' % p.p.poll(), p.ms)
         if not ok:
             p.kill()
+            if other:
+                other.kill()
             continue
         time.sleep(1.5)
         if arch == 'alpha':
@@ -542,6 +596,8 @@ def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', env=No
         check('%s.%s.%s.end' % (m, name, arch), 'original %s, %s: ends by its own close command with %d' % (name, arch, ends), rc == ends, 'exit code %s' % rc)
         if rc is None:
             p.kill()
+        if other:
+            other.kill()
     if len(pics) == 2:
         for what in pics['i386']:
             im = pics['alpha'].get(what)
@@ -551,15 +607,24 @@ def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', env=No
     return pics
 
 
-def reg_delete(w, key):
-    w.run('reg', 'delete', key, '/f')
+def settings(w, saved=None):
+    """the user's registry and the .ini files of the prefix: read them, or put them back (the server must be stopped)"""
+    prefix = w.env['WINEPREFIX']
+    windows = prefix + '/drive_c/windows/'
+    if saved is None:
+        names = [prefix + '/user.reg'] + [windows + n for n in os.listdir(windows) if n.lower().endswith('.ini')]
+        return {n: open(n, 'rb').read() for n in names}
+    for n in os.listdir(windows):
+        if n.lower().endswith('.ini') and windows + n not in saved:
+            os.remove(windows + n)
+    for n, data in saved.items():
+        with open(n, 'wb') as f:
+            f.write(data)
 
 
 def m07():
     """first original windows"""
     w = Wine()
-    if not os.path.isdir('/work/prefix'):
-        w.new_prefix()
     def winver(p, shot, arch):
         p.key('Return')
     open_both(w, 'winver', winver, r'^About', m='m07')
@@ -587,9 +652,15 @@ def m07():
         check('m07.winmine.%s.clock' % arch, 'winmine, %s: its clock runs' % arch, n > 0 and box[3] < 60, '%s pixels changed in %s' % (n, box))
         p.key('alt+g'); p.key('i', pause=1)           # the level that must be there after a new start
 
-    for arch in ('i386', 'alpha'):
-        reg_delete(w, 'HKCU\\Software\\Microsoft\\winmine')
-    pics = open_both(w, 'winmine', winmine, r'^Minesweeper', m='m07')
+    # The Alpha program draws two lines too long, beside its counters. Its own code asks for that: at 33f6444 it takes the
+    # right edge of the frame from the frame before it (addl of 40 to the old value), the i386 program from the new one.
+    # Checked in the program's code and in a trace of LineTo. So this strip is compared separately.
+    small, large = ((88, 34, 148, 60),), ((152, 34, 276, 60),)
+    pics = open_both(w, 'winmine', winmine, r'^Minesweeper', masks={'start': small, 'level2': large, 'level1-again': small}, m='m07')
+    if len(pics) == 2:
+        for what, want in (('start', 110), ('level2', 238)):
+            n, box, same = differ(pics['alpha'].get(what), pics['i386'].get(what))
+            check('m07.winmine.%s.lines' % what, 'original winmine, picture "%s": the known two lines and nothing else' % what, same and n == want, '%s pixels in %s' % (n, box))
     exe = ORIG + '/winmine.exe'
     if os.path.exists(exe):
         w.stop()
@@ -664,8 +735,6 @@ CALCULATIONS = (('1234*5678=', '7006652'), ('1/3=', '0.33333333333'), ('2-5=', '
 def m08():
     """everyday programs; the picture of each beside its i386 build"""
     w = Wine()
-    if not os.path.isdir('/work/prefix'):
-        w.new_prefix()
 
     def field(p):
         """the number in the field of calc, through the clipboard"""
@@ -687,7 +756,6 @@ def m08():
         bad = [g for g in got if not (g[2].rstrip('.') == g[1] or len(g[1]) > 10 and '.' in g[1] and g[2].startswith(g[1]))]
         check('m08.calc.%s.results' % arch, 'calc, %s: %d calculations read from the field' % (arch, len(got)), not bad, 'wrong: %s' % bad if bad else ' '.join(g[0] + g[2] for g in got))
         shot('result')
-    reg_delete(w, 'HKCU\\Software\\Microsoft\\Calc')
     open_both(w, 'calc', calc, r'^Calculator')
     if len(results) == 2:
         check('m08.calc.same', 'calc: every result is the same text as in the i386 build', [g[2] for g in results['alpha']] == [g[2] for g in results['i386']])
@@ -725,8 +793,8 @@ def m08():
         n, box, _ = differ(before, after)
         check('m08.sol.%s.turn' % arch, 'sol, %s: a click on the pile turns cards' % arch, n > 100, '%s pixels changed in %s' % (n, box))
         shot('turned')
-    open_both(w, 'sol', sol, r'^Solitaire', env=FREEZE)
-    open_both(w, 'clock', lambda p, shot, arch: None, r'^Clock', env=FREEZE)
+    open_both(w, 'sol', sol, r'^Solitaire', clock=True)
+    open_both(w, 'clock', lambda p, shot, arch: None, r'^Clock', clock=True)
     for name, why in (('charmap', 'reported by the builder as without a window'), ('cmd /c with a script', 'no check yet')):
         skip('m08.' + name.split()[0], name, why)
     for part, why in (('double-click, launcher, messages', 'packages WP9 and WP10'), ('printing, 200 % scaling, second monitor, sound, Japanese input', 'package WP7'),
@@ -739,8 +807,6 @@ def m08():
 def m09():
     """threads; today the 15 tests of the builder"""
     w = Wine(screen=False)
-    if not os.path.isdir('/work/prefix'):
-        w.new_prefix()
     runs = {}
     for arch, exe in (('alpha', '/work/tests/wine/bin/thr.exe'), ('i386', OWN + '/i386/thr.exe')):
         if PLANT == 'threads' and arch == 'alpha':
@@ -789,7 +855,11 @@ def m09():
         os.makedirs(own, exist_ok=True)
         shutil.copy(T + 'cxxeh.exe', own)
         shutil.copy(used(CORE + '/msvcrt.dll'), own)
-        counted('cxxeh-own', "C++ exceptions with the user's msvcrt, the builder's 46 tests", own + '/cxxeh.exe', 46, env={'WINEDLLOVERRIDES': 'mscoree=;mshtml=;msvcrt=n'}, cwd=own)
+        w.stop()                                      # see m04: a running server knows only its own msvcrt
+        # "goto": each catch block ends as compiled programs end it. The builder writes that the msvcrt of NT 4 fails
+        # when a catch block returns instead; whether that is so on NT itself is not known here.
+        counted('cxxeh-own', "C++ exceptions with the user's msvcrt, the builder's 46 tests", own + '/cxxeh.exe', 46, 'goto', env={'WINEDLLOVERRIDES': 'mscoree=;mshtml=;msvcrt=n'}, cwd=own)
+        w.stop()
         shutil.copy(CORE + '/msvcrt.dll', '/tmp/origcrt.dll')
         counted('crtcmp', "C runtime functions against the user's msvcrt, the builder's 2593 comparisons", T + 'crtcmp.exe', 2593, 'Z:\\tmp\\origcrt.dll')
     skip('m09.rest', 'T3, T4, T7, T8, T10, T12, an original C++ program, T1 and T2 over all files, AXP98_CPUS', 'packages WP2, WP3 and WP5')

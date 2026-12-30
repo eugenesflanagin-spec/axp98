@@ -18,7 +18,7 @@ export AXP98_PROGRAMS=/path/to/unpacked/discs # your own Alpha programs, only re
 
 `AXP98_CAPPED` can name a program that limits memory and time, `AXP98_LOCK` a lock file for heavy commands, `JOBS` the compile jobs.
 
-Needed: bubblewrap, Python 3 with Pillow and NumPy, Xvfb, metacity, xdotool, xprop, xclip, ImageMagick, faketime, 7z, what Wine needs to compile, and for M0 qemu-alpha.
+Needed: bubblewrap, Python 3 with Pillow, Xvfb, metacity, xdotool, xprop, xclip, ImageMagick, 7z, what Wine needs to compile, and for M0 qemu-alpha.
 
 ## Exit code and result
 
@@ -53,7 +53,7 @@ The files have no path, user name or computer name in them. Pictures and logs st
 | `m08.sh` | original `calc`, `notepad`, `freecell`, `sol`, `clock` | the same |
 | `m09.sh` | threads | i386 build of the same source |
 
-For `sol` and `clock` both programs get the same date and time, so that they deal the same cards and show the same time.
+For `sol` and `clock` both programs get the same date and time, so that they deal the same cards and show the same time. M3 makes the Windows folder (prefix); every other script works on its own copy of it, so run `m03.sh` first.
 
 ## Tests of the tests
 

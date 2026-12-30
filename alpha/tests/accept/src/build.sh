@@ -26,10 +26,11 @@ for a in alpha i386; do
     link $a $o/$a/moved$n.dll "-shared -Wl,--image-base,0x21000000 $s/moved.spec" $o/$a/moved$n.o
   done
 done
-cc alpha $s/speed.c $o/alpha/speed.o; link alpha $o/alpha/speed.exe -mconsole $o/alpha/speed.o
+for p in speed fixed; do cc alpha $s/$p.c $o/alpha/$p.o; link alpha $o/alpha/$p.exe -mconsole $o/alpha/$p.o; done
 # the builder's programs for i386: the same source is the comparison
 for p in hello thr; do cc i386 $t/$p.c $o/i386/$p.o; link i386 $o/i386/$p.exe -mconsole $o/i386/$p.o; done
 cc i386 $t/msgbox.c $o/i386/msgbox.o; link i386 $o/i386/msgbox.exe -mwindows $o/i386/msgbox.o
+gcc -O2 -shared -fPIC -o $o/fixedtime.so $s/fixedtime.c
 # a planted fault for selftest.py: one of 32 threads forgets one step
 sed 's/ plain++;/ plain += i != 5;/' $t/thr.c >| $o/thr-planted.c
 cc alpha $o/thr-planted.c $o/alpha/thr-planted.o; link alpha $o/alpha/thr-planted.exe -mconsole $o/alpha/thr-planted.o
