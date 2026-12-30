@@ -1,0 +1,18 @@
+/build/
+*.o
+*.so
+*.log
+# Never commit other people's programs, disk images, BIOS files or fonts
+*.exe
+*.dll
+*.iso
+*.img
+*.zip
+*.7z
+*.fdi
+*.hdi
+*.nhd
+*.hdm
+*.d88
+*.rom
+*.ROM
