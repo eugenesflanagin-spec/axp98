@@ -279,6 +279,13 @@ class WineTests(Base):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertRegex(r.stdout, "^NONE x11 some:x: no complete result, alpha: exit code 1, i386: exit code 1; alpha")
 
+    def test_nothing_was_tested(self):
+        for arch in ("alpha", "i386"):
+            t = self.put(arch, "0124:x: 0 tests executed (0 marked as todo, 0 failures), 0 skipped.\n", 0)
+        r = self.compare(t)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertRegex(r.stdout, "^NONE x11 some:x: no complete result, alpha: 0 tests, i386: 0 tests; alpha")
+
     def test_time_limit(self):
         self.put("alpha", "started\n", None)
         r = self.compare(self.put("i386", self.GOOD % "7"))

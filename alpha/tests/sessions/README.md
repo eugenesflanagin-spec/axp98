@@ -41,7 +41,7 @@ $box $s/session.sh x11 $s/wine-tests.sh run/tests gdi32:dib opengl32:opengl
 
 `ANSWER` is there because the NT 4 sound recorder asks a question and stays open until it has an answer.
 
-`wine-tests.sh` says `same`, `DIFF`, `TIME` (stopped by the time limit) or `NONE` (no test program, or no complete result) for each test. Only `same` counts as passed.
+`wine-tests.sh` says `same`, `DIFF`, `TIME` (stopped by the time limit) or `NONE` (no test program, no complete result, or nothing tested) for each test. Only `same` counts as passed.
 
 After a change of these scripts run `python3 -B alpha/tests/sessions/test_scripts.py`.
 

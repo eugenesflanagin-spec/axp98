@@ -8,7 +8,7 @@
 #   same  both ran to their end with the same failures, down to the last digit
 #   DIFF  both ran to their end, but the results differ
 #   TIME  stopped by the time limit
-#   NONE  no test program, or it ended before its end
+#   NONE  no test program, or it ended before its end, or it tested nothing
 # Exit code 0 only if every line says "same".
 . "$(dirname "$(readlink -f "$0")")/wine-env.sh"
 out=$(realpath -m "$1"); shift; mkdir -p "$out"; reference=${REFERENCE:-i386}; limit=${LIMIT:-240}; bad=0
@@ -37,10 +37,12 @@ for t in "$@"; do
         { result "$name-$arch.log"; echo "exit code $rc"; } >"$name-$arch.txt"
         "$WINESERVER" -k; "$WINESERVER" -w
         times+="${times:+, }$arch $((SECONDS - start)) s"
-        # the last line of a test tells how much was tested. Without it equal texts would prove nothing
+        # the last line of a test tells how much was tested. Without it, or with "0 tests", equal texts would prove nothing
         if ! grep -q 'tests executed' "$name-$arch.txt"; then
             short+="${short:+, }$arch: exit code $rc"
             [ $rc = 124 ] && late+="${late:+ }$arch"
+        elif ! grep -q '[1-9][0-9]* tests executed' "$name-$arch.txt"; then
+            short+="${short:+, }$arch: 0 tests"
         fi
     done
     summary=$(grep -a 'tests executed' "$name-alpha.txt" | tail -1); summary=${summary#*: }
