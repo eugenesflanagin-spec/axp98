@@ -71,7 +71,8 @@ axp_pe *axp_pe_load(const void *data, size_t size, const axp_pe_memory *mem, uns
 typedef uint32_t (*axp_pe_resolve)(void *user, const axp_pe_import *imp);
 int axp_pe_bind(axp_pe *pe, axp_pe_resolve resolve, void *user, char *err, size_t err_size);
 
-/* Apply the section protections. Guest code becomes readable, never executable for the host. */
+/* Apply the section protections: writable sections stay writable, the rest of the image becomes read-only. Nothing
+ * is executable for the host, and nothing is unreadable, unlike Windows, because the functions below read tables. */
 int axp_pe_protect(axp_pe *pe, char *err, size_t err_size);
 
 /* Look up an export. Returns 1 and the address in *addr, or 1 with *addr = 0 and the "module.name" text in *forward

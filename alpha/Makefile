@@ -30,9 +30,9 @@ $(B)/libaxp.a: $(LIB)
 	rm -f $@
 	$(AR) rcs $@ $(LIB)
 $(B)/axprun: $(B)/axprun.o $(B)/host.o $(B)/libaxp.a
-	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
+	$(CC) $(LDFLAGS) $^ $(LDLIBS) -lm -o $@
 $(B)/test_%: $(B)/test_%.o $(B)/host.o $(B)/libaxp.a
-	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
+	$(CC) $(LDFLAGS) $^ $(LDLIBS) -lm -o $@
 
 $(B):
 	mkdir -p $@

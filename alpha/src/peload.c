@@ -448,13 +448,13 @@ int axp_pe_protect(axp_pe *pe, char *err, size_t err_size)
 {
     const struct axp_pe_private *priv = pe->priv;
 
-    /* Everything off first: what no section covers stays inaccessible */
-    if (mprotect((void *)(uintptr_t)pe->base, pe->size, PROT_NONE) ||
-        mprotect((void *)(uintptr_t)pe->base, priv->headers_size, PROT_READ)) goto bad;
+    /* The whole image stays readable, also gaps and sections without a read flag: axp_pe_export and
+     * axp_pe_find_function look at tables wherever the file says they are, and must not fault. */
+    if (mprotect((void *)(uintptr_t)pe->base, pe->size, PROT_READ)) goto bad;
     for (unsigned i = 0; i < priv->nsections; i++) {
         const section *s = &priv->sections[i];
-        int prot = s->flags & 0x80000000u ? PROT_READ | PROT_WRITE : s->flags & 0x60000000u ? PROT_READ : PROT_NONE;
-        if (s->size && mprotect((void *)(uintptr_t)(pe->base + s->rva), s->size, prot)) goto bad;
+        if (s->flags & 0x80000000u && s->size &&
+            mprotect((void *)(uintptr_t)(pe->base + s->rva), s->size, PROT_READ | PROT_WRITE)) goto bad;
     }
     return 1;
 bad:

@@ -19,6 +19,7 @@ typedef struct host {
     int         trace, trace_calls;      /* to stderr */
     uint64_t    max_insns;               /* 0 = no limit */
     uint32_t    exit_code;
+    uint64_t    float_result;            /* f0 after the last completed host_call */
     char        stop_reason[320];        /* why the guest stopped, when it was not ExitProcess */
 
     /* private from here on */
@@ -39,7 +40,8 @@ void host_free(host *h);
 /* Load a program or DLL file and what it needs. args becomes the command line. */
 axp_module *host_load_file(host *h, const char *path, int argc, char **args, char *err, size_t err_size);
 
-/* Call a guest function with up to 16 integer arguments. Returns 1 and v0, or 0 when the guest stopped for another
+/* Call a guest function with up to 16 arguments. Each of the first six is placed in the integer and in the floating
+ * point register of its position, so a double is passed as its bits; f0 is in float_result after. Returns 1 and v0, or 0 when the guest stopped for another
  * reason: ExitProcess (stop_reason is empty) or an error. May be called from inside a host function. */
 int host_call(host *h, uint32_t function, unsigned nargs, const uint64_t *args, uint64_t *result);
 
