@@ -7,6 +7,8 @@ Needs NEETAN_AUTO=/path/of/neetan-auto and is skipped without it. The disk
 holds only the few instructions below, so everybody can run this test.
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -32,7 +34,7 @@ BOOT = bytes.fromhex(
 
 SCRIPT = """(yard 'floppy
   '((boot-device . fdd1) (media . ((floppy 0 "media/free/1.hdm"))))
-  '((8 shot) (9 key return) (12 shot)))
+  '((8 shot) (8.5 shot) (9 key return) (12 shot)))
 """
 
 
@@ -54,18 +56,36 @@ class RunnerTest(unittest.TestCase):
                     {"from": disk, "as": "1.hdm"}]}]}, out)
             plan = yardstick.load_plan(base + "/plan/plan.json")
             yardstick.prepare(plan, work)
+            models = {"slow": "pc9801vx", "normal": "pc9801ra",
+                      "fast": "pc9821as"}
             for speed in yardstick.SPEEDS:
                 with self.subTest(speed):
-                    yardstick.run_neetan(plan, work, (), RUNNER, [speed], 120)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        yardstick.run_neetan(plan, work, (), RUNNER, [speed],
+                                             120)
                     shots = os.path.join(work, "shots", "neetan", "free", speed)
                     colours = []
-                    for name in ("0008.png", "0012.png"):
+                    self.assertEqual(
+                        sorted(f for f in os.listdir(shots) if "png" in f),
+                        ["0008.png", "0008_2.png", "0012.png"])
+                    for name in ("0008.png", "0008_2.png", "0012.png"):
                         with Image.open(os.path.join(shots, name)) as picture:
                             colours.append({rgb for _, rgb in picture.convert(
                                 "RGB").getcolors(1 << 20)})
                     self.assertEqual(colours, [
                         {(0, 0, 0), (0, 0, 255), (255, 0, 0)},
+                        {(0, 0, 0), (0, 0, 255), (255, 0, 0)},
                         {(0, 0, 0), (0, 255, 0)}])
+                    with open(work + "/results.jsonl", encoding="utf-8") as f:
+                        line = json.loads(f.readlines()[-1])
+                    self.assertEqual(line["engine"], "neetan-auto")
+                    self.assertRegex(line["version"], r"^[0-9.]+$")
+                    self.assertEqual(line["settings"], {
+                        "speed": speed, "model": models[speed]})
+                    self.assertAlmostEqual(line["emulated_seconds"], 12,
+                                           delta=0.1)
+                    self.assertEqual(line["disks"], [{
+                        "file": "free.hdm", "sha256": yardstick.sha256(disk)}])
             self.assertEqual(yardstick.changed_originals(plan, work), [])
 
 

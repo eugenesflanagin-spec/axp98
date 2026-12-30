@@ -2,11 +2,17 @@
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """Tests of the yardstick. They start no emulator and need no disk image."""
 
+import contextlib
+import io
 import json
 import os
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -62,6 +68,71 @@ class EnvironmentTest(unittest.TestCase):
                 self.assertTrue(os.path.isdir(env[name]), name)
             self.assertEqual(
                 os.stat(env["XDG_RUNTIME_DIR"]).st_mode & 0o777, 0o700)
+
+
+class StopTest(unittest.TestCase):
+    """Whatever the started program leaves behind is stopped as well."""
+
+    def left_behind(self, script):
+        """(first process, number of its child) for a shell script that
+        starts a child, writes its number to the file $1 and may end."""
+        base = tempfile.TemporaryDirectory()
+        self.addCleanup(base.cleanup)
+        note = os.path.join(base.name, "number")
+        first = subprocess.Popen(["/bin/sh", "-c", script, "sh", note],
+                                 start_new_session=True)
+        number, end = "", time.monotonic() + 10
+        while not number.endswith("\n") and time.monotonic() < end:
+            time.sleep(0.02)
+            if os.path.exists(note):
+                with open(note, encoding="ascii") as source:
+                    number = source.read()
+        self.addCleanup(self.end, int(number))
+        return first, int(number)
+
+    @staticmethod
+    def end(number):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(number, signal.SIGKILL)
+
+    def assert_gone(self, number):
+        end = time.monotonic() + 5
+        while os.path.exists("/proc/%d" % number) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertFalse(os.path.exists("/proc/%d" % number))
+
+    def test_the_first_process_ended_by_itself(self):
+        first, child = self.left_behind("sleep 300 & echo $! > $1")
+        while not headless.ended(first):
+            time.sleep(0.02)
+        headless.stop(first)
+        self.assert_gone(child)
+        self.assertEqual(first.returncode, 0)
+
+    def test_the_first_process_still_runs(self):
+        first, child = self.left_behind("sleep 300 & echo $! > $1; wait")
+        headless.stop(first)
+        self.assert_gone(child)
+        self.assertEqual(first.returncode, -signal.SIGTERM)
+
+    def test_a_child_that_ignores_the_request(self):
+        first, child = self.left_behind(
+            "(trap '' TERM; exec sleep 300) & echo $! > $1")
+        with unittest.mock.patch.object(headless, "PATIENCE", 0.3):
+            headless.stop(first)
+        self.assert_gone(child)
+
+    def test_a_child_gets_time_to_finish(self):
+        """An emulator may still write a disk when its launcher is gone."""
+        with tempfile.TemporaryDirectory() as base:
+            done = os.path.join(base, "done")
+            first, child = self.left_behind(
+                "(trap 'sleep 0.5; echo > %s; exit' TERM; while :; do "
+                "sleep 0.1; done) & echo $! > $1; wait" % done)
+            time.sleep(0.3)
+            headless.stop(first)
+            self.assertTrue(os.path.exists(done))
+            self.assert_gone(child)
 
 
 class PlanTest(unittest.TestCase):
@@ -147,15 +218,176 @@ class PlanTest(unittest.TestCase):
             self.plan(disks=[{"from": self.disk, "as": "../1.fdi"}])
 
 
+    def test_version_1_opens_nothing_but_copies(self):
+        good = {"open": ["disk é 1.fdi"], "events": ["1:shot"],
+                "options": ["--engine", "xnp21kai", "--no-siblings"]}
+        self.plan(v1=good)
+        for bad in ({"open": [self.disk]}, {"open": ["../own/disk é 1.fdi"]},
+                    {"open": ["hd.hdi"]}, {"open": []}, {"open": "a"},
+                    {"options": [self.disk]}, {"options": ["../x.fdi"]},
+                    {"options": ["--start=/x"]}, {"options": "--no-ask"}):
+            with self.assertRaises(yardstick.PlanError, msg=bad):
+                self.plan(v1=dict(good, **bad))
+
+    def test_two_disks_with_one_name_are_refused(self):
+        """They would overwrite each other without a word."""
+        other = os.path.join(self.base.name, "own", "b", "disk é 1.fdi")
+        write(other, b"another disk")
+        first = {"from": self.disk, "as": "1.fdi"}
+        with self.assertRaisesRegex(yardstick.PlanError, "disk é 1.fdi"):
+            self.plan(disks=[first, {"from": other, "as": "2.fdi"}])
+        with self.assertRaisesRegex(yardstick.PlanError, "1.fdi"):
+            self.plan(disks=[first, {"from": self.packed, "as": "1.fdi"}])
+        self.plan(disks=[first, {"from": other, "as": "2.fdi",
+                                 "for": ["neetan"]}])
+
+    def test_another_name_for_version_1(self):
+        other = os.path.join(self.base.name, "own", "b", "disk é 1.fdi")
+        write(other, b"another disk")
+        plan = self.plan(disks=[
+            {"from": self.disk, "as": "1.fdi"},
+            {"from": other, "as": "2.fdi", "name": "disk é 2.fdi"}])
+        yardstick.prepare(plan, self.work)
+        folder = os.path.join(self.work, "v1", "t01")
+        self.assertEqual(sorted(os.listdir(folder)),
+                         ["disk é 1.fdi", "disk é 2.fdi"])
+        with open(os.path.join(folder, "disk é 2.fdi"), "rb") as f:
+            self.assertEqual(f.read(), b"another disk")
+
+    def test_an_original_without_checksum_is_named(self):
+        yardstick.prepare(self.plan(), self.work)
+        late = os.path.join(self.base.name, "own", "late.fdi")
+        write(late, b"late")
+        plan = self.plan(disks=[{"from": self.disk, "as": "1.fdi"},
+                                {"from": late, "as": "2.fdi"}])
+        self.assertEqual(yardstick.changed_originals(plan, self.work), [])
+        self.assertEqual(yardstick.unrecorded(plan, self.work), [late])
+        yardstick.prepare(plan, self.work)
+        self.assertEqual(yardstick.unrecorded(plan, self.work), [])
+
+
+class CommandTest(unittest.TestCase):
+    """The commands as a user calls them."""
+
+    def setUp(self):
+        box = tempfile.TemporaryDirectory()
+        self.addCleanup(box.cleanup)
+        self.base = box.name
+        for name in ("1.d88", "2.d88"):
+            write(os.path.join(self.base, "own", name), name.encode())
+        self.work = os.path.join(self.base, "work")
+
+    def plan(self, *disks, **more):
+        return self.text(json.dumps({"format": 1, "titles": [dict({
+            "id": "a", "disks": [{"from": os.path.join(self.base, "own", d),
+                                  "as": d} for d in disks]}, **more)]}))
+
+    def text(self, text):
+        path = os.path.join(self.base, "plan.json")
+        write(path, text.encode())
+        return path
+
+    def call(self, *arguments):
+        """(exit code, standard output, standard error)"""
+        out, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(errors):
+            try:
+                code = yardstick.main(list(arguments))
+            except SystemExit as end:
+                code = end.code
+        return code, out.getvalue(), errors.getvalue()
+
+    def test_check(self):
+        plan = self.plan("1.d88")
+        self.assertEqual(self.call("prepare", plan, self.work)[0], 0)
+        self.assertEqual(self.call("check", plan, self.work)[:2], (
+            0, "1 originals, 0 changed, 0 without a checksum\n"))
+        code, out, _ = self.call("check", self.plan("1.d88", "2.d88"),
+                                 self.work)
+        self.assertEqual(code, 1)
+        self.assertRegex(out, "NO CHECKSUM .*/own/2.d88\n"
+                              "2 originals, 0 changed, 1 without a checksum")
+        write(os.path.join(self.base, "own", "1.d88"), b"other")
+        code, out, _ = self.call("check", self.plan("1.d88"), self.work)
+        self.assertEqual(code, 1)
+        self.assertRegex(out, "CHANGED .*/own/1.d88\n1 originals, 1 changed")
+
+    def assert_refused(self, words, *arguments):
+        code, _, errors = self.call(*arguments)
+        self.assertEqual(code, 2, arguments)
+        self.assertRegex(errors, words)
+        self.assertTrue(errors.startswith(("yardstick: ", "usage: ")), errors)
+
+    def test_mistakes_in_the_plan(self):
+        self.assert_refused("none.json", "prepare",
+                            os.path.join(self.base, "none.json"), self.work)
+        title = '{"format": 1, "titles": [%s]}'
+        disk = '{"id": "a", "disks": [%s]}'
+        for text, words in (
+                ("{bad", "plan.json"), ("[]", "format"), ("{}", "format"),
+                ('{"format": 1}', "titles"), (title % "7", "title"),
+                (title % '{"disks": []}', "id"),
+                (title % '{"id": "a"}', "disks"), (title % disk % "", "disks"),
+                (title % disk % '{"as": "1"}', "from"),
+                (title % disk % '{"from": "/x"}', "as|name"),
+                (title % disk % '{"from": "/x", "as": "1", "for": ["v3"]}',
+                 "for"),
+                (title % disk % '{"from": "/x", "as": "1", "for": [[]]}',
+                 "for")):
+            with self.subTest(text):
+                self.assert_refused(words, "prepare", self.text(text),
+                                    self.work)
+        self.assert_refused("wrong time|no time", "prepare", self.plan(
+            "1.d88", v1={"open": ["1.d88"], "events": ["shot"]}), self.work)
+
+    def test_mistakes_with_the_files(self):
+        self.assert_refused("none.d88", "prepare", self.plan("none.d88"),
+                            self.work)
+        self.assert_refused("prepare", "check", self.plan("1.d88"), self.work)
+        packed = os.path.join(self.base, "own", "set.zip")
+        with zipfile.ZipFile(packed, "w") as z:
+            z.writestr("a.d88", b"a")
+        for source, member in ((packed, "b.d88"), (
+                os.path.join(self.base, "own", "1.d88"), "a.d88")):
+            self.assert_refused(member, "prepare", self.plan(disks=[
+                {"from": source, "member": member, "as": "1.d88"}]), self.work)
+
+    def test_unknown_title(self):
+        plan = self.plan("1.d88")
+        for command in ("prepare", "v1", "neetan"):
+            self.assert_refused("not in the plan.*zzz", command, plan,
+                                self.work, "zzz", "--runner", "/bin/true")
+        self.assertFalse(os.path.exists(self.work))
+
+    def test_a_run_without_its_parts(self):
+        plan = self.plan("1.d88")
+        runner = ("--runner", "/bin/true")
+        self.assert_refused("a.scm", "neetan", plan, self.work, *runner)
+        write(os.path.join(self.base, "scripts", "a.scm"), b"(yard)")
+        self.assert_refused("prepare", "neetan", plan, self.work, *runner)
+        self.assert_refused('"v1"', "v1", plan, self.work)
+        plan = self.plan("1.d88", v1={"open": ["1.d88"], "events": []})
+        self.assert_refused("prepare", "v1", plan, self.work)
+
+    def test_mistakes_with_a_sheet(self):
+        out = os.path.join(self.base, "out.png")
+        self.assert_refused("none.png", "sheet", out, "none.png")
+        self.assert_refused("no pictures", "sheet", out)
+        for area in ("1,2", "5,0,5,9", "a,b,c,d"):
+            self.assert_refused("is not x1,y1,x2,y2", "sheet", out, "none.png",
+                                "--area", area)
+        self.assert_refused("above 0", "sheet", out, "none.png",
+                            "--columns", "0")
+        self.assertFalse(os.path.exists(out))
+
+
 class ExampleTest(unittest.TestCase):
     def test_the_example_plan_is_accepted(self):
         plan = yardstick.load_plan(os.path.join(
             os.path.dirname(HERE), "plan.example.json"))
-        for title in plan["titles"]:
-            headless.parse_events(title["v1"]["events"])
-            names = [os.path.basename(d.get("member", d["from"]))
-                     for d in title["disks"]]
-            self.assertLessEqual(set(title["v1"]["open"]), set(names))
+        self.assertEqual([len(t["v1"]["events"]) for t in plan["titles"]],
+                         [4, 1])
 
     def test_a_script_is_joined_with_the_helper(self):
         with tempfile.TemporaryDirectory() as base:
@@ -173,8 +405,8 @@ class ResultTest(unittest.TestCase):
     def test_one_line_at_a_time(self):
         with tempfile.TemporaryDirectory() as base:
             path = os.path.join(base, "results.jsonl")
-            yardstick.add_result(path, {"title": "t01", "level": "L3"})
-            yardstick.add_result(path, {"title": "t02", "level": "L0"})
+            yardstick.add_result(path, {"title": "t01"})
+            yardstick.add_result(path, {"title": "t02"})
             with open(path, encoding="utf-8") as f:
                 rows = [json.loads(line) for line in f]
             self.assertEqual([r["title"] for r in rows], ["t01", "t02"])

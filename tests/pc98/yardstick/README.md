@@ -56,7 +56,17 @@ of three fixed machines; they are the only settings a title may be tried with.
 | `fast` | PC-9821As | PC-9821Ap |
 
 The work folder must lie outside the collection. The emulators get copies only,
-because some of them write into a disk image.
+because some of them write into a disk image. A plan that hands them another
+file is refused.
+
+`prepare` takes a checksum of every original once. `check` compares them and
+also names every original that has none, for example a disk that you added to
+the plan later. It ends with exit code 1 in both cases; run `prepare` after
+every change of the plan.
+
+`pc98run` finds the other disks of a set by their file names, so version 1 gets
+the copies under the original names. If two disks of a title have the same file
+name, give one of them another one with `"name": "disk 2.d88"`.
 
 ## A title script
 
@@ -69,12 +79,31 @@ The script of title `t01` is `scripts/t01.scm` beside your plan:
 ```
 
 The numbers are seconds of the emulated machine, so a run gives the same
-pictures on every PC. All actions are listed at the top of `yard.scm`.
+pictures on every PC. All actions are listed at the top of `yard.scm`. The name
+of a picture is its second, `0040.png`; another one within the same second is
+`0040_2.png`.
+
+## The result lines
+
+Every run adds one line of JSON to `results.jsonl` in the work folder.
+
+| Field | Meaning |
+|---|---|
+| `side`, `title` | `v1` or `neetan`, and the title id |
+| `engine`, `version` | The emulator. Neetan names its version itself; for the others give it with `--engine-version` |
+| `program` | SHA-256 of the emulator's program file, so that the build is certain even without a version |
+| `launcher` | Only for `v1`: the version of `pc98run` |
+| `settings` | The options of `pc98run`, or the speed and the machine of Neetan |
+| `disks` | Name and SHA-256 of each disk in the machine, in order, taken before the run. Compare the two sides here: they must have run the same disks |
+| `emulated_seconds` | Only Neetan can tell |
+| `seconds`, `ended`, `cause` | Real time, exit code, and why a run ended early. `ended` is `null` when the program ran until the last event |
+| `pictures`, `last`, `checksum` | All pictures; colours and drawn share of the last one; SHA-256 of its points |
+| `level`, `state` | `null` and `"not judged"`: see below |
 
 ## Judging
 
 The tools do not decide whether a picture is a title screen. A result line says
-`"level": "not judged"` and gives the number of colours and the share of the
+`"state": "not judged"` and gives the number of colours and the share of the
 screen that is drawn; a black screen or a DOS message shows up at once in these
 figures. Look at the pictures. A program or an AI agent may propose a level; a
 person approves it.
@@ -96,5 +125,7 @@ leaves out is listed at the top of the file.
 cd tests && python3 -m unittest
 ```
 
-They need no disk image and no emulator. With `NEETAN_AUTO` set, one more test
-starts `neetan-auto` on all three machines with a boot disk that the test makes.
+They need no disk image and no emulator; small scripts take their place. Tests
+that need Pillow, Xvfb or ImageMagick are skipped without them. With
+`NEETAN_AUTO` set, one more test starts `neetan-auto` on all three machines with
+a boot disk that the test makes.

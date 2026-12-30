@@ -3,6 +3,7 @@
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """Tests of the collection scan. Every disk image here is built by the test."""
 
+import contextlib
 import io
 import json
 import os
@@ -217,8 +218,20 @@ class Collection(unittest.TestCase):
         with open(self.out, encoding="utf-8") as source:
             return {r["title"]: r for r in map(json.loads, source)}
 
+    def scan(self, *more):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return usage.main([self.root, self.out, *more])
+
+    def assert_refused(self, words, *arguments):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors), \
+                self.assertRaises(SystemExit) as end:
+            usage.main(list(arguments))
+        self.assertEqual(end.exception.code, 2)
+        self.assertIn(words, errors.getvalue())
+
     def test_folders_and_archives(self):
-        self.assertEqual(usage.main([self.root, self.out]), 0)
+        self.assertEqual(self.scan(), 0)
         lines = self.lines()
         self.assertEqual(sorted(lines), ["One", "Two.zip"])
         for line in lines.values():
@@ -227,29 +240,30 @@ class Collection(unittest.TestCase):
         self.assertNotIn(self.box.name, json.dumps(lines))
 
     def test_a_second_run_goes_on(self):
-        usage.main([self.root, self.out])
+        self.scan()
         with open(self.out, encoding="utf-8") as source:
             first = source.read()
-        usage.main([self.root, self.out])
+        self.scan()
         with open(self.out, encoding="utf-8") as source:
             self.assertEqual(source.read(), first)
 
     def test_a_line_cut_off_by_a_crash_is_scanned_again(self):
-        usage.main([self.root, self.out])
+        self.scan()
         with open(self.out, encoding="utf-8") as source:
             text = source.read()
         with open(self.out, "w", encoding="utf-8") as out:
             out.write(text[:-20])
-        usage.main([self.root, self.out])
+        self.scan()
         self.assertEqual(sorted(self.lines()), ["One", "Two.zip"])
 
     def test_never_more_than_two_processes(self):
-        with self.assertRaises(SystemExit):
-            usage.main([self.root, self.out, "--processes", "3"])
+        self.assert_refused("invalid choice", self.root, self.out,
+                            "--processes", "3")
 
     def test_the_result_stays_out_of_the_collection(self):
-        with self.assertRaises(SystemExit):
-            usage.main([self.root, os.path.join(self.root, "x.jsonl")])
+        inside = os.path.join(self.root, "x.jsonl")
+        self.assert_refused("outside the collection", self.root, inside)
+        self.assertFalse(os.path.exists(inside))
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@
         ((string=? speed "fast") 'pc9821as)
         (else 'pc9801ra)))
 
-;; Three digits, so that pictures sort by time.
+;; Four digits, so that pictures sort by time.
 (define (yard-number n)
   (let ((text (number->string n)))
     (string-append (make-string (max 0 (- 4 (string-length text))) #\0) text)))
@@ -49,9 +49,19 @@
         (run-frames! machine 1)
         (loop)))))
 
+;; A second picture within the same second is 0030_2, which sorts after 0030.
+(define yard-names '())
+
+(define (yard-name seconds)
+  (let ((first (yard-number (exact (floor seconds)))))
+    (let loop ((name first) (count 2))
+      (if (member name yard-names)
+          (loop (string-append first "_" (number->string count)) (+ count 1))
+          (begin (set! yard-names (cons name yard-names)) name)))))
+
 (define (yard-shot machine seconds)
   (when (screen-available? machine)
-    (let ((name (yard-number (exact (floor seconds)))))
+    (let ((name (yard-name seconds)))
       (save-screenshot! machine (string-append name ".png"))
       (save-text-screen! machine 'display.main (string-append name ".txt"))
       (display "shot ") (display name) (display " ")
@@ -78,6 +88,9 @@
     (call-with-machine (cons (cons 'model model) settings)
       (lambda (machine)
         (for-each (lambda (event) (yard-event machine event)) events)
+        (display "emulated ")
+        (display (/ (round (/ (machine-emulated-time-ns machine) 1e6)) 1e3))
+        (newline)
         (display "registers ")
         (write (registers machine 'cpu.main)) (newline)
         (execution-result 'OK)))))
