@@ -1,0 +1,118 @@
+{
+  "": "Files that must be refused. Each line changes one value of an example and names a part of the message.",
+  "job-floppies.json": [
+    [["format"], 2, "format: this program understands only format 1"],
+    [["format"], null, "format: is missing"],
+    [["title"], null, "title: is missing"],
+    [["title", "id"], "../other", "title.id: must have 1 to 80 letters"],
+    [["title", "name"], " ", "title.name: must be one line of text, not empty"],
+    [["title", "name"], "two\nlines", "title.name: must be one line of text, not empty"],
+    [["title", "nme"], "x", "title.nme: is not known here"],
+    [["title_folder"], "titles/x", "title_folder: must be a full path"],
+    [["machine", "model"], "pc9801f", "machine.model: must be \"pc9801vm\", "],
+    [["machine", "boot"], null, "machine.boot: is missing"],
+    [["machine", "boot"], "auto", "machine.boot: must be \"fdd1\", "],
+    [["machine", "mhz"], 0, "machine.mhz: must be a number from 1 to 1000"],
+    [["machine", "mhz"], "20", "machine.mhz: must be a number"],
+    [["machine", "dos"], 6.2, "machine.dos: must be \"3.10\" or \"6.20\""],
+    [["machine", "date"], "1993-04-01", "machine.date: must be a date and time"],
+    [["machine", "date"], "1979-12-31T23:59:59", "machine.date: must be a date and time"],
+    [["sound", "volume"], 101, "sound.volume: must be a whole number from 0 to 100"],
+    [["sound", "volume"], 0.5, "sound.volume: must be a whole number"],
+    [["sound", "adpcm_ram"], "yes", "sound.adpcm_ram: must be true or false"],
+    [["floppies"], {}, "floppies: must be a list"],
+    [["floppies", 1, "number"], 0, "floppies[1].number: must be a whole number from 1 to 999"],
+    [["floppies", 1, "drive"], "hdd1", "floppies[1].drive: must be \"fdd1\" or \"fdd2\""],
+    [["floppies", 1, "file"], null, "floppies[1].file: is missing"],
+    [["floppies", 1, "label"], "\udc83", "floppies[1].label: must be text"],
+    [["window", "scale"], "big", "window.scale: must be \"auto\" or a whole number from 1 to 16"],
+    [["input", "pad_keys", "a"], "enter", "input.pad_keys.a: is not the name of a PC-98 key"],
+    [["input", "pad_keys", "c"], "space", "input.pad_keys.c: is not known here"],
+    [["input", "pad"], "joystick", "input.pad_keys: is only for \"pad\": \"keys\""],
+    [["cores"], 0, "cores: must be \"auto\" or a whole number from 1 to 1024"],
+    [["roms", "pieces"], "/path/of/lio.json", "roms.pieces: must be a list"],
+    [["roms", "pieces", 0], "lio.json", "roms.pieces[0]: must be a full path"],
+    [["notes"], ["good", ""], "notes[1]: must be one line of text, not empty"],
+    [["control", "socket"], "/12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567", "control.socket: must not be longer than 107 bytes"],
+    [["control", "pace"], "fast", "control.pace: must be \"real\" or \"steps\""],
+    [["window", "fullscreen"], [], "window.fullscreen: must be true or false"]
+  ],
+  "job-folder.json": [
+    [["program", "path"], "../START.EXE", "program.path: must be a path inside the folder or disk"],
+    [["program", "path"], "PUZZLE\\START.EXE", "program.path: must be a path inside the folder or disk"],
+    [["program", "path"], "/START.EXE", "program.path: must be a path inside the folder or disk"],
+    [["program", "on"], "c:", "program.on: must be \"folder\", \"fdd1\", "],
+    [["program", "arguments"], "/A\n/B", "program.arguments: must be one line"]
+  ],
+  "piece.json": [
+    [["address"], "0xf9900", "address: must be \"0x\" and 5 hexadecimal digits in capital letters"],
+    [["address"], 1021184, "address: must be \"0x\" and 5 hexadecimal digits"],
+    [["file"], "../piece.bin", "file: must be the name of a file in the same folder"],
+    [["sha256"], "00", "sha256: does not belong to piece.bin"],
+    [["vectors"], null, "vectors: is missing"],
+    [["vectors", 0, "number"], 160, "vectors[0].number: must be \"0x\" and 2 hexadecimal digits"],
+    [["licence"], null, "licence: is missing"]
+  ],
+  "question.json": [
+    [["choices"], ["only one"], "choices: must be at least two answers"],
+    [["choices"], null, "default: needs \"choices\""],
+    [["text"], "\n", "text: must be text, not empty"]
+  ],
+  "only the program can tell: job-floppies.json": [
+    [["machine", "boot"], "hdd1", "machine.boot: names a drive that is empty at the start"],
+    [["machine", "date"], "1993-02-29T00:00:00", "machine.date: must be a date and time"],
+    [["floppies", 1, "number"], 1, "floppies[1].number: is the number of another floppy"],
+    [["floppies", 1, "drive"], "fdd1", "floppies[1].drive: already has a floppy"],
+    [["program"], {"on": "fdd1", "path": "A.EXE"}, "program: can only be started by the built-in DOS"]
+  ],
+  "only the program can tell: job-folder.json": [
+    [["folder"], null, "program.on: names a place where nothing is at the start"],
+    [["program", "on"], "cd", "program.on: names a place where nothing is at the start"],
+    [["program", "arguments"], "ああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ", "program.arguments: is longer than the 126 bytes"]
+  ],
+  "only the program can tell: job-hard-disk.json": [
+    [["hard_disks"], [{"file": "/a.hdi", "label": "a", "drive": "hdd1"}, {"file": "/b.hdi", "label": "b", "drive": "hdd1"}], "hard_disks[1].drive: already has a hard disk"]
+  ],
+  "only the program can tell: piece.json": [
+    [["address"], "0xF9910", "the vector of interrupt A0h leads out of the piece"],
+    [["address"], "0xFFFF8", "must lie between C0000h and FFFFFh"],
+    [["base"], true, "a base image has 98304 bytes at E8000h"],
+    [["sha256"], "bba70d6bee89f92b4ae965a7303e2a90d1f3170895afd5b98eaf2ecb0c557bae", "sha256: does not belong to piece.bin"],
+    [["vectors", 1, "number"], "0xA0", "interrupt A0h occurs twice"]
+  ],
+  "only the program can tell: question.json": [
+    [["default"], 4, "default: must be a whole number from 1 to 3"]
+  ],
+  "commands": [
+    ["{\"command\": \"jump\"}", "command: is not a known command"],
+    ["{\"id\": 1}", "command: is missing"],
+    ["{\"id\": -1, \"command\": \"save\"}", "id: must be a whole number"],
+    ["{\"command\": \"save\", \"now\": true}", "now: is not known here"],
+    ["{\"command\": \"key\", \"key\": \"RETURN\"}", "key: is not the name of a PC-98 key"],
+    ["{\"command\": \"key\", \"key\": \"a\", \"action\": \"press\"}", "action: must be \"down\", \"up\" or \"tap\""],
+    ["{\"command\": \"mouse\", \"dx\": 40000}", "dx: must be a whole number from -32768 to 32767"],
+    ["{\"command\": \"mouse\", \"buttons\": [\"left\", \"left\"]}", "buttons[1]: occurs twice"],
+    ["{\"command\": \"mouse\", \"buttons\": [\"middle\"]}", "buttons[0]: must be \"left\" or \"right\""],
+    ["{\"command\": \"pad\", \"port\": 3, \"pressed\": []}", "port: must be a whole number from 1 to 2"],
+    ["{\"command\": \"insert\", \"drive\": \"fdd1\"}", "\"insert\" needs either \"disk\" or \"file\""],
+    ["{\"command\": \"insert\", \"drive\": \"fdd1\", \"disk\": 1, \"file\": \"/a\"}", "\"insert\" needs either \"disk\" or \"file\""],
+    ["{\"command\": \"insert\", \"drive\": \"cd\", \"disk\": 1}", "disk: is for floppies"],
+    ["{\"command\": \"eject\", \"drive\": \"hdd1\"}", "drive: must be \"fdd1\", \"fdd2\" or \"cd\""],
+    ["{\"command\": \"new-disk\", \"size\": \"1.44M\", \"label\": \"a\"}", "size: must be \"1.2M\" or \"640K\""],
+    ["{\"command\": \"go-back\", \"session\": \"../x\"}", "session: must be the name of a folder in history"],
+    ["{\"command\": \"set\", \"setting\": \"machine.model\", \"value\": \"pc9801vx\"}", "setting: is not a setting that can change"],
+    ["{\"command\": \"set\", \"setting\": \"sound.volume\", \"value\": 200}", "value: must be a whole number from 0 to 100"],
+    ["{\"command\": \"run-until\", \"seconds\": -1}", "seconds: must be a number from 0"],
+    ["{\"command\": \"screenshot\", \"file\": \"1.png\"}", "file: must be a full path"]
+  ],
+  "events": [
+    ["{\"event\": \"reset\"}", "time: is missing"],
+    ["{\"time\": 0, \"event\": \"hello\", \"format\": 2, \"engine\": \"x\"}", "format: this program understands only format 1"],
+    ["{\"time\": 0, \"event\": \"halted\", \"address\": \"0xFD80E\"}", "address: must be \"0x\" and 6 hexadecimal digits"],
+    ["{\"time\": 0, \"event\": \"text\", \"lines\": [], \"codes\": [\"0041\"], \"attributes\": [\"E1\"]}", "codes[0]: every row must have 80 words, or every row 40"],
+    ["{\"time\": 0, \"event\": \"text\", \"lines\": [], \"cursor\": [0, 0]}", "\"codes\" and \"attributes\" belong together"],
+    ["{\"time\": 0, \"event\": \"key-on\", \"count\": 0}", "count: must be a whole number from 1"],
+    ["{\"time\": 0, \"event\": \"picture\", \"file\": \"/a\", \"width\": 1, \"height\": 1, \"sha256\": \"AB\"}", "sha256: must be 64 small hexadecimal digits"],
+    ["{\"time\": 0, \"event\": \"refused\"}", "reason: is missing"]
+  ]
+}

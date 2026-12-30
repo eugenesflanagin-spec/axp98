@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eugenesflanagin-spec/axp98/raw/main/pc98/contract/piece.schema.json",
+  "$comment": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.",
+  "title": "ROM piece, format 1 (part of interface I5)",
+  "description": "Describes a raw file that lies beside it. assets.md explains the use.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "name", "version", "licence", "file", "sha256", "address", "vectors"],
+  "properties": {
+    "format": {"const": 1},
+    "name": {"description": "Short name, for example lio.", "$ref": "job.schema.json#/$defs/line"},
+    "version": {"$ref": "job.schema.json#/$defs/line"},
+    "licence": {"description": "SPDX expression, for example 0BSD.", "$ref": "job.schema.json#/$defs/line"},
+    "file": {
+      "description": "The raw file, in the same folder.",
+      "$ref": "job.schema.json#/$defs/line",
+      "not": {"pattern": "/|^\\."}
+    },
+    "sha256": {"description": "Of the raw file.", "$ref": "control.schema.json#/$defs/sha256"},
+    "address": {
+      "description": "Address of the first byte in memory, C0000h to FFFFFh. The end must lie there too.",
+      "type": "string",
+      "pattern": "^0x[C-F][0-9A-F]{4}$"
+    },
+    "base": {
+      "description": "True for a complete BIOS: 98,304 bytes at 0xE8000 in place of the engine's own. Pieces are laid over it.",
+      "type": "boolean",
+      "default": false
+    },
+    "vectors": {
+      "description": "Interrupt vectors that the engine sets after the piece is in memory, at the start and after every reset. Each leads into this piece. May be empty.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["number", "segment", "offset"],
+        "properties": {
+          "number": {"type": "string", "pattern": "^0x[0-9A-F]{2}$"},
+          "segment": {"type": "string", "pattern": "^0x[0-9A-F]{4}$"},
+          "offset": {"type": "string", "pattern": "^0x[0-9A-F]{4}$"}
+        }
+      }
+    }
+  }
+}

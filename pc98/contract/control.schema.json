@@ -1,0 +1,625 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eugenesflanagin-spec/axp98/raw/main/pc98/contract/control.schema.json",
+  "$comment": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.",
+  "title": "Control of pc98play, format 1 (interface I3)",
+  "description": "The control socket carries one JSON object on each line, at most 1 MiB long, in UTF-8. The other side sends commands, pc98play sends events. A command with an id gets exactly one answer with the same id: done or refused, or picture for screenshot and text for text, when these succeed. Commands are carried out in their order, and a command waits for the one before it. README.md has the rules in full.",
+  "anyOf": [{"$ref": "#/$defs/command"}, {"$ref": "#/$defs/event"}, {"$ref": "#/$defs/question"}],
+  "$defs": {
+    "command": {
+      "type": "object",
+      "required": ["command"],
+      "oneOf": [
+        {
+          "description": "A key of the PC-98.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "key"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "key"},
+            "key": {"$ref": "#/$defs/pc98_key"},
+            "action": {
+              "description": "tap: down, and up after a twentieth of a second inside the machine.",
+              "enum": ["down", "up", "tap"],
+              "default": "tap"
+            }
+          }
+        },
+        {
+          "description": "The mouse moves by dx points to the right and dy down, and exactly these buttons are down.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "mouse"},
+            "dx": {"type": "integer", "minimum": -32768, "maximum": 32767, "default": 0},
+            "dy": {"type": "integer", "minimum": -32768, "maximum": 32767, "default": 0},
+            "buttons": {"type": "array", "uniqueItems": true, "items": {"enum": ["left", "right"]}, "default": []}
+          }
+        },
+        {
+          "description": "Exactly these parts of a joystick are pressed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "pressed"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "pad"},
+            "port": {"enum": [1, 2], "default": 1},
+            "pressed": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"enum": ["up", "down", "left", "right", "trigger-1", "trigger-2"]}
+            }
+          }
+        },
+        {
+          "description": "Text for the keyboard buffer. \\n is the return key. Refused when a letter does not exist in Shift-JIS.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "text"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "paste"},
+            "text": {"type": "string", "pattern": "^[^\\ud800-\\udfff]*$"}
+          }
+        },
+        {
+          "description": "Copies the text on the screen to the clipboard.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "command": {"const": "copy"}}
+        },
+        {
+          "description": "Puts a disk into a drive. A disk that is in it is saved and taken out first; when it cannot be saved, the command is refused.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "drive"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "insert"},
+            "drive": {"enum": ["fdd1", "fdd2", "cd"]},
+            "disk": {"description": "Number of a floppy in the job.", "type": "integer", "minimum": 1, "maximum": 999},
+            "file": {"description": "An image file, in place of disk.", "$ref": "job.schema.json#/$defs/path"}
+          },
+          "oneOf": [
+            {
+              "required": ["disk"],
+              "not": {"required": ["file"]},
+              "properties": {"drive": {"enum": ["fdd1", "fdd2"]}}
+            },
+            {"required": ["file"], "not": {"required": ["disk"]}}
+          ]
+        },
+        {
+          "description": "Saves a disk and takes it out. Refused when it cannot be saved.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "drive"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "command": {"const": "eject"}, "drive": {"enum": ["fdd1", "fdd2", "cd"]}}
+        },
+        {
+          "description": "Makes an empty, formatted disk in the folder of the title.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "size", "label"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "new-disk"},
+            "size": {
+              "description": "1.2M: 77 tracks with 8 sectors of 1,024 bytes. 640K: 80 tracks with 8 sectors of 512 bytes. Both have two sides.",
+              "enum": ["1.2M", "640K"]
+            },
+            "label": {"$ref": "job.schema.json#/$defs/line"},
+            "drive": {"description": "The drive that it goes into, if any.", "enum": ["fdd1", "fdd2"]}
+          }
+        },
+        {
+          "description": "Lets the user choose a disk image with the file dialog of the desktop and puts it into the drive.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "drive"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "add-disk"},
+            "drive": {"enum": ["fdd1", "fdd2", "cd"]}
+          }
+        },
+        {
+          "description": "Writes everything that is not saved yet, now.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "command": {"const": "save"}}
+        },
+        {
+          "description": "Goes back to an earlier session. The present state is kept as a session first.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "session"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "go-back"},
+            "session": {
+              "description": "Name of the folder in history.",
+              "$ref": "job.schema.json#/$defs/line",
+              "not": {"pattern": "/|^\\."}
+            }
+          }
+        },
+        {
+          "description": "Keeps the state of the machine in memory, until the window closes.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "command": {"const": "quick-save"}}
+        },
+        {
+          "description": "Goes back to that state.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "command": {"const": "quick-load"}}
+        },
+        {
+          "description": "Opens or closes the panel. The machine pauses while it is open.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "open"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "command": {"const": "panel"}, "open": {"type": "boolean"}}
+        },
+        {
+          "description": "Lets the mouse go.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "command": {"const": "release-mouse"}}
+        },
+        {
+          "description": "Changes a setting of the job while the title runs. The value is the one that the job file allows.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "setting", "value"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "set"},
+            "setting": {
+              "enum": ["window.scale", "window.shape", "window.fullscreen", "window.smooth", "window.language", "sound.volume", "machine.disk", "input.keys", "input.panel_key", "input.pad"]
+            },
+            "value": true
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "setting": {"const": "window.scale"},
+                "value": {"$ref": "job.schema.json#/properties/window/properties/scale"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "window.shape"},
+                "value": {"$ref": "job.schema.json#/properties/window/properties/shape"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "window.fullscreen"},
+                "value": {"$ref": "job.schema.json#/properties/window/properties/fullscreen"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "window.smooth"},
+                "value": {"$ref": "job.schema.json#/properties/window/properties/smooth"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "window.language"},
+                "value": {"$ref": "job.schema.json#/properties/window/properties/language"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "sound.volume"},
+                "value": {"$ref": "job.schema.json#/properties/sound/properties/volume"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "machine.disk"},
+                "value": {"$ref": "job.schema.json#/properties/machine/properties/disk"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "input.keys"},
+                "value": {"$ref": "job.schema.json#/properties/input/properties/keys"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "input.panel_key"},
+                "value": {"$ref": "job.schema.json#/properties/input/properties/panel_key"}
+              }
+            },
+            {
+              "properties": {
+                "setting": {"const": "input.pad"},
+                "value": {"$ref": "job.schema.json#/properties/input/properties/pad"}
+              }
+            }
+          ]
+        },
+        {
+          "description": "Writes a picture as PNG file. Answered by picture.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "file"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "screenshot"},
+            "file": {"$ref": "job.schema.json#/$defs/path"},
+            "of": {
+              "description": "machine: before scaling. graphics: the same without the text screen. window: the window with everything in it.",
+              "enum": ["machine", "graphics", "window"],
+              "default": "machine"
+            }
+          }
+        },
+        {
+          "description": "Asks for the text screen. Answered by text.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "command": {"const": "text"}}
+        },
+        {
+          "description": "Writes a report for the makers of axp98, without paths and names.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "file"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "report"},
+            "file": {"$ref": "job.schema.json#/$defs/path"}
+          }
+        },
+        {
+          "description": "Answered when this time inside the machine is reached. With \"pace\": \"steps\" the machine runs only for this command.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "seconds"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "run-until"},
+            "seconds": {
+              "description": "Since the machine was switched on.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          }
+        },
+        {
+          "description": "Saves and ends. Refused when something cannot be saved, unless lose_changes is true.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "command": {"const": "quit"},
+            "lose_changes": {"type": "boolean", "default": false}
+          }
+        }
+      ]
+    },
+    "event": {
+      "type": "object",
+      "required": ["event"],
+      "oneOf": [
+        {
+          "description": "The first line on every connection.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "format", "engine"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "hello"},
+            "format": {"const": 1},
+            "engine": {"description": "Name and version of the engine.", "$ref": "job.schema.json#/$defs/line"}
+          }
+        },
+        {
+          "description": "The window is open, or is now drawn in another way.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "session", "path", "driver"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "window"},
+            "session": {"description": "The window system that is really used.", "enum": ["wayland", "x11", "offscreen"]},
+            "path": {"description": "The way of drawing that is really used.", "enum": ["gpu", "opengl", "software"]},
+            "driver": {
+              "description": "The graphics driver, as SDL names it.",
+              "type": "string",
+              "pattern": "^[^\\ud800-\\udfff]*$"
+            }
+          }
+        },
+        {
+          "description": "The machine starts from this device.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "device"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "booted"},
+            "device": {"enum": ["fdd1", "fdd2", "hdd1", "hdd2", "dos"]}
+          }
+        },
+        {
+          "description": "The device of the job has nothing to start.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "reason"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "not-bootable"},
+            "reason": {"$ref": "job.schema.json#/$defs/line"}
+          }
+        },
+        {
+          "description": "The machine was reset.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event"],
+          "properties": {"time": {"$ref": "#/$defs/time"}, "id": {"$ref": "#/$defs/id"}, "event": {"const": "reset"}}
+        },
+        {
+          "description": "The processor stopped for good. The window stays open.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "address"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "halted"},
+            "address": {"type": "string", "pattern": "^0x[0-9A-F]{6}$"}
+          }
+        },
+        {
+          "description": "The text screen, an answer to text. codes and attributes are left out when the engine cannot tell.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "lines"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "text"},
+            "lines": {
+              "description": "The rows as Unicode text, without spaces at the end.",
+              "type": "array",
+              "items": {"type": "string", "pattern": "^[^\\ud800-\\udfff]*$"}
+            },
+            "codes": {
+              "description": "The words from A0000h, 80 or 40 in a row, each with four hexadecimal digits: the high byte first.",
+              "type": "array",
+              "minItems": 1,
+              "items": {"type": "string", "pattern": "^(([0-9A-F]{4}){40}){1,2}$"}
+            },
+            "attributes": {
+              "description": "The bytes from A2000h, each with two hexadecimal digits, as many as there are words.",
+              "type": "array",
+              "minItems": 1,
+              "items": {"type": "string", "pattern": "^(([0-9A-F]{2}){40}){1,2}$"}
+            },
+            "cursor": {
+              "description": "Row and column, from 0. Left out when the cursor is off.",
+              "type": "array",
+              "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 99}, {"type": "integer", "minimum": 0, "maximum": 79}],
+              "items": false,
+              "minItems": 2
+            }
+          },
+          "dependentRequired": {"codes": ["attributes"], "attributes": ["codes"], "cursor": ["codes"]}
+        },
+        {
+          "description": "Something happened with a drive. idle: nothing was read or written for half a second.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "drive", "state"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "drive"},
+            "drive": {"enum": ["fdd1", "fdd2", "hdd1", "hdd2", "cd"]},
+            "state": {"enum": ["reading", "writing", "idle", "inserted", "ejected"]}
+          }
+        },
+        {
+          "description": "Notes were started. Sent at most once for each second inside the machine.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "count"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "key-on"},
+            "count": {"description": "How many since the last such event.", "type": "integer", "minimum": 1, "maximum": 4294967295}
+          }
+        },
+        {
+          "description": "A disk or file was written completely.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "file"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "saved"},
+            "file": {"$ref": "job.schema.json#/$defs/path"}
+          }
+        },
+        {
+          "description": "A disk or file could not be written. The changes are still in memory.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "file", "reason"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "save-failed"},
+            "file": {"$ref": "job.schema.json#/$defs/path"},
+            "reason": {"$ref": "job.schema.json#/$defs/line"}
+          }
+        },
+        {
+          "description": "A BIOS call that does not exist or is not written yet.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "interrupt", "function", "address"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "unknown-bios"},
+            "interrupt": {"type": "string", "pattern": "^0x[0-9A-F]{2}$"},
+            "function": {"description": "From AH.", "type": "string", "pattern": "^0x[0-9A-F]{2}$"},
+            "address": {"description": "Physical address of the call.", "type": "string", "pattern": "^0x[0-9A-F]{6}$"}
+          }
+        },
+        {
+          "description": "A port that no device answers.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "port", "address"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "unknown-port"},
+            "port": {"type": "string", "pattern": "^0x[0-9A-F]{4}$"},
+            "value": {"description": "Of a write. Left out for a read.", "type": "string", "pattern": "^0x[0-9A-F]{4}$"},
+            "address": {"description": "Physical address of the instruction.", "type": "string", "pattern": "^0x[0-9A-F]{6}$"}
+          }
+        },
+        {
+          "description": "A character that the font does not have.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "code"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "missing-glyph"},
+            "code": {"description": "JIS code.", "type": "string", "pattern": "^0x[0-9A-F]{4}$"}
+          }
+        },
+        {
+          "description": "The program that the built-in DOS started has ended.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event"],
+          "properties": {"time": {"$ref": "#/$defs/time"}, "id": {"$ref": "#/$defs/id"}, "event": {"const": "program-ended"}}
+        },
+        {
+          "description": "A picture was written, an answer to screenshot.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "file", "width", "height", "sha256"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "picture"},
+            "file": {"$ref": "job.schema.json#/$defs/path"},
+            "width": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+            "height": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+            "sha256": {"description": "Of the points as red, green, blue and 255, row by row.", "$ref": "#/$defs/sha256"}
+          }
+        },
+        {
+          "description": "The command with this id was carried out.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event"],
+          "properties": {"time": {"$ref": "#/$defs/time"}, "id": {"$ref": "#/$defs/id"}, "event": {"const": "done"}}
+        },
+        {
+          "description": "The command with this id was not carried out, and nothing has changed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "reason"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "refused"},
+            "reason": {"$ref": "job.schema.json#/$defs/line"}
+          }
+        },
+        {
+          "description": "The last line: pc98play ends.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time", "event", "reason"],
+          "properties": {
+            "time": {"$ref": "#/$defs/time"},
+            "id": {"$ref": "#/$defs/id"},
+            "event": {"const": "stopped"},
+            "reason": {"enum": ["power-off", "program-ended", "closed", "quit", "signal", "failed"]}
+          }
+        }
+      ]
+    },
+    "question": {
+      "description": "The file for pc98play --ask and --message. --ask prints the number of the answer, from 1, and ends with 0; closed without an answer it prints nothing and ends with 3.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "title", "text"],
+      "properties": {
+        "format": {"const": 1},
+        "title": {"description": "The name in the title bar.", "$ref": "job.schema.json#/$defs/line"},
+        "text": {
+          "description": "The question or message; it may have several lines.",
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff][^\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$"
+        },
+        "choices": {
+          "description": "The answers. Left out for a message.",
+          "type": "array",
+          "minItems": 2,
+          "items": {"$ref": "job.schema.json#/$defs/line"}
+        },
+        "default": {
+          "description": "The answer that is marked at the start, from 1.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "dependentRequired": {"default": ["choices"]}
+    },
+    "id": {
+      "description": "A number that the sender of the command chooses.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "time": {
+      "description": "Seconds inside the machine since it was switched on.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000000
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "pc98_key": {
+      "description": "A key of the PC-98 by its name; src/keys.rs has the scan codes.",
+      "enum": ["esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "^", "yen", "bs", "tab", "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "@", "[", "return", "a", "s", "d", "f", "g", "h", "j", "k", "l", ";", ":", "]", "z", "x", "c", "v", "b", "n", "m", ",", ".", "/", "_", "space", "xfer", "roll-up", "roll-down", "ins", "del", "up", "left", "right", "down", "home", "help", "kp-minus", "kp-divide", "kp-7", "kp-8", "kp-9", "kp-multiply", "kp-4", "kp-5", "kp-6", "kp-plus", "kp-1", "kp-2", "kp-3", "kp-equal", "kp-0", "kp-comma", "kp-period", "nfer", "vf1", "vf2", "vf3", "vf4", "vf5", "stop", "copy", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "shift", "caps", "kana", "grph", "ctrl"]
+    }
+  }
+}

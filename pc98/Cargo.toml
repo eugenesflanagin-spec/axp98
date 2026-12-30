@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
+#
+# The workspace of all our own crates for the PC-98 half:
+#
+#   contract   interfaces between the engine and everything else, and the test-pattern engine
+#   media      disk images, patches, a hard disk made from a folder
+#   store      saves and their history
+#   panel      disk panel, settings, questions
+#   player     the program pc98play
+#
+# Cargo refuses a workspace that names a missing crate, and these crates arrive one after the other. So the
+# pattern takes every folder here that begins with c, m, s or p. A new crate needs no change in this file.
+
+[workspace]
+resolver = "3"
+members = ["[cmsp]*"]
+# Imported code keeps a workspace file, a licence and a compiler version of its own.
+exclude = ["engine", "present", "vendor"]
+
+[workspace.package]
+version = "0.1.0"
+authors = ["Eugene Flanagin <eflanagin@pm.me>"]
+edition = "2024"
+license = "LGPL-2.1-or-later"
+repository = "https://github.com/eugenesflanagin-spec/axp98"
+publish = false
+# The oldest version that was tried. The imported engine needs 1.101.
+rust-version = "1.100"
+
+# A crate uses another one with `pc98-contract.workspace = true`.
+[workspace.dependencies]
+pc98-contract = { path = "contract" }
+pc98-media = { path = "media" }
+pc98-store = { path = "store" }
+pc98-panel = { path = "panel" }
+pc98-engine = { path = "engine/adapter" }
+
+# The lines above are there before the crates that use them.
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+missing_docs = "warn"
+
+[profile.release]
+lto = "thin"

@@ -1,0 +1,22 @@
+{"time": 0, "event": "hello", "format": 1, "engine": "test pattern 0.1.0"}
+{"time": 0, "event": "window", "session": "wayland", "path": "gpu", "driver": "vulkan"}
+{"time": 0, "event": "booted", "device": "fdd1"}
+{"time": 0, "event": "not-bootable", "reason": "there is no disk in drive fdd1"}
+{"time": 0.5, "event": "drive", "drive": "fdd1", "state": "reading"}
+{"time": 1.25, "event": "drive", "drive": "fdd1", "state": "idle"}
+{"time": 2, "event": "key-on", "count": 12}
+{"time": 3, "id": 5, "event": "done"}
+{"time": 3, "id": 6, "event": "refused", "reason": "only the PC-9821 models have a CD drive"}
+{"time": 3, "event": "saved", "file": "/path/of/titles/example-adventure-0123456789ab/media/Disk 01 - Example (Disk A).d88"}
+{"time": 3, "event": "save-failed", "file": "/path/of/media/Disk 02.d88", "reason": "no space left on the disk"}
+{"time": 4.5, "event": "unknown-bios", "interrupt": "0x18", "function": "0x1E", "address": "0x0FD80E"}
+{"time": 4.5, "event": "unknown-port", "port": "0x7FFF", "value": "0x005A", "address": "0x012345"}
+{"time": 4.5, "event": "unknown-port", "port": "0x04A0", "address": "0x012345"}
+{"time": 4.5, "event": "missing-glyph", "code": "0x7921"}
+{"time": 5, "id": 28, "event": "text", "lines": ["A>亜", ""], "codes": ["0041003E2110A1100020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020", "00200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020002000200020"], "attributes": ["E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1", "E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1E1"], "cursor": [0, 4]}
+{"time": 5, "id": 28, "event": "text", "lines": ["A>"]}
+{"time": 6, "id": 26, "event": "picture", "file": "/path/of/results/1.png", "width": 640, "height": 400, "sha256": "0f343b0931126a20f133d67c2b018a3b0f343b0931126a20f133d67c2b018a3b"}
+{"time": 7, "event": "reset"}
+{"time": 8, "event": "halted", "address": "0x0FFFF0"}
+{"time": 9, "event": "program-ended"}
+{"time": 9, "event": "stopped", "reason": "program-ended"}

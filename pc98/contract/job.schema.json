@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eugenesflanagin-spec/axp98/raw/main/pc98/contract/job.schema.json",
+  "$comment": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.",
+  "title": "Job for pc98play, format 1 (interface I2)",
+  "description": "pc98run writes this file, pc98play --job FILE reads it. A key that is not named here is an error. A value is left out, never null. Every path is a full path; a byte of a file name that is not UTF-8 is written as \\udc80 to \\udcff, as Python's json.dumps(os.fsdecode(name)) does.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "title", "title_folder", "machine"],
+  "properties": {
+    "format": {"const": 1},
+    "title": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "description": "The id of the title. Its folder, its profile and its manifest have the same name.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,80}$"
+        },
+        "name": {"description": "The name in the title bar.", "$ref": "#/$defs/line"},
+        "app_id": {
+          "description": "Application id for the desktop. pc98run, or pc98run-<id> for a title with its own menu entry.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,100}$",
+          "default": "pc98run"
+        }
+      }
+    },
+    "title_folder": {
+      "description": "The folder of the title with media, drive_c and history. The launcher holds its lock.",
+      "$ref": "#/$defs/path"
+    },
+    "machine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "boot"],
+      "properties": {
+        "model": {
+          "description": "slow is pc9801vx, normal is pc9801ra, fast is pc9821ap or pc9821as. A CD or a hard disk with 512-byte sectors needs pc9821as or pc9821ap.",
+          "enum": ["pc9801vm", "pc9801vx", "pc9801rs", "pc9801ra", "pc9821as", "pc9821ap"]
+        },
+        "mhz": {
+          "description": "A wanted clock in MHz. The engine takes the nearest that it has, and the panel shows the real one.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "dos": {"description": "The version of the built-in DOS.", "enum": ["3.10", "6.20"], "default": "6.20"},
+        "bios": {
+          "description": "hle: the BIOS of the engine. rom: our complete ROM.",
+          "enum": ["hle", "rom"],
+          "default": "hle"
+        },
+        "boot": {
+          "description": "The device to start from; it is always named. A drive must hold a disk of this job at the start. dos is the built-in DOS.",
+          "enum": ["fdd1", "fdd2", "hdd1", "hdd2", "dos"]
+        },
+        "disk": {
+          "description": "fast shortens the waiting for floppies while no key is pressed and no music plays. real waits as long as the real computer; for protected and odd disks.",
+          "enum": ["fast", "real"],
+          "default": "fast"
+        },
+        "date": {
+          "description": "Date and time at the start, 1980 to 2079. Two runs with the same date are equal. Without it: the clock of this PC.",
+          "type": "string",
+          "pattern": "^(19[89][0-9]|20[0-7][0-9])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+        }
+      }
+    },
+    "sound": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "board": {"enum": ["26k", "86", "86+26k", "none"], "default": "86"},
+        "adpcm_ram": {
+          "description": "Memory for ADPCM on the 86 board. The real board has none; some drivers want it.",
+          "type": "boolean",
+          "default": false
+        },
+        "volume": {"type": "integer", "minimum": 0, "maximum": 100, "default": 100}
+      }
+    },
+    "floppies": {
+      "description": "All floppies of the title, also those that are not in a drive at the start. The panel shows them in this order.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["number", "file", "label"],
+        "properties": {
+          "number": {
+            "description": "n in the manifest. Panel and control use it. No two floppies have the same.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999
+          },
+          "file": {"$ref": "#/$defs/path"},
+          "label": {"description": "The name in the panel.", "$ref": "#/$defs/line"},
+          "protect": {"description": "Write-protected.", "type": "boolean", "default": false},
+          "drive": {
+            "description": "The drive at the start. Left out: in no drive. One floppy for each drive.",
+            "enum": ["fdd1", "fdd2"]
+          }
+        }
+      }
+    },
+    "hard_disks": {
+      "description": "Hard-disk images. One for each drive.",
+      "type": "array",
+      "default": [],
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "label", "drive"],
+        "properties": {
+          "file": {"$ref": "#/$defs/path"},
+          "label": {"$ref": "#/$defs/line"},
+          "drive": {"enum": ["hdd1", "hdd2"]}
+        }
+      }
+    },
+    "cd": {
+      "description": "A CD image, opened for reading only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "label"],
+      "properties": {
+        "file": {"description": "The description file, for example .cue.", "$ref": "#/$defs/path"},
+        "label": {"$ref": "#/$defs/line"}
+      }
+    },
+    "folder": {
+      "description": "A folder that the machine sees as a hard disk, in the first hard-disk drive without an image. Changed files are written back into it.",
+      "$ref": "#/$defs/path"
+    },
+    "program": {
+      "description": "What the built-in DOS starts. Only with \"boot\": \"dos\".",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "path"],
+      "properties": {
+        "on": {
+          "description": "Where the program lies: in the folder of this job, or on the disk that is in this drive at the start.",
+          "enum": ["folder", "fdd1", "fdd2", "hdd1", "hdd2", "cd"]
+        },
+        "path": {
+          "description": "Its path there, with / between the names, as they are in the folder or on the disk.",
+          "$ref": "#/$defs/line",
+          "not": {"pattern": "\\\\|//|^/|/$|(^|/)\\.{1,2}(/|$)"}
+        },
+        "arguments": {
+          "description": "The rest of the command line, at most 126 bytes in Shift-JIS.",
+          "type": "string",
+          "maxLength": 126,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "default": ""
+        }
+      }
+    },
+    "saves": {
+      "description": "copy: the files of this job are the private copies. original: they are the user's own files, because the user said so.",
+      "enum": ["copy", "original"],
+      "default": "copy"
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scale": {
+          "description": "Screen points for one PC-98 point. auto: the largest whole number that fits.",
+          "anyOf": [{"const": "auto"}, {"type": "integer", "minimum": 1, "maximum": 16}],
+          "default": "auto"
+        },
+        "shape": {"description": "Square points, or 4:3 as on old monitors.", "enum": ["square", "4:3"], "default": "square"},
+        "fullscreen": {"type": "boolean", "default": false},
+        "smooth": {
+          "description": "Show every picture once at 60 Hz. The title runs about 6 % too fast.",
+          "type": "boolean",
+          "default": false
+        },
+        "display": {"enum": ["auto", "x11", "wayland"], "default": "auto"},
+        "drawing": {
+          "description": "gpu: SDL's GPU interface. opengl: SDL's renderer. software: the processor. auto: the first that works, in this order.",
+          "enum": ["auto", "gpu", "opengl", "software"],
+          "default": "auto"
+        },
+        "language": {"description": "Of the panel and of messages.", "enum": ["auto", "en", "ja"], "default": "auto"}
+      }
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "keys": {
+          "description": "position: the PC-98 key at the same place, for games. character: the character on the key, for text programs; the input method of the desktop works.",
+          "enum": ["position", "character"],
+          "default": "position"
+        },
+        "panel_key": {"description": "The key for the panel, by SDL's name.", "$ref": "#/$defs/line", "default": "Right Ctrl"},
+        "pad": {
+          "description": "joystick: controllers are the joysticks at port 1 and 2. keys: they press the keys in pad_keys.",
+          "enum": ["joystick", "keys", "off"],
+          "default": "joystick"
+        },
+        "pad_keys": {
+          "description": "Controller button (SDL's name) to PC-98 key. Only with \"pad\": \"keys\".",
+          "type": "object",
+          "propertyNames": {
+            "enum": ["a", "b", "x", "y", "back", "guide", "start", "leftstick", "rightstick", "leftshoulder", "rightshoulder", "dpup", "dpdown", "dpleft", "dpright"]
+          },
+          "additionalProperties": {"$ref": "control.schema.json#/$defs/pc98_key"}
+        }
+      },
+      "if": {"required": ["pad_keys"], "properties": {"pad_keys": {"minProperties": 1}}},
+      "then": {"required": ["pad"], "properties": {"pad": {"const": "keys"}}}
+    },
+    "cores": {
+      "description": "Threads that pc98play may use. 1 puts everything on one core. A PC-98 program always sees one processor.",
+      "anyOf": [{"const": "auto"}, {"type": "integer", "minimum": 1, "maximum": 1024}],
+      "default": "auto"
+    },
+    "roms": {
+      "description": "Files in place of those inside the program (interface I5). For tests, and for a user's own font.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "font": {"$ref": "#/$defs/path"},
+        "drums": {"$ref": "#/$defs/path"},
+        "pieces": {
+          "description": "The JSON files of the ROM pieces. Left out: the built-in pieces. An empty list: none.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/path"}
+        }
+      }
+    },
+    "notes": {
+      "description": "Sentences for the user when the window opens.",
+      "type": "array",
+      "default": [],
+      "items": {"$ref": "#/$defs/line"}
+    },
+    "control": {
+      "description": "The control socket (interface I3). Without this there is none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["socket"],
+      "properties": {
+        "socket": {
+          "description": "pc98play makes the socket here, in a folder that only the user can open, for example below $XDG_RUNTIME_DIR. At most 107 bytes.",
+          "$ref": "#/$defs/path",
+          "maxLength": 107
+        },
+        "pace": {
+          "description": "real: the machine runs at its own speed. steps: it runs only inside run-until, as fast as it can; for runs that must be equal.",
+          "enum": ["real", "steps"],
+          "default": "real"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "path": {
+      "type": "string",
+      "pattern": "^/[^\\u0000]*$"
+    },
+    "line": {
+      "description": "One line of text that is not empty.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff][^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$"
+    }
+  }
+}
