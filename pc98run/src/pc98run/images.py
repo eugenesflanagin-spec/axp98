@@ -5,6 +5,10 @@
 Formats are recognised by what is in the file. The name is used only for the
 two kinds that carry no usable signature: raw sector images (HDM) and DCP.
 Nothing in this module writes to a file.
+
+The layout of the D88, NFD, VFDD, DCP and Anex86 formats was learned from the
+source of Neko Project II kai (MIT licence, Copyright (c) 2017 AZO). See
+CREDITS.md.
 """
 
 import os
