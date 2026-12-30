@@ -275,13 +275,13 @@ impl Pattern {
         }
         let activity = self.activity.of_mut(drive);
         if !write {
-            slot.reads += 1;
+            slot.reads = slot.reads.saturating_add(1);
             activity.read = true;
         } else if !slot.disk.protect
             && let Some(count) = slot.disk.image.last_chunk_mut::<4>()
         {
             *count = u32::from_le_bytes(*count).wrapping_add(1).to_le_bytes();
-            slot.writes += 1;
+            slot.writes = slot.writes.saturating_add(1);
             activity.written = true;
         }
     }

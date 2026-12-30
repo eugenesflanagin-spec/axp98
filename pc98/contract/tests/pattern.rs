@@ -505,6 +505,7 @@ fn nothing_makes_it_fall_over() {
     };
     let small = Disk { image: vec![1; 64], ..floppy(Drive::Fdd1, false) };
     let mut engine = start(&MachineJob { disks: vec![small.clone()], model: Model::Pc9821Ap, ..job() });
+    let mut taken = 0;
     for _ in 0..3000 {
         match dice(10) {
             0 => _ = engine.run(dice(3_000_000)),
@@ -518,11 +519,37 @@ fn nothing_makes_it_fall_over() {
             _ => {
                 let mut state = engine.snapshot().unwrap();
                 let at = dice(state.len() as u64) as usize;
-                state[at] = dice(256) as u8;
-                _ = engine.restore(&state);
+                if dice(2) == 0 {
+                    state[at] = dice(256) as u8;
+                } else {
+                    // The largest numbers.
+                    let end = state.len().min(at + 1 + dice(8) as usize);
+                    state[at..end].fill(0xFF);
+                }
+                taken += u32::from(engine.restore(&state).is_ok());
             }
         }
         let picture = engine.picture();
         assert_eq!(picture.rgba.len(), picture.width * picture.height * 4);
     }
+    assert!(taken > 10, "many damaged states are still good ones, for example with another picture on a disk: {taken}");
+}
+
+/// A counter that stands at its end does not end the program.
+#[test]
+fn counters_at_their_end() {
+    let mut engine = start(&job());
+    press(&mut *engine, "f1");
+    press(&mut *engine, "f2");
+    let mut state = engine.snapshot().unwrap();
+    // The state ends with the counters of the first disk, eight bytes each, and three empty drives.
+    let counters = state.len() - 3 * 8 - 2 * 8;
+    assert_eq!(state[counters..counters + 16], [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    for at in [counters, counters + 8] {
+        state[at..at + 4].fill(0xFF);
+    }
+    engine.restore(&state).unwrap();
+    press(&mut *engine, "f1");
+    press(&mut *engine, "f2");
+    assert!(row(&*engine, 14).contains("read 4294967295, written 4294967295"));
 }
