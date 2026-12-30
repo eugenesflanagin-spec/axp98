@@ -21,7 +21,7 @@ PARTS = [
     ("fonts and drawing", ["gdi32.dll", "win32u.dll"], ["win32u/win32u.so"], ["libfreetype", "libfontconfig"]),
     ("OpenGL", ["opengl32.dll", "glu32.dll"], ["opengl32/opengl32.so", "win32u/win32u.so"], ["libEGL"]),
     ("Vulkan, for Direct3D", ["winevulkan.dll", "vulkan-1.dll"], ["winevulkan/winevulkan.so", "win32u/win32u.so"], ["libvulkan"]),
-    ("DirectDraw, Direct3D", ["ddraw.dll", "d3d8.dll", "d3d9.dll", "wined3d.dll"], [], []),
+    ("DirectDraw, Direct3D", ["ddraw.dll", "d3drm.dll", "d3d9.dll", "wined3d.dll"], [], []),
     ("sound, PulseAudio or PipeWire", ["mmdevapi.dll", "winmm.dll", "dsound.dll"], ["winepulse.drv/winepulse.so"], ["libpulse"]),
     ("sound, ALSA", ["mmdevapi.dll", "winmm.dll"], ["winealsa.drv/winealsa.so"], ["libasound"]),
     ("printing", ["winspool.drv", "localspl.dll", "wineps.drv"],

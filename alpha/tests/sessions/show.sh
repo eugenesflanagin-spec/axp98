@@ -59,7 +59,7 @@ if start "$winmine" "Minesweeper"; then
     read -r x y w h < <(field '" ".join(map(str, w["client"]))' <<<"$win")
     # The field ends 8 points before the right and lower edge and has cells of 16 points. The offset is that of the frame,
     # which Wine draws itself on Wayland.
-    e=$([ $driver = wayland ] && echo "${FRAME:-4}" || echo 0)
+    e=$([ $driver = wayland ] && echo "${FRAME:-3}" || echo 0)
     cx=$((x + w - e - 8 - 5 * 16 + 8)) cy=$((y + h - e - 8 - 5 * 16 + 8))
     "$desk" click $cx $cy; sleep 1; picture winmine-click
     if [ "$AXP98_SESSION" != kwin ]; then

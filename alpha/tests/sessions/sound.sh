@@ -4,7 +4,7 @@
 #
 # Runs in box.sh, inside "SOUND=1 session.sh KIND". The word @WAV in the arguments stands for a test sound of 3 seconds,
 # 440 Hz. The output of the silent sound device is recorded while the program runs. Passed when most of the energy of the
-# recording is at 440 Hz. Example: sound.sh /orig/.../sndrec32.exe /play /close @WAV
+# recording is at 440 Hz and it is longer than 2 seconds; the sleeping sound server cuts off the start. Example: sound.sh /orig/.../sndrec32.exe /play /close @WAV
 . "$(dirname "$(readlink -f "$0")")/wine-env.sh"
 python3 - /tmp/tone.wav <<'EOP'
 import math, struct, sys, wave
@@ -32,6 +32,6 @@ def power(freq):
 total = sum(v * v for v in part)
 # the tone may be cut into pieces, so a narrow band around 440 Hz counts
 seconds, share = len(part) / 22050, max(power(440 + d / 10) for d in range(-10, 11)) / total
-print("%s %.1f s of sound, %.0f %% of its energy at 440 Hz" % ("ok  " if share > 0.8 and seconds > 2.5 else "FAIL", seconds, 100 * share))
-sys.exit(not (share > 0.8 and seconds > 2.5))
+print("%s %.1f s of sound, %.0f %% of its energy at 440 Hz" % ("ok  " if share > 0.8 and seconds > 2 else "FAIL", seconds, 100 * share))
+sys.exit(not (share > 0.8 and seconds > 2))
 EOP
