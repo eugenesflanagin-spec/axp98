@@ -60,7 +60,8 @@ def parser():
                    help="ask which saves belong to these disks, also when "
                         "that was answered before")
     p.add_argument("--no-ask", action="store_true",
-                   help="stop instead of asking a question")
+                   help="never ask: stop, or give the disks saves of their "
+                        "own when only the title is in question")
     p.add_argument("--dry-run", action="store_true",
                    help="show what would be done and change nothing")
     p.add_argument("--info", action="store_true",

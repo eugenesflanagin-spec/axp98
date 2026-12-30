@@ -117,7 +117,8 @@ All tests in this table were run on 30 December 2026.
 | Showing what would be done, without doing it | Works | Tried by hand with small examples made for this guide. The plan was shown, nothing was started and no file was written. | [6.3](#63-what-would-happen) |
 | Starting games and programs in a window of their own | Works in some cases | 14 titles were tried with real emulators and 13 started. In 5 of them the game itself was seen running. The others got as far as a title picture, an introduction, a menu or a question. See the remarks below the table. | [6.7](#67-starting-a-title) |
 | Changing disks while a game runs | Works in some cases | One title went on correctly after a disk change in Neko Project II kai. More was not recorded. | [6.8](#68-changing-disks-while-a-game-runs) |
-| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 31 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
+| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 39 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
+| Finding your saves again, whichever disks of a title you open | Works | 51 tests with stand-ins, 0 wrong. A test disk made for the purpose also saved inside each of the three emulators and found its save again. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Sound, game controllers, Japanese typing, copying text between windows | Not available yet (written, not tested) | No test. These things are the work of the emulators. | - |
 | Drawing with the graphics chip of your PC | Not available yet (written, not tested) | Tried only with a replacement that lets the processor draw, not with a real graphics card. | - |
 | The emulator Neetan | Not available yet (written, not tested) | `pc98run` was never tried with it. | - |
@@ -129,7 +130,7 @@ All tests in this table were run on 30 December 2026.
 
 ### 2.3 Where these results come from
 
-All tests except those with the 14 titles were run for this guide on one x86-64 Linux PC. They used the main version of the project with the short code `70594b3`. By such a code, **Git** names one exact version of all files. Git is the program that keeps the project's files and their history.
+All tests except those with the 14 titles were run for this guide on one x86-64 Linux PC. They used the main version of the project with the short code `70594b3`. By such a code, **Git** names one exact version of all files. Git is the program that keeps the project's files and their history. The tests of `pc98run` in [11.7](#117-test-pc98run) were run again with version 0.1.1 on the same PC. The 14 titles were tried with version 0.1.0.
 
 The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. Python is a programming language. `pc98run` and the test scripts are written in it. The test with code from a compiler needs a special compiler for Alpha, which hardly anyone has. Without it that one test is left out.
 
@@ -286,7 +287,7 @@ cd ~/axp98
 pc98run/bin/pc98run --version
 ```
 
-The answer is `pc98run 0.1.0`. If you see an error instead, look at [10.1](#101-troubleshooting-tables).
+The answer is `pc98run 0.1.1`. If you see an error instead, look at [10.1](#101-troubleshooting-tables).
 
 A **command** is a line that you type to start a program. A word in it that begins with `--` is an **option**. It changes what the command does. After the options come the files: one program, one folder, one disk image, or several disk images of the same title.
 
@@ -384,7 +385,7 @@ The full answer also contains folder names from your home folder and the name of
 
 ### 6.4 The emulators
 
-`pc98run` needs at least one of these. It tries them in the order of this table and takes the first one that is installed and can open the title.
+`pc98run` needs at least one of these. It tries them in the order of this table and takes the first one that is installed and can open the title. There is one exception: Neetan can change the inner order of a hard disk image, and another emulator may then not start it. So `pc98run` gives a hard disk image to Neetan only if you ask for it with `--engine neetan`, and keeps a copy first.
 
 | Emulator | Name for `--engine` | What it can open for `pc98run` | Tried with real titles? |
 |---------------|-----------|--------------------|---------------|
@@ -454,7 +455,7 @@ pc98run/bin/pc98run "$HOME/Games/Hello (Disk 1 of 2).fdi"
 ```
 
 3. `pc98run` looks for the other disks in the same folder and puts them in order. It makes a private copy of them ([9.2](#92-what-pc98run-writes-when-it-starts-a-title)).
-4. If it is not clear which program starts the title, or whether a program is for the PC-98 or for a normal PC, `pc98run` asks you. It remembers the answer.
+4. If it is not clear which program starts the title, whether a program is for the PC-98 or for a normal PC, or which saves belong to the disks, `pc98run` asks you. It remembers the answer.
 5. The emulator opens its window. Remarks from `pc98run` appear in the terminal.
 6. To end the title, close the window of the emulator. Save inside the game first.
 
@@ -480,7 +481,7 @@ pc98run/bin/pc98run --dry-run --speed slow --sound 26k "Hello (Disk 1 of 2).fdi"
 | `--engine` followed by one of these: `xnp21kai`, `xnp2`, `neetan`, `dosbox-x` | Uses this emulator. Without it, `pc98run` chooses as described in [6.4](#64-the-emulators). | A title does not start, or has wrong pictures or sound. |
 | `--start` followed by the name of a program | Starts this program in the folder or on a disk without DOS. | `pc98run` picks the wrong program, such as the settings program of a game. |
 | `--platform` followed by `pc98` or `ibmpc` | Says what the program was made for. | `--info` says `unknown` or is wrong. |
-| `--speed` followed by `slow`, `normal`, `fast` or a number | Sets the speed of the imitated computer, see [8.3](#83-pc-98-speed-and-sound). | A game runs too fast or too slowly. |
+| `--speed` followed by `slow`, `normal`, `fast` or a number of MHz | Sets the speed of the imitated computer, see [8.3](#83-pc-98-speed-and-sound). | A game runs too fast or too slowly. |
 | `--sound` followed by one of these: `26k`, `86`, `86+26k`, `none` | Chooses the imitated sound board, see [8.3](#83-pc-98-speed-and-sound). | There is no music, or the game asks for a certain board. |
 | `--saves` followed by one of these: `auto`, `copy`, `overlay`, `original` | Chooses where changes go, see [9.2](#92-what-pc98run-writes-when-it-starts-a-title). | You want changes to go somewhere other than the usual copy. |
 | `--display` followed by `auto`, `x11` or `wayland` | Chooses the way to your screen, see [8.4](#84-pc-98-the-window-and-the-drawing). | The window does not open or behaves strangely. |
@@ -489,7 +490,8 @@ pc98run/bin/pc98run --dry-run --speed slow --sound 26k "Hello (Disk 1 of 2).fdi"
 | `--no-siblings` | Uses only the disks that you named. "Siblings" are the other disks of the same title. | `pc98run` takes a disk that belongs to another game. |
 | `--remember` | Keeps the options of this start for the next time. | You have found the right options for a title. |
 | `--reset-saves` | Starts again from your originals. The old copy, with the saves in it, is kept under another name. | You want a fresh start, or the copy is damaged. |
-| `--no-ask` | Stops instead of asking you something. | You start `pc98run` from a **script**, a text file with commands that run one after the other. |
+| `--choose-saves` | Asks which saves belong to these disks, also if you answered that before. See [9.2](#92-what-pc98run-writes-when-it-starts-a-title). | You gave the wrong answer, or a title shows the wrong saves. |
+| `--no-ask` | Never asks you something. It stops instead. If only the right saves are in question, the title starts with saves of its own. | You start `pc98run` from a **script**, a text file with commands that run one after the other. |
 
 ### 6.8 Changing disks while a game runs
 
@@ -580,12 +582,21 @@ axp98 runs individual programs, not an old Windows. So the limits of the Windows
 
 | After `--speed` | Neko Project (both) | DOSBox-X | Neetan | When you would choose it |
 |-----------|-----------|-----------|-----------|--------------|
-| `normal` (used if you choose nothing) | 19.7 MHz | 15,000 cycles | the model PC9801RA | For most games. |
-| `slow` | 9.8 MHz | 5,000 cycles | the older model PC9801VX | A game from the 1980s runs too fast. |
-| `fast` | 49.2 MHz | 40,000 cycles | the newer model PC9821AS | A game from the 1990s is slow or jerky. |
-| a number | The number times 2.4576 MHz. `10` gives 24.6 MHz. From 1 to 255. | The number of cycles, such as `20000`. From 100 to 1,000,000. | No effect: the same as `normal` | None of the three words fits. |
+| `normal` (used if you choose nothing) | 19.7 MHz | 15,000 cycles | the model PC9801RA, 20 MHz | For most games. |
+| `slow` | 9.8 MHz | 5,000 cycles | the older model PC9801VX, 10 MHz | A game from the 1980s runs too fast. |
+| `fast` | 49.2 MHz | 40,000 cycles | the newer model PC9821AS, 33 MHz | A game from the 1990s is slow or jerky. |
+| a number of MHz, from 1 to 1000, such as `12` | The nearest speed that the emulator has. `12` gives 12.3 MHz. | 750 cycles for each MHz. `12` gives 9,000 cycles. | The model with the nearest speed: 10, 16, 20, 33 or 66 MHz | None of the three words fits. |
 
-**MHz** (megahertz) means million ticks per second, the beat of the processor. In DOSBox-X, the number of **cycles** is roughly the number of instructions carried out in each thousandth of a second. The two scales cannot be compared exactly.
+**MHz** (megahertz) means million ticks per second, the beat of the processor. In DOSBox-X, the number of **cycles** is roughly the number of instructions carried out in each thousandth of a second. The two scales cannot be compared exactly, so the 750 cycles are an estimate. `pc98run` tells you which speed the emulator really gets.
+
+**If you used version 0.1.0:** there, a number was not in MHz but in the emulator's own scale. `pc98run` changes the profiles of your titles once, so that they keep their speed. A number in your own file `settings.ini` stays as it is and now means MHz. Please check it.
+
+An emulator's own number goes into a section for this emulator in the profile ([8.5](#85-pc-98-settings-that-stay)). For DOSBox-X it looks like this:
+
+```ini
+[dosbox-x]
+cpu.cycles = fixed 20000
+```
 
 **Sound.** Most games expect one of two sound boards made by NEC.
 
@@ -633,10 +644,15 @@ DOSBox-X
 With `--remember`, the options go into a small text file for this title, its **profile**. You can change it with any text editor. Such a file could look like this:
 
 ```ini
+[title]
+format = 1
+
 [run]
 speed = slow
 sound = 26k
 ```
+
+`format = 1` is written by `pc98run`. It says that a number in `speed` means MHz. Please leave it there. If there is no line that begins with `engine`, `pc98run` chooses the emulator at each start.
 
 For settings that should count for all titles, make a file `settings.ini` in the folder `~/.config/pc98run/`. It has the same form. It can hold `engine`, `speed`, `sound`, `saves`, `display` and `drawing`. The file does not exist until you make it.
 
@@ -667,7 +683,7 @@ The emulators' own settings are not read and not changed. Each title gets its ow
 
 ### 9.2 What pc98run writes when it starts a title
 
-In the tests with stand-ins, the original files stayed as they were, unless `original` was chosen. With real emulators this was not checked file by file. So keep a backup of old disks and saves.
+In the tests with stand-ins, the original files stayed as they were, unless `original` was chosen. With real emulators this was checked only with test disks. So keep a backup of old disks and saves.
 
 | Place | What is in it | Can you delete it? |
 |--------------|--------------------|---------------|
@@ -678,6 +694,12 @@ In the tests with stand-ins, the original files stayed as they were, unless `ori
 **If you cannot see these folders:** folders whose names begin with a dot are hidden. In most file managers, Ctrl and H together, or a menu item such as Show Hidden Files, makes them visible.
 
 Some people have moved these folders with the settings `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. Then look there. If these names mean nothing to you, ignore this line.
+
+**Which saves belong to which disks?** `pc98run` looks at all disks of a title and at what is on them. You can open the disks in any order, only some of them, or from another folder. An original and a translated version of a game are two titles, each with its own saves, even if some of their disks are the same.
+
+Sometimes this is not clear, for example when a file was changed or when only a part of the disks was moved. Then `pc98run` asks you once. For each possible title the question shows the name, how many disks hold saves, and the date of the last one. If you are not sure, choose "No": the title then starts from the beginning, and the earlier saves stay as they are. `--choose-saves` lets you choose again.
+
+**If you used version 0.1.0:** it could happen that a save was gone when you opened more or fewer disks than before. The save was not lost, it was only in another file. Version 0.1.1 finds these saves. If there are two copies of a disk, it uses the one with the save and keeps the other one. The name of that one then ends with `.old-` and the date.
 
 **The choices for `--saves`:**
 
@@ -717,7 +739,12 @@ axp98 has no uninstaller, because nothing is installed. Delete the project's fol
 | What you see | Why | What to do |
 |---------------|---------------|---------------|
 | `no engine can run this:` | No installed emulator can open this title. Each line below the message says why. | Look at the output of `--list-engines` and install an emulator that can, see [6.4](#64-the-emulators). |
-| `the emulator stopped at once` | The emulator ended with an error in the first five seconds. | Try another one with `--engine`. |
+| `stopped at once, with an error` or `stopped at once, in a crash` | The emulator failed in the first five seconds. | Try another one with `--engine`. |
+| `ended with an error`, `ended in a crash` or `ended because another program stopped it`, and a time | The emulator failed while the title was running. | Start the title again. What it had saved by then is kept. If it happens again, try another emulator with `--engine`. |
+| `Is this the title that you have started before?` or `is not the same file as before` | It is not clear which saves belong to these disks. | Choose the title with your saves, or "No" for a new start. Nothing is deleted. See [9.2](#92-what-pc98run-writes-when-it-starts-a-title). |
+| `These disks were started as more than one title` or `There are 2 private copies of one disk` | Version 0.1.0 made more than one copy, and each holds saves. | Choose the one with the right date. The others are kept. |
+| `nobody could be asked` | There is a question about your saves, but no terminal and no window for it. | Start `pc98run` in a terminal with the same disks. It asks then. |
+| `the number means MHz` | The number after `--speed` or in `speed` is too large. | Use a number from 1 to 1000, see [8.3](#83-pc-98-speed-and-sound). |
 | `no window can be opened` | There is no X11 or Wayland desktop here, or the emulator cannot use it. | Start `pc98run` from a terminal on your desktop. If the message names Xwayland, install Xwayland. |
 | `does not exist`, or `No such file or directory:` and the name of your file | The name is wrong, or the file is in another folder. | Put a name with spaces in quotation marks. Pay attention to capital letters: for Linux, `Game.fdi` and `game.fdi` are two different files. |
 | `not a PC-98 disk image` | The contents fit none of the kinds in [6.6](#66-kinds-of-disk-images). | Check that you gave the right file, and that the ending of its name is right. A damaged or cut-off file can give this message too. |
@@ -970,14 +997,15 @@ build/tests/pe_run build/tests/programs/callback.exe
 
 ### 11.7 Test pc98run
 
-Nothing has to be built. The first command tests how `pc98run` recognises disk images and programs. The second tests how it finds disks, makes copies and calls the emulators.
+Nothing has to be built. The first command tests how `pc98run` recognises disk images and programs. The second tests how it finds disks, makes copies and calls the emulators. The third tests whether it finds saves again.
 
 ```sh
 python3 pc98run/tests/test_detect.py
 python3 pc98run/tests/test_launcher.py
+python3 pc98run/tests/test_saves.py
 ```
 
-Each result ends with a line such as `Ran 23 tests` or `Ran 31 tests` and the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
+The results end with the lines `Ran 23 tests`, `Ran 39 tests` and `Ran 51 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
 
 ### 11.8 Build this guide
 
