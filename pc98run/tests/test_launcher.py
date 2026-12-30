@@ -112,6 +112,60 @@ class Siblings(Home):
                                     "Game (Disk 2)[a].fdi"),
                          ["Game (Disk 1).fdi", "Game (Disk 2).fdi"])
 
+    def test_two_versions_of_one_disk(self):
+        """Only one of them belongs to the set: the one that was opened, or
+        the one that fits the opened disk."""
+        numbers = ("game_1.hdm", "game_1_en.hdm", "game_2.hdm")
+        words = ("Game (Disk 1).hdm", "Game (Disk 1) [T-En].hdm",
+                 "Game (Disk 2).hdm")
+        both = tuple("Game (Disk %d of 3)%s.d88" % (number, version)
+                     for number, version in (
+                         (1, ""), (1, " [T-En by A v1.0]"), (2, ""),
+                         (2, " [T-En by A v1.0]"), (3, "")))
+        letters = ("quest1e.fdi", "quest1j.fdi", "quest2.fdi")
+        front = ("valley1.fdi", "valleyen1.fdi", "valley2.fdi")
+        master = ("Disk A.fdi", "Disk A (Master).fdi", "Disk B.fdi")
+        middle = ("game_1.hdm", "game_2.hdm", "game_2_en.hdm", "game_3.hdm")
+        for number, (files, opened, wanted) in enumerate((
+                (numbers, 0, (0, 2)), (numbers, 1, (1, 2)),
+                (numbers, 2, (0, 2)),
+                (words, 0, (0, 2)), (words, 1, (1, 2)), (words, 2, (0, 2)),
+                (both, 0, (0, 2, 4)), (both, 1, (1, 3, 4)),
+                (both, 2, (0, 2, 4)), (both, 3, (1, 3, 4)),
+                (both, 4, (0, 2, 4)),
+                (letters, 0, (0, 2)), (letters, 1, (1, 2)),
+                (front, 0, (0, 2)), (front, 1, (1, 2)), (front, 2, (0, 2)),
+                (master, 0, (0, 2)), (master, 1, (1, 2)), (master, 2, (0, 2)),
+                (middle, 0, (0, 1, 3)), (middle, 2, (0, 2, 3)))):
+            with self.subTest(files[opened]):
+                names = ["%d/%s" % (number, name) for name in files]
+                names.insert(0, names.pop(opened))
+                self.assertEqual(self.names(*names),
+                                 [files[one] for one in wanted])
+        self.assertEqual(self.names("e/2E.hdm", "e/2J.hdm"), ["2E.hdm"])
+
+    def test_another_version_that_starts_is_no_other_title(self):
+        self.assertEqual(
+            self.names("quest_1.fdi", "quest_1_en.fdi", "quest_2.fdi",
+                       boots=lambda path: "_1" in path),
+            ["quest_1.fdi", "quest_2.fdi"])
+
+    def test_names_that_only_look_like_versions(self):
+        for number, files in enumerate((
+                ("DISK_D1.FDI", "DISK_D2.FDI"),
+                ("Disks101.D88", "Disks102.D88", "Disks103.D88"),
+                ("Fair Disk 9 (J) A.FDI", "Fair Disk 9 (J) B.FDI"),
+                ("saga_da.hdm", "saga_en.hdm", "saga_op.hdm", "saga_sy.hdm"),
+                ("Game (Disk 1).hdm", "Game (Disk 1)(User Disk).hdm"),
+                ("game1.hdm", "game1op.hdm", "game2.hdm"),
+                tuple("2%s.hdm" % letter for letter in "ABCDEFGHIJ"),
+                tuple("Quest4_%s.fdi" % letter for letter in "abcdefghij"),
+                tuple("Quest Disk 2%s.fdi" % letter for letter in "ABE"))):
+            with self.subTest(files[0]):
+                self.assertEqual(sorted(self.names(*(
+                    "%d/%s" % (number, name) for name in files))),
+                    sorted(files))
+
 
 class Titles(Home):
     def test_disk_that_starts_goes_first(self):
@@ -226,6 +280,20 @@ class Engines(Home):
                     plan(name, speed)
         with self.assertRaisesRegex(engines.EngineError, "cpu.cycles"):
             plan("dosbox-x", "20000")
+
+    def test_a_wrong_number_is_explained_for_the_emulator_in_use(self):
+        for name, key in (("xnp21kai", "clk_mult = "), ("xnp2", "clk_mult = "),
+                          ("dosbox-x", "cpu.cycles = fixed "),
+                          ("neetan", "machine = PC98")):
+            for speed in ("0", "1001"):
+                with self.subTest(name + " " + speed):
+                    with self.assertRaises(engines.EngineError) as caught:
+                        engines.BY_NAME[name].plan(self.job(speed=speed))
+                    text = str(caught.exception)
+                    self.assertIn("from 1 to 1000", text)
+                    self.assertIn('"' + key, text)
+                    self.assertIn("[%s]" % name, text)
+                    self.assertEqual("dosbox" in text, name == "dosbox-x")
 
     def neetan(self, *shapes, **settings):
         """(model, notes) for hard disks of these shapes."""
@@ -507,6 +575,18 @@ class Running(Home):
         self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
         self.assertEqual(len(kept()), 1)
 
+    def test_no_copy_of_a_fresh_one_before_neetan(self):
+        """The private copy is made for this start, and later only Neetan
+        used it. Another emulator in between changes that."""
+        self.install("neetan")
+        path = self.file("a.hdi", b.hdi(b.hard_disk_body(DOS)))
+        for engine, count in (("neetan", 0), ("neetan", 0), ("xnp21kai", 0),
+                              ("neetan", 1), ("xnp21kai", 1), ("neetan", 2)):
+            code, _, err = self.run_cli("--no-ask", "--engine", engine, path)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(len([name for name in tree(self.base + "/data")
+                                  if ".before-neetan-" in name]), count)
+
     def test_every_failure_is_reported(self):
         path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
         clock = itertools.count(step=100)
@@ -549,6 +629,43 @@ class Running(Home):
         self.file("g/GAME.EXE", b.exe(b.PC98_CODE))
         os.symlink("..", self.games + "/g/UP")
         self.assertEqual(self.run_cli("--no-ask", self.games + "/g")[0], 0)
+
+
+WINDOW = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from pc98run import ask
+from PySide6.QtWidgets import QApplication
+app = QApplication(["test"])
+window, choices = ask._window("Saga", "Which one? " * 30, sys.argv[2:])
+window.show()
+app.processEvents()
+line = choices.fontMetrics().height()
+print(choices.horizontalScrollBar().maximum(), choices.wordWrap())
+for row in range(choices.count()):
+    place = choices.visualItemRect(choices.item(row))
+    words = choices.fontMetrics().horizontalAdvance(choices.item(row).text())
+    print(place.right() < choices.viewport().width(),
+          place.height() >= line * (1 + words // place.width()))
+"""
+
+
+class Question(Home):
+    def test_long_choices_can_be_read_in_the_window(self):
+        names = [os.path.join(folder, "PySide6") for folder in sys.path]
+        if not any(map(os.path.isdir, names)):
+            self.skipTest("PySide6 is not installed")
+        long = 'Yes: "%s": 12 disks with changes, last written 2026-12-30 ' \
+            "12:00 (folder %s-0123456789ab)" % ("A Long Name " * 5, "a" * 40)
+        environment = dict(os.environ, QT_QPA_PLATFORM="offscreen",
+                           XDG_RUNTIME_DIR=self.base)
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", WINDOW, os.path.join(
+                HERE, os.pardir, "src"), long, "No"], env=environment,
+            capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.split(),
+                         ["0", "True"] + ["True", "True"] * 2, done.stdout)
 
 
 if __name__ == "__main__":

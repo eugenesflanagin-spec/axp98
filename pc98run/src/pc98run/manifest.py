@@ -116,12 +116,8 @@ def plain_name(path):
     return re.sub(r"[\x00-\x1f/\\\"%]", "_", stem)[:80]
 
 
-def aside_name(name, why="old"):
-    """What a copy is called that is kept but not used."""
-    end = time.strftime(".%s-%%Y%%m%%d-%%H%%M%%S" % why)
-    while len(os.fsencode(name + end)) > 255:
-        name = name[:-1]
-    return name + end
+def date(seconds):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(seconds))
 
 
 def _is_blank(disk, report):
@@ -182,6 +178,12 @@ def is_at(item, line):
 
 def counts(line):
     return line.get("role") not in NOT_COUNTED
+
+
+def is_other_version(item, line, disks):
+    """By their names: the original and a translation of one disk?"""
+    return siblings.are_versions(item.path, line["source"], [
+        disk["source"] for disk in disks])
 
 
 def is_unknown(line):
@@ -302,6 +304,33 @@ class Manifest:
             for name in line.get("_copies") or [line["file"]]
             if os.path.isfile(os.path.join(self.media, name)))]
 
+    def kept_saves(self, line):
+        """Other private copies of this disk that hold saves and were put
+        aside when the user chose between them."""
+        def content(name):
+            path = os.path.join(self.media, name)
+            return copy_sum(path) if os.path.isfile(path) else ""
+
+        known = ("", line["sectors_sha256"], content(line["file"]))
+        return [name for name in line.get("kept", [])
+                if content(name) not in known]
+
+    def put_aside(self):
+        """Folders with older copies that --reset-saves left here."""
+        if not os.path.isdir(self.folder):
+            return []
+        return sorted(os.path.join(self.folder, name)
+                      for name in os.listdir(self.folder)
+                      if name.startswith("media.old-"))
+
+    def written(self, name):
+        """When one copy was last written, for a question."""
+        try:
+            return "last written " + date(os.stat(os.path.join(
+                self.media, name)).st_mtime)
+        except FileNotFoundError:
+            return "missing"
+
     def last_written(self):
         """When a private copy was last written, or 0."""
         return max((os.stat(os.path.join(self.media, name)).st_mtime
@@ -317,19 +346,52 @@ def _copies(media):
                   os.path.isfile(os.path.join(media, name)))
 
 
+def _is_name(value):
+    """Can this be a file in the folder of the copies?"""
+    return isinstance(value, str) and "\0" not in value and \
+        value == os.path.basename(value) and value not in ("", ".", "..")
+
+
+def _is_place(value):
+    return isinstance(value, dict) and \
+        isinstance(value.get("source"), str) and \
+        isinstance(value.get("index"), int)
+
+
+def _is_text(value):
+    return isinstance(value, str)
+
+
+def _is_list(data, key, test):
+    """A key that may be absent. A wrong one must not stop other titles,
+    whose start reads this file too."""
+    return key not in data or isinstance(data[key], list) and \
+        all(map(test, data[key]))
+
+
+def _is_disk(line):
+    return _is_place(line) and isinstance(line.get("n"), int) and \
+        _is_name(line.get("file")) and _is_text(line.get("sectors_sha256")) \
+        and all(_is_text(line.get(key, "")) for key in (
+            "label", "role", "container_sha256")) and \
+        _is_list(line, "also", _is_place) and \
+        _is_list(line, "unsure_sha256", _is_text) and \
+        _is_list(line, "kept", _is_name)
+
+
+def _is_choice(one):
+    return isinstance(one, dict) and "disks" in one and \
+        isinstance(one.get("at"), (int, float))
+
+
 def _is_good(data):
-    kinds = {"n": int, "file": str, "source": str, "index": int,
-             "sectors_sha256": str}
-    return isinstance(data, dict) and isinstance(data.get("disks"), list) \
-        and all(isinstance(line, dict) and
-                all(isinstance(line.get(key), kind)
-                    for key, kind in kinds.items()) and
-                line["file"] == os.path.basename(line["file"]) != ""
-                for line in data["disks"]) \
-        and isinstance(data.get("chosen_for", []), list) \
-        and all(isinstance(one, dict) and "disks" in one and
-                isinstance(one.get("at"), (int, float))
-                for one in data.get("chosen_for", []))
+    if not isinstance(data, dict) or "disks" not in data or not (
+            _is_list(data, "disks", _is_disk) and
+            _is_list(data, "not_asked", _is_text) and
+            _is_list(data, "chosen_for", _is_choice)):
+        return False
+    files = [line["file"] for line in data["disks"]]
+    return len(files) == len(set(files))     # no copy belongs to two disks
 
 
 def load(title_id):
@@ -338,7 +400,7 @@ def load(title_id):
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     if isinstance(data, dict) and isinstance(data.get("format"), int) and \
             data["format"] > FORMAT:

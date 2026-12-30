@@ -2,6 +2,7 @@
 # axp98 is Copyright (C) 2026 by Eugene Flanagin.
 """Turn what the user opened into one title: a set of disks or a folder."""
 
+import itertools
 import os
 import re
 from dataclasses import dataclass, field
@@ -81,13 +82,16 @@ def _from_images(paths, with_siblings):
         if path not in chosen:
             chosen.append(path)
     floppies = [path for path in chosen if not report(path).hard_disk]
+    notes += _versions_together(floppies)
     if with_siblings and floppies:
-        extra = []
+        extra, left_out = [], []
         for path in floppies:
-            found = siblings.find(path, lambda p: kind(p) == detect.DOS)
+            found = siblings.find(path, lambda p: kind(p) == detect.DOS,
+                                  left_out)
             extra += [p for p in found if p not in chosen + extra
                       and not isinstance(report(p), Exception)
                       and not report(p).hard_disk]
+        extra = siblings.one_version(floppies, extra, left_out)
         if extra and len(floppies) == 1:
             # One disk was opened: put the whole set in its natural order.
             floppies = siblings.order(floppies + extra)
@@ -96,6 +100,7 @@ def _from_images(paths, with_siblings):
         if extra:
             notes.append("found %d more disk%s of this title"
                          % (len(extra), "" if len(extra) == 1 else "s"))
+        notes += _left_out([p for p in left_out if p not in chosen + extra])
         if len(paths) == 1:
             floppies = siblings.bootable_first(
                 floppies, lambda p: kind(p) in (detect.DOS, detect.LOADER))
@@ -106,6 +111,27 @@ def _from_images(paths, with_siblings):
     if len(name) < 4:
         name = os.path.basename(os.path.dirname(first)) or name
     return Title(name, first, reports=reports, notes=notes)
+
+
+def _versions_together(paths):
+    """The user named two versions of one disk. That is allowed."""
+    for first, second in itertools.combinations(paths, 2):
+        if siblings.are_versions(first, second, paths):
+            return ["%s and %s look like two versions of one disk. Opened "
+                    "together they are a title of their own, with its own "
+                    "saves" % (os.path.basename(first),
+                               os.path.basename(second))]
+    return []
+
+
+def _left_out(paths):
+    if not paths:
+        return []
+    more = len(paths) - 1
+    return ["left out: %s%s, because it looks like another version of a disk "
+            "in this set. To use it, open that file instead" % (
+                os.path.basename(paths[0]),
+                " and %d more" % more if more else "")]
 
 
 # ----------------------------------------------------------------- folders

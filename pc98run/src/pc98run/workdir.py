@@ -105,6 +105,20 @@ def _sources(paths):
     return out
 
 
+def dated_name(folder, name, why="old"):
+    """What something is called that is kept but not used. No other file has
+    this name, because renaming would delete that file."""
+    now = time.time()
+    while True:
+        end = time.strftime(".%s-%%Y%%m%%d-%%H%%M%%S" % why,
+                            time.localtime(now))
+        while len(os.fsencode(name + end)) > 255:
+            name = name[:-1]
+        if not os.path.lexists(os.path.join(folder, name + end)):
+            return name + end
+        now += 1
+
+
 class Work:
     """The private folder of one title."""
 
@@ -146,7 +160,8 @@ class Work:
         for name in ("media", "drive_c", "overlay"):
             path = os.path.join(self.folder, name)
             if os.path.lexists(path):
-                target = "%s.old-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
+                target = os.path.join(self.folder, dated_name(self.folder,
+                                                              name))
                 os.rename(path, target)
                 moved.append(target)
         if os.path.exists(self.record):

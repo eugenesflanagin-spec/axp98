@@ -128,7 +128,7 @@ def _first_file(paths):
     return next((path for path in paths if os.path.isfile(path)), "")
 
 
-def megahertz(value):
+def megahertz(value, engine):
     """A number in `speed`. In version 0.1.0 it was the engine's own."""
     if not re.fullmatch(r"\d{1,7}(?:\.\d{1,4})?", value):
         raise EngineError("speed must be %s or a number of MHz, not '%s'"
@@ -137,8 +137,8 @@ def megahertz(value):
         raise EngineError(
             "speed = %s is not possible: the number means MHz, from 1 to "
             "1000. A value of the emulator's own goes into its section of "
-            "the profile, for example \"cpu.cycles = fixed 20000\" below "
-            "[dosbox-x]" % value)
+            "the profile, for example \"%s\" below [%s]"
+            % (value, engine.own_example, engine.name))
     return float(value)
 
 
@@ -156,6 +156,7 @@ class Engine:
     formats = frozenset()
     tested = True
     clock_key = ""            # its own setting for the speed
+    own_example = ""          # how the user writes that in the profile
 
     def command(self):
         return next((path for path in map(shutil.which, self.programs)
@@ -246,7 +247,7 @@ class NekoProject(Engine):
     SOUND = {"26k": "02", "86": "04", "86+26k": "06", "none": "00"}
     section = ""
     outline_font = False
-    clock_key = "clk_mult"
+    clock_key, own_example = "clk_mult", "clk_mult = 10"
 
     def own_speed(self, number):
         return str(max(1, min(255, int(number))))
@@ -255,7 +256,7 @@ class NekoProject(Engine):
         """(multiplier, notes)"""
         if job.speed in CLOCK:
             return CLOCK[job.speed], []
-        wanted = megahertz(job.speed)
+        wanted = megahertz(job.speed, self)
         steps = max(1, min(255, round(wanted / CLOCK_STEP)))
         return steps, [] if self.clock_key in job.extras else [
             "speed: %s MHz becomes %.1f MHz, the nearest that %s has"
@@ -359,7 +360,7 @@ class DosboxX(Engine):
     can_use_gpu = True
     BOARD = {"26k": "board26k", "86": "board86", "86+26k": "board86",
              "none": "off"}
-    clock_key = "cpu.cycles"
+    clock_key, own_example = "cpu.cycles", "cpu.cycles = fixed 20000"
 
     def own_speed(self, number):
         return "fixed %d" % max(100, min(1000000, int(number)))
@@ -368,7 +369,7 @@ class DosboxX(Engine):
         """(cycles in a millisecond, notes)"""
         if job.speed in CYCLES:
             return CYCLES[job.speed], []
-        cycles = round(megahertz(job.speed) * CYCLES_PER_MHZ)
+        cycles = round(megahertz(job.speed, self) * CYCLES_PER_MHZ)
         return cycles, [] if self.clock_key in job.extras else [
             "speed: DOSBox-X has no clock in MHz. %s MHz becomes %d cycles, "
             "which is an estimate" % (job.speed, cycles)]
@@ -501,6 +502,7 @@ class Neetan(Engine):
     formats = frozenset({"D88", "FDI", "HDM", "NFD", "HDI", "NHD", "THD"})
     tested = False
     can_use_gpu = True
+    own_example = "machine = PC9821AP"
     MACHINE = {"slow": "PC9801VX", "normal": "PC9801RA", "fast": "PC9821AS"}
     # Its models with their clocks in MHz. Only the PC-9821 class takes hard
     # disk images with 512-byte sectors.
@@ -552,7 +554,7 @@ class Neetan(Engine):
             if large:
                 name = models[job.speed == "fast"]
         else:
-            wanted = megahertz(job.speed)
+            wanted = megahertz(job.speed, self)
             name = min(models, key=lambda one: abs(self.CLOCKS[one] - wanted))
             notes.append("speed: %s MHz becomes %d MHz, the nearest that "
                          "Neetan has" % (job.speed, self.CLOCKS[name]))

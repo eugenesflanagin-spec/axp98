@@ -13,6 +13,8 @@ alone:
     one set contains the other, from another place    ask
     a file at the same place has other contents now   ask
     each set has a disk that the other lacks          two titles
+    only one set has two versions of one disk         two titles; ask when a
+                                                      title has such saves
 
 `find()` only reads. It returns what is to be done, or raises Question when a
 person has to decide. No save is ever joined with another or deleted.
@@ -25,7 +27,7 @@ import os
 import time
 from dataclasses import dataclass, field
 
-from . import manifest, profiles, workdir
+from . import manifest, profiles, siblings, workdir
 
 ASK, PART, SAME = 1, 2, 3                 # how well a title fits
 NEW, UNASKED = "new", "unasked"           # no title fits, or nobody could say
@@ -47,6 +49,9 @@ class Fit:
     rank: int
     pairs: dict                           # place in `opened` -> disk
     replaced: str = ""                    # name of a file with other contents
+    versions: tuple = ()                  # names of two versions of one disk,
+    #                                       of which only one is open now
+    for_now: bool = False                 # chosen, but not by the user
 
 
 @dataclass
@@ -113,6 +118,18 @@ def _may_be(item, line):
         item.label in (line.get("label"), manifest.plain_name(line["source"]))
 
 
+def _versions(title, opened, left):
+    """The names of an opened disk and of another version of it that the
+    title has as well, or (). Version 0.1.0 took both for one set. Disks that
+    are changed in place hold their own saves, so there it does no harm."""
+    for item in opened:
+        for line in left:
+            if not line.get("in_place") and manifest.is_other_version(
+                    item, line, title.disks):
+                return item.label, line.get("label") or line["file"]
+    return ()
+
+
 def compare(title, opened):
     """How well these disks fit a title, or None when they are another one."""
     pairs, left = _pair(title.disks, opened)
@@ -134,8 +151,14 @@ def compare(title, opened):
     if shared and not (left and new):
         if not left and not new:
             return Fit(title, SAME, pairs)
-        return Fit(title, PART if any(manifest.is_at(*both) for both in shared)
-                   else ASK, pairs)
+        if any(siblings.are_versions(item.path, other.path, [
+                one.path for one in opened]) for item in new
+                for other in opened):
+            return None
+        versions = _versions(title, opened, left)
+        return Fit(title, PART if not versions and any(
+            manifest.is_at(*both) for both in shared) else ASK, pairs,
+                   versions=versions)
     maybe = [(item, line) for item in new for line in left
              if _may_be(item, line)]
     if maybe and (all(any(item is one for one, _ in maybe) for item in new) or
@@ -193,18 +216,22 @@ def _titles(notes, dry):
             yield found
 
 
-def _date(seconds):
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(seconds))
-
-
-def _describe(title):
+def _describe(title, others=()):
+    """One line for a question. The disks that the others do not have tell
+    the original from the translation."""
     changed, written = len(title.changed()), title.last_written()
     profile = _profile(title.title_id)
-    return '"%s": %s%s (folder %s)' % (
+    known = {line["sectors_sha256"] for other in others if other is not title
+             for line in other.disks}
+    own = [line.get("label") or line["file"] for line in title.disks
+           if manifest.counts(line) and line["sectors_sha256"] not in known]
+    return '"%s"%s: %s%s (folder %s)' % (
         profile and profile.get("name", section="title") or title.title_id,
+        " with " + ", ".join(own[:2]) if known and own else "",
         "%d disk%s with changes" % (changed, "" if changed == 1 else "s")
         if changed else "nothing saved",
-        ", last written " + _date(written) if written else "", title.title_id)
+        ", last written " + manifest.date(written) if written else "",
+        title.title_id)
 
 
 def _ids(fits):
@@ -217,32 +244,64 @@ def _set_of(opened):
         sorted("%s %d" % (item.path, item.index) for item in opened)
 
 
+def _are_two(first, second):
+    """Has each of these titles a disk that the other lacks?"""
+    one, two = ({line["sectors_sha256"] for line in title.disks
+                 if manifest.counts(line)} for title in (first, second))
+    return "" not in one | two and bool(one - two) and bool(two - one)
+
+
+def _settled(fit, disks):
+    """Is there no question about a title with two versions of one disk?
+    The first version that is opened takes one without saves. None: that one
+    was taken by another version, and nothing in it is missed."""
+    if fit.title.chosen_for(disks):
+        return True
+    if fit.title.changed():
+        return False
+    return None if fit.title.data.get("chosen_for") else True
+
+
 def _choose(fits, disks, answers, choose_again, notes):
     """The Fit for these disks, NEW or UNASKED."""
     fits = sorted(fits, key=lambda fit: -fit.title.last_written())
-    sure = [fit for fit in fits if fit.rank > ASK]
     if choose_again:
         may_be_new = not any(fit.rank == SAME for fit in fits)
         if len(fits) + may_be_new > 1:
-            return _ask(fits, answers, may_be_new,
-                        "Which saves belong to these disks?")
-        notes.append("there are no other saves for these disks")
+            choice = _ask(fits, answers, may_be_new,
+                          "Which saves belong to these disks?")
+            if isinstance(choice, Fit):
+                choice.title.data["not_asked"] = []       # that was asked now
+            return choice
+    settled = {id(fit): _settled(fit, disks) for fit in fits if fit.versions}
+    fits = [fit for fit in fits if settled.get(id(fit), True) is not None]
+    sure = [fit for fit in fits if fit.rank > ASK or settled.get(id(fit))]
     before = [fit for fit in sure if fit.title.chosen_for(disks)]
     if before:
         sure = [max(before, key=lambda fit: fit.title.chosen_for(disks))]
     if len(sure) > 1:
-        # Version 0.1.0 could make several titles from one set of disks.
+        # Version 0.1.0 could make several titles from one set of disks. And
+        # two versions of a game share the disks that a patch left alone.
+        two = any(_are_two(one.title, other.title)
+                  for one in sure for other in sure)
         saved = [fit for fit in sure if fit.title.changed()]
         if len(saved) > 1:
-            return _ask(saved, answers, False, "These disks were started as "
-                        "more than one title, and each has saves of its own. "
-                        "Which one is to be used? The others are kept.")
+            return _ask(saved, answers, False, (
+                "These disks belong to more than one title that you have "
+                "started, and each has saves of its own. Which title do you "
+                "want to open?" if two else "These disks were started as "
+                "more than one title, and each has saves of its own. "
+                "Which one is to be used?") + " The others are kept.")
         chosen = saved[0] if saved else max(sure, key=lambda fit: (
             fit.rank, len(fit.pairs)))
-        notes.append("these disks were known as %d titles; %s is used, %s. "
-                     "The others are kept" % (
-                         len(sure), chosen.title.title_id, "because only "
-                         "this one has saves" if saved else "none has saves"))
+        chosen.for_now = two
+        notes.append("these disks %s %d titles; %s is used, %s. The others "
+                     "are kept%s" % (
+                         "belong to" if two else "were known as", len(sure),
+                         chosen.title.title_id, "because only this one has "
+                         "saves" if saved else "none has saves",
+                         ", and --choose-saves asks which one to use"
+                         if two else ""))
         return chosen
     if sure:
         chosen = sure[0]
@@ -255,6 +314,11 @@ def _choose(fits, disks, answers, choose_again, notes):
 
 
 def _maybe_text(fits):
+    versions = next((fit.versions for fit in fits if fit.versions), ())
+    if versions:
+        return ("This title was started with two versions of one disk: %s "
+                "and %s. Only the first of them is open now. Do the saves of "
+                "that title belong to it?" % versions)
     replaced = next((fit.replaced for fit in fits if fit.replaced), "")
     if replaced:
         return ('"%s" is not the same file as before. Is this still the '
@@ -264,12 +328,14 @@ def _maybe_text(fits):
             "disks are the same, but they were in another place.")
 
 
-def _ask(fits, answers, may_be_new, text, notes=None):
+def _ask(fits, answers, may_be_new, text, notes=None, no=""):
     """Let the user choose one of these titles, or a new one."""
-    choices = [("Yes: " if notes is not None else "") + _describe(fit.title)
-               for fit in fits]
+    titles = [fit.title for fit in fits]
+    choices = [("Yes: " if notes is not None else "") + _describe(
+        title, titles) for title in titles]
     if may_be_new:
-        choices.append("No, this is another title. It gets saves of its own")
+        choices.append(no or "No, this is another title. It gets saves of "
+                       "its own")
     key = ("title",) + tuple(_ids(fits))
     if key not in answers:
         raise Question(key, text, choices, can_wait=notes is not None)
@@ -286,11 +352,23 @@ def _ask(fits, answers, may_be_new, text, notes=None):
 
 def _ask_later(chosen, fits, answers, notes):
     """A title that was made while nobody could be asked: ask now."""
-    choice = _ask(fits, answers, True, _maybe_text(fits), notes)
+    text, no, own = _maybe_text(fits), "", ""
+    if chosen.title.changed():
+        own = _describe(chosen.title)
+        text += (" These disks have got other saves since then, when nobody "
+                 "could be asked. The saves that you do not choose are kept.")
+        no = "No, this is another title. It goes on with its own saves: " + own
+    choice = _ask(fits, answers, True, text, notes, no)
     if choice == UNASKED:
         return chosen
     chosen.title.data["not_asked"] = []
-    return chosen if choice == NEW else choice
+    if choice == NEW:
+        return chosen
+    if own:
+        notes.append("the saves that were made while nobody could be asked "
+                     "are kept, but they are not used now: %s. "
+                     "--choose-saves offers them again" % own)
+    return choice
 
 
 # ------------------------------------------------------------- the decision
@@ -312,9 +390,18 @@ def find(name, opened, answers, choose_again=False, fresh=False, dry=False):
     else:
         found = Found(chosen.title, False, notes)
         _take(chosen, opened, notes)
-    if len(fits) > (chosen not in (NEW, UNASKED)) and chosen != UNASKED:
-        found.title.choose_for(disks)       # there was another possibility
+    if chosen != UNASKED and len(fits) > (chosen != NEW) or \
+            isinstance(chosen, Fit) and chosen.versions:
+        # There was another possibility.
+        if not (isinstance(chosen, Fit) and chosen.for_now):
+            found.title.choose_for(disks)
     _settle_copies(found, answers)
+    if choose_again and not _choose_copies(found, opened, answers) and \
+            not answers:
+        older = found.title.put_aside()
+        notes.append("there are no other saves for these disks" + (
+            ", except those that --reset-saves put aside: " + ", ".join(older)
+            if older else ""))
     found.title.enter(opened, fresh)
     return found
 
@@ -383,20 +470,21 @@ def _settle_copies(found, answers):
                  if sums[name] != line["sectors_sha256"]]
         keep = (saved or names)[0]
         if len({sums[name] for name in saved}) > 1:
-            key = ("copy", title.title_id, line["n"])
+            key = ("copy", title.title_id, *saved)
             if key not in answers:
                 raise Question(
                     key, "There are %d private copies of one disk, \"%s\", "
                     "and more than one holds saves. Which one is to be used? "
                     "The others are kept." % (len(names), line["label"]),
-                    ["%s, last written %s" % (name, _date(os.stat(
-                        os.path.join(title.media, name)).st_mtime))
+                    ["%s, %s" % (name, title.written(name))
                      for name in saved])
             keep = saved[answers[key]]
         line["file"] = keep
         for name in names:
             if name != keep:
-                target = manifest.aside_name(name)
+                target = workdir.dated_name(title.media, name)
+                if name in saved:
+                    line.setdefault("kept", []).append(target)
                 found.asides.append((os.path.join(title.media, name),
                                      os.path.join(title.media, target)))
                 found.notes.append(
@@ -404,3 +492,38 @@ def _settle_copies(found, answers):
                     "the other one is kept as %s" % (
                         keep, ", because it holds the save"
                         if len(saved) == 1 else "", target))
+
+
+def _choose_copies(found, opened, answers):
+    """Offer the copies that were not chosen in `_settle_copies()`. The name
+    of the copy in use stays; the files change places. Returns whether there
+    was something to choose."""
+    title, asked = found.title, False
+    for line in [item.line for item in opened if item.line]:
+        kept = title.kept_saves(line)
+        if not kept:
+            continue
+        asked, names = True, [line["file"]] + kept
+        key = ("kept", title.title_id, *names)
+        if key not in answers:
+            raise Question(
+                key, "There are %d private copies of one disk, \"%s\", with "
+                "other saves. Which one is to be used? The others are kept."
+                % (len(names), line.get("label") or line["file"]),
+                ["%s, %s%s" % (name, title.written(name),
+                               "" if number else " (in use)")
+                 for number, name in enumerate(names)])
+        chosen = names[answers[key]]
+        if chosen == line["file"]:
+            continue
+        line["kept"] = [name for name in line["kept"] if name != chosen]
+        if os.path.lexists(title.path_of(line)):
+            aside = workdir.dated_name(title.media, line["file"])
+            line["kept"].append(aside)
+            found.asides.append((title.path_of(line),
+                                 os.path.join(title.media, aside)))
+            found.notes.append("the other private copy of this disk is used "
+                               "now. The one before is kept as " + aside)
+        found.asides.append((os.path.join(title.media, chosen),
+                             title.path_of(line)))
+    return asked

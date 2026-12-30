@@ -231,6 +231,8 @@ class Run:
         if not self.dry:
             self.work.lock()
             for source, target in found.asides:
+                if os.path.lexists(target):
+                    raise workdir.WorkError("%s is in the way" % target)
                 os.rename(source, target)
             found.title.save()
         self.manifest, self.is_new = found.title, found.is_new
@@ -529,8 +531,9 @@ class Run:
     def keep_before(self, path, engine):
         """An engine that may change the layout of a hard disk image gets it
         only after a copy was put away."""
-        target = os.path.join(os.path.dirname(path), manifest.aside_name(
-            os.path.basename(path), "before-" + engine.name))
+        folder, name = os.path.split(path)
+        target = os.path.join(folder, workdir.dated_name(
+            folder, name, "before-" + engine.name))
         return ("keep a copy of %s\n  as %s" % (path, target),
                 lambda: workdir.copy_file(path, target))
 

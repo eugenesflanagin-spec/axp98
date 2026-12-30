@@ -202,6 +202,17 @@ class SameTitle(Case):
         old, = glob.glob(self.titles + "/*/media.old-*/*saga_2*")
         self.assertSaved(old)
 
+    def test_two_resets_in_one_second(self):
+        one, _, _ = self.set()
+        self.start(one)
+        with mock.patch("pc98run.workdir.time.time", return_value=1e9):
+            for text in (b"FIRST", b"SECOND"):
+                self.save(self.copy(one, one), text)
+                self.start("--reset-saves", one)
+        old = glob.glob(self.titles + "/*/media.old-*/*saga_1*")
+        self.assertEqual({read(path)[PLACE:PLACE + 5] for path in old},
+                         {b"FIRST", b"SECON"})
+
     def test_reset_with_another_kind_of_image(self):
         one, two, _ = self.set()
         self.start(one)
@@ -336,6 +347,90 @@ class TwoTitles(Case):
             self.assertEqual(self.title("--no-siblings", disks[1]),
                              self.title(disks[0]))
 
+    def versions(self, *names):
+        """Three files in one folder: disk 1, its translation, and disk 2,
+        which both versions share."""
+        return [self.file("one/" + name, floppy(mark, mark != "two"))
+                for name, mark in zip(names, ("plain", "english", "two"))]
+
+    def test_two_versions_in_one_folder(self):
+        for number, names in enumerate((
+                ("game_1.hdm", "game_1_en.hdm", "game_2.hdm"),
+                ("Game (Disk 1).hdm", "Game (Disk 1) [T-En].hdm",
+                 "Game (Disk 2).hdm"),
+                ("game_a.hdm", "game_a_eng.hdm", "game_b.hdm"))):
+            for turn in (0, 1):
+                with self.subTest(names[0], turn=turn):
+                    plain, english, two = self.versions(*names)
+                    first, second = (english, plain) if turn else (
+                        plain, english)
+                    self.assertIn("another version", self.start(first))
+                    self.save(self.copy(two, first), b"FIRST")
+                    self.start("--no-siblings", second, two)
+                    self.assertEqual(read(self.copy(
+                        two, "--no-siblings", second, two)), read(two))
+                    self.save(self.copy(two, second), b"SECOND")
+                    for disk, text in ((first, b"FIRST"),
+                                       (second, b"SECOND")) * 2:
+                        for files in ((disk,), (disk, two), (two, disk),
+                                      ("--no-siblings", disk, two)):
+                            self.unasked(*files)
+                            self.assertSaved(self.copy(two, *files), text)
+                            self.assertEqual(self.plan(*files).count(
+                                "\ndisk "), 2)
+                    self.assertEqual(len(self.folders()), 2)
+                    subprocess.run(["/bin/rm", "-r", self.base + "/data",
+                                    self.base + "/config",
+                                    self.games + "/one"], check=True)
+
+    def test_both_versions_named_together(self):
+        """That is a title of its own. The others keep their saves."""
+        plain, english, two = self.versions("game_1.hdm", "game_1_en.hdm",
+                                            "game_2.hdm")
+        self.start(plain)
+        self.save(self.copy(two, plain))
+        err = self.start(plain, english, two)
+        self.assertIn("two versions of one disk", err)
+        self.assertEqual(len(self.folders()), 2)
+        self.assertEqual(read(self.copy(two, plain, english, two)), read(two))
+        for files in ((plain,), (two, plain)):
+            self.unasked(*files)
+            self.assertSaved(self.copy(two, *files))
+        self.assertEqual(len(self.folders()), 2)
+
+    def test_shared_disk_alone_when_both_titles_have_saves(self):
+        plain, english, two = self.versions("game_1.hdm", "game_1_en.hdm",
+                                            "game_2.hdm")
+        for number, disk in enumerate((plain, english)):
+            self.start(disk)
+            self.save(self.copy(two, disk), b"SAVE %d" % number)
+        err = self.start("--no-siblings", two, code=cli.NO_ANSWER)
+        self.assertIn("belong to more than one title", err)
+        self.assertNotIn("were started as", err)
+        text, choices = self.answer("game_1_en", "--no-siblings", two)
+        self.assertIn("Which title", text)
+        self.assertEqual(len(choices), 2)
+        self.unasked("--no-siblings", two)
+        self.assertSaved(self.copy(two, "--no-siblings", two), b"SAVE 1")
+        self.assertSaved(self.copy(two, plain), b"SAVE 0")
+
+    def test_shared_disk_alone_when_one_title_has_saves(self):
+        """That title is used and named. It is no choice of the user, so the
+        question comes when the other one has saves as well."""
+        plain, english, two = self.versions("game_1.hdm", "game_1_en.hdm",
+                                            "game_2.hdm")
+        self.start(plain)
+        self.start(english)
+        self.save(self.copy(two, plain))
+        for _ in range(2):
+            err = self.start("--no-siblings", two)
+            self.assertIn("belong to 2 titles", err)
+            self.assertIn(self.title(plain), err)
+            self.assertIn("--choose-saves", err)
+            self.assertSaved(self.copy(two, "--no-siblings", two))
+        self.save(self.copy(two, english), b"OTHER")
+        self.start("--no-siblings", two, code=cli.NO_ANSWER)
+
     def test_blank_user_disk_shared_by_two_titles(self):
         blank = self.file("user.hdm", bytes(1261568))
         first = self.file("a/quest.hdm", floppy("quest", True))
@@ -407,6 +502,49 @@ class Asking(Case):
         self.assertSaved(self.copy(self.there[1], self.there[0]))
         self.unasked(self.there[0])
         self.assertEqual(len(self.folders()), 2)
+
+    def meanwhile(self):
+        """The title that these disks get when nobody can be asked."""
+        self.start(self.there[0])
+        waiting, = set(self.folders()) - {self.old}
+        return waiting
+
+    def test_saves_made_while_nobody_could_be_asked(self):
+        """Both are kept, and pc98run says so before and after the answer."""
+        waiting = self.meanwhile()
+        copy, = glob.glob(self.titles + "/%s/media/*saga_2*" % waiting)
+        self.save(copy, b"MEANWHILE")
+
+        def choose(_title, text, choices):
+            self.assertIn("since then", text)
+            self.assertIn(self.old, choices[0])
+            self.assertIn("1 disk with changes", choices[1])
+            self.assertIn(waiting, choices[1])
+            return 0
+
+        with mock.patch.object(ask, "choose", side_effect=choose) as asked:
+            code, _, err = self.run_cli(self.there[0])
+        self.assertEqual((code, asked.call_count), (0, 1), err)
+        self.assertIn(waiting, err)
+        self.assertIn("--choose-saves", err)
+        self.assertSaved(copy, b"MEANWHILE")
+        self.assertSaved(self.copy(self.there[1], self.there[0]))
+        self.answer("folder " + waiting, "--choose-saves", self.there[0])
+        self.unasked(self.there[0])
+        self.assertSaved(self.copy(self.there[1], self.there[0]),
+                         b"MEANWHILE")
+
+    def test_nothing_was_saved_while_nobody_could_be_asked(self):
+        waiting = self.meanwhile()
+        text, _ = self.answer(0, self.there[0])
+        self.assertNotIn("since then", text)
+        self.assertNotIn(waiting, self.unasked(self.there[0]))
+
+    def test_choosing_again_after_a_reset(self):
+        """The old copies are no other title, but they are not nothing."""
+        self.start("--reset-saves", self.here[0])
+        err = self.unasked("--choose-saves", self.here[0])
+        self.assertIn("media.old-", err)
 
     def test_cancel_starts_nothing(self):
         with mock.patch.object(ask, "choose",
@@ -565,6 +703,86 @@ class Version010(Case):
         self.unasked(disks[0])
         self.assertEqual(sorted(found[0] for found in before.values()),
                          sorted(found[0] for found in tree(media).values()))
+
+    def test_choice_between_two_copies_can_be_taken_back(self):
+        disks = self.set()
+        title = self.old(disks[0], {
+            "saga_1.hdm": (disks[0], b"ALONE"),
+            "Disk 01 - saga_1.hdm": (disks[0], b"INSET"),
+            "Disk 02 - saga_2.hdm": (disks[1], None),
+            "Disk 03 - saga_3.hdm": (disks[2], None)})
+        media = os.path.join(self.titles, title, "media")
+        before = sorted(found[0] for found in tree(media).values())
+        self.answer("Disk 01", disks[0])
+        copy = self.copy(disks[0], disks[0])
+        self.assertSaved(copy, b"INSET")
+        for text in (b"ALONE", b"INSET", b"ALONE", b"ALONE"):
+            now = read(copy)[PLACE:PLACE + 5]
+            question, choices = self.answer(
+                0 if text == now else 1, "--choose-saves", disks[0])
+            self.assertIn("saga_1", question)
+            self.assertEqual(len(choices), 2)
+            self.assertIn("in use", choices[0])
+            self.assertEqual(self.copy(disks[0], disks[0]), copy)
+            self.assertSaved(copy, text)
+            self.unasked(disks[0])
+            self.assertEqual(before, sorted(
+                found[0] for found in tree(media).values()))
+        os.remove(copy)
+        _, choices = self.answer(1, "--choose-saves", disks[0])
+        self.assertIn("missing", choices[0])
+        self.assertSaved(copy, b"INSET")
+        # No question about the copies of a disk that is not open.
+        text, _ = self.answer(0, "--choose-saves", "--no-siblings", disks[1])
+        self.assertIn("Which saves", text)
+
+    def mixed(self, saved):
+        """Version 0.1.0 put two versions of disk 1 into one title."""
+        files = [self.file("one/" + name, floppy(mark, mark != "two"))
+                 for name, mark in (("game_1.hdm", "plain"),
+                                    ("game_1_en.hdm", "english"),
+                                    ("game_2.hdm", "two"))]
+        return files, self.full([files[0], files[2], files[1]], saved=saved,
+                                name="game")
+
+    def test_title_with_two_versions_of_one_disk(self):
+        (plain, english, two), old = self.mixed(saved=2)
+        text, choices = self.answer(0, plain)
+        self.assertIn("two versions of one disk", text)
+        self.assertIn("game_1_en", text)
+        self.assertEqual(len(choices), 2)
+        self.assertEqual(self.title(plain), old)
+        self.assertSaved(self.copy(two, plain))
+        self.answer(1, "--no-siblings", english, two)
+        self.assertEqual(read(self.copy(two, english)), read(two))
+        for _ in range(2):
+            self.unasked(english)
+            self.unasked(plain)
+        self.assertSaved(self.copy(two, plain))
+        self.assertEqual(len(self.folders()), 2)
+
+    def test_title_with_two_versions_and_nobody_to_ask(self):
+        (plain, _, two), old = self.mixed(saved=2)
+        self.assertIn(old, self.start(plain))
+        waiting, = set(self.folders()) - {old}
+        copy, = glob.glob(self.titles + "/%s/media/*game_2*" % waiting)
+        self.assertEqual(read(copy), read(two))
+        self.answer(0, plain)
+        self.assertSaved(self.copy(two, plain))
+
+    def test_title_with_two_versions_and_no_saves(self):
+        """The first version that is opened takes it with its settings."""
+        (plain, english, two), old = self.mixed(saved=None)
+        self.unasked(plain)
+        self.assertEqual(self.title(plain), old)
+        self.assertIn("SNDboard=02", self.plan(plain))
+        self.unasked(english)
+        self.assertNotEqual(self.title(english), old)
+        self.save(self.copy(two, plain))
+        self.unasked(english)
+        self.unasked(plain)
+        self.assertEqual(read(self.copy(two, english)), read(two))
+        self.assertEqual(len(self.folders()), 2)
 
     def test_two_titles_of_one_set_one_with_the_save(self):
         """Another first disk gave another title in version 0.1.0."""
@@ -795,6 +1013,35 @@ class TheFile(Case):
                 self.assertEqual(self.title(disks[0]), title)
                 self.assertSaved(self.copy(disks[1], disks[0]))
         self.assertEqual(self.folders(), [title])
+
+    def test_wrong_kind_of_value_stops_no_title(self):
+        disks = self.set()
+        other = self.set("other", marks={"1": "x", "2": "y", "3": "z"})
+        self.start(other[0])
+        self.start(disks[0])
+        title, save = self.title(disks[0]), self.copy(disks[1], disks[0])
+        self.save(save)
+        path = os.path.join(self.titles, title, "manifest.json")
+        good = self.manifest(title)
+        for place, key, value in (
+                (0, "also", "x"), (0, "also", [1]), (0, "also", None),
+                (0, "also", [{"source": "x"}]),
+                (0, "unsure_sha256", 5), (0, "unsure_sha256", [[]]),
+                (0, "kept", 5), (0, "kept", ["../x"]), (0, "file", ".."),
+                (0, "file", "a\0b"), (0, "file", good["disks"][1]["file"]),
+                (0, "role", []), (0, "label", 5),
+                (None, "not_asked", 5), (None, "not_asked", None),
+                (None, "chosen_for", {}), (None, "chosen_for", [1])):
+            with self.subTest(key, value=value):
+                data = json.loads(json.dumps(good))
+                (data if place is None else data["disks"][place])[key] = value
+                with open(path, "w", encoding="utf-8") as out:
+                    json.dump(data, out)
+                self.unasked(other[0])
+                self.unasked("--choose-saves", disks[0])
+                self.assertEqual(self.title(disks[0]), title)
+                self.assertSaved(self.copy(disks[1], disks[0]))
+        self.assertEqual(len(self.folders()), 2)
 
     def test_file_of_a_later_version_is_not_touched(self):
         disks = self.set()
