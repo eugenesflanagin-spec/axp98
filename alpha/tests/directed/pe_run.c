@@ -1,7 +1,8 @@
 /* axp98 - runs the free test programs of tests/programs with the engine's own PE loader
  * axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
  *
- * pe_run [--relocate] FILE.exe     exit code = that of the program, or 100 and up for an error of ours
+ * pe_run [--cpu ev4|ev56|ev6] [--relocate] FILE.exe
+ * The exit code is that of the program, or 100 and up for an error of ours. The default processor is ev56.
  * It provides GetStdHandle, WriteFile, ExitProcess and qsort. qsort calls back into the guest.
  */
 #include "axp.h"
@@ -84,7 +85,15 @@ static void run(uint32_t back)
     uint32_t info = 0;
     for (;;) {
         axp_stop why = axp_run(&cpu, &params, &info);
-        if (why != AXP_STOP_ADDRESS) fail("the program stopped", why);
+        if (why == AXP_STOP_ARITH && !axp_nt_trap_wanted(cpu.exc_summary, 0)) {
+            cpu.pc += 4;                                    /* like NT when the program has masked all exceptions */
+            continue;
+        }
+        if (why != AXP_STOP_ADDRESS) {
+            fprintf(stderr, "pe_run: stop %d at %#llx, instruction or code %08x, exc_summary %#x\n", why,
+                    (unsigned long long)cpu.pc, info, cpu.exc_summary);
+            exit(100);
+        }
         if (cpu.pc == back) return;
         if ((cpu.pc - THUNKS) / 8 >= NAMES) fail("jump to a strange address", cpu.pc);
         host_call((unsigned)(cpu.pc - THUNKS) / 8);
@@ -93,9 +102,20 @@ static void run(uint32_t back)
 
 int main(int argc, char **argv)
 {
-    int relocate = argc == 3 && !strcmp(argv[1], "--relocate");
+    int relocate = 0;
+    uint32_t implver = 1, features = AXP_FEAT_BWX;
     static unsigned char file[1 << 20];
     char err[AXP_PE_ERR_SIZE] = "";
+
+    for (int i = 1; i < argc - 1; i++) {
+        if (!strcmp(argv[i], "--relocate")) relocate = 1;
+        else if (!strcmp(argv[i], "--cpu") && i + 1 < argc - 1) {
+            const char *name = argv[++i];
+            if (!strcmp(name, "ev4")) implver = 0, features = 0;
+            else if (!strcmp(name, "ev6")) implver = 2, features = AXP_FEAT_BWX | AXP_FEAT_FIX | AXP_FEAT_CIX;
+            else if (strcmp(name, "ev56")) fail("unknown processor", 0);
+        } else fail("unknown option", 0);
+    }
     FILE *f = argc > 1 ? fopen(argv[argc - 1], "rb") : NULL;
 
     if (!f) fail("cannot open the file", 0);
@@ -111,7 +131,7 @@ int main(int argc, char **argv)
     char *stack = mmap((void *)0x7D000000, 0x10000, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (stack != (void *)0x7D000000) fail("no memory for the stack", 0);
-    axp_init(&cpu, 1, AXP_FEAT_BWX);
+    axp_init(&cpu, implver, features);
     cpu.r[AXP_SP] = 0x7D010000;
     cpu.r[AXP_RA] = BACK;
     cpu.pc = pe->entry;

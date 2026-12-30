@@ -6,6 +6,7 @@
 #   quick (default)  under one minute
 #   long             LONG_SECONDS (default 600) of comparison in two processes, and more thread rounds
 # Environment: BUILD (default build/tests at the top of the repository), and AXP_SRC, AXP_FP as in build.sh.
+# ALPHA_TOOLS: how to reach a C compiler for Alpha, see compiled/run.py; without one that step is skipped.
 # Needs: gcc, python3, qemu-alpha. The exit code is 0 when every test passed.
 set -u
 export PYTHONDONTWRITEBYTECODE=1
@@ -17,8 +18,8 @@ out=${BUILD:-$here/../../build/tests}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 case $mode in
-    quick) seconds=20; rounds=300; jobs=1 ;;
-    long)  seconds=${LONG_SECONDS:-600}; rounds=10000; jobs=2 ;;
+    quick) seconds=20; rounds=300; jobs=1; long=() ;;
+    long)  seconds=${LONG_SECONDS:-600}; rounds=10000; jobs=2; long=(--long) ;;
     *)     echo "usage: run-all.sh [quick|long] [SEED]" >&2; exit 2 ;;
 esac
 names=() results=()
@@ -51,7 +52,14 @@ step build "$here/build.sh" "$out"
 if [ -x "$out/caserun" ]; then
     step disassembler python3 "$here/compare/disasm_test.py" "$out/caserun"
     step host-tests "$out/host_tests" $rounds
-    [ -x "$out/pe_run" ] && step engine-pe python3 "$here/programs/build.py" "$out/programs" --engine "$out/pe_run"
+    if [ -x "$out/pe_run" ]; then
+        step engine-pe python3 "$here/programs/build.py" "$out/programs" --engine "$out/pe_run"
+        if [ -e "$out/no-fp" ]; then
+            echo "no floating point in this build: compiled C not tested"
+        else
+            step compiled-c python3 "$here/compiled/run.py" --engine "$out/pe_run" --work "$out" --seed "$seed" "${long[@]}"
+        fi
+    fi
     if [ $have_qemu = 1 ]; then
         step directed python3 "$here/directed/directed.py" --work "$out" --caserun "$out/caserun"
         nofp=()
@@ -65,7 +73,7 @@ if [ -x "$out/caserun" ]; then
             if wait "${pids[j]}"; then result=ok; else result=FAILED; failed=1; fi
             names+=("compare$j")
             results+=("$(printf '%-7s' $result) $(tail -n 1 "$out/compare$j.log") [$out/compare$j.log]")
-            grep -E '^  (operands|moves|random|fp |FP|skipped)|^    differ|FAILED' "$out/compare$j.log" | cut -c 1-400
+            grep -E '^  (operands|moves|random|fp |FP|skipped|FAILED)' "$out/compare$j.log" | cut -c 1-400
         done
     fi
 elif [ $have_qemu = 1 ]; then
