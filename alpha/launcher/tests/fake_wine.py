@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """A stand-in for the Wine of axp98: `wine` and `wineserver` in one file.
 
 It writes down how it was called (calls.jsonl) and does what play.json says.
@@ -76,7 +76,7 @@ def helper(words, plan):
     announced = ""
     if "/drives" in words:
         with open(unix(words[words.index("/drives") + 1]),
-                  encoding="utf-8") as file:
+                  encoding="utf-8", errors="surrogateescape") as file:
             announced = file.read()
     note(announced=announced, program_exists=os.path.isfile(program),
          drives=sorted(os.listdir(os.path.join(os.environ["WINEPREFIX"],

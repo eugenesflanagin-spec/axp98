@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """The axp98 command."""
 
 import argparse
@@ -20,16 +20,19 @@ from .wine import HELPER_FOLDER, Prefix, Wine, graphics
 USAGE = 2
 KINDS = {peinfo.WIDE: "alpha64", peinfo.SYSTEM: "system",
          peinfo.LIBRARY: "library", peinfo.DAMAGED: "damaged"}
+# Options that are followed by a value
+WITH_VALUE = {"--cores", "--jit", "--windows", "--display", "--share",
+              "--own-library", "--console", "--debug"}
 
 
 def parser():
     p = argparse.ArgumentParser(
         prog="axp98", usage="axp98 [OPTIONS] PROGRAM [ARGUMENTS]",
+        allow_abbrev=False,     # split() knows only the whole names
         description="Start a Windows NT or Windows 2000 program for DEC "
         "Alpha in its own window.",
         epilog="Everything after PROGRAM is given to the program. It sees "
         "drive C: of axp98 and its own folder, not your other files.")
-    p.add_argument("program", nargs="?", metavar="PROGRAM")
     p.add_argument("--cores", metavar="N", help="let the program see and use "
                    "only N processor cores (default: all)")
     p.add_argument("--jit", choices=settings.CHOICES["jit"],
@@ -59,57 +62,70 @@ def parser():
                    help="start again with a new Windows folder; the old one "
                    "is kept under another name")
     p.add_argument("--save-report", nargs="?", const="", metavar="FILE",
-                   help="save the report about the last error")
+                   help="save the report about the last error; a file that is "
+                   "there already is never replaced")
     p.add_argument("--version", action="version",
                    version="axp98 " + __version__)
     return p
 
 
 def split(argv):
-    """Our options end at the program; the rest belongs to the program."""
-    values = {"--cores", "--jit", "--windows", "--display", "--share",
-              "--own-library", "--console", "--debug"}
+    """Our options end at the program; the rest belongs to the program.
+
+    Returns our options, the program or None, and its arguments.
+    """
     position = 0
     while position < len(argv):
         word = argv[position]
-        if word == "--":
-            return argv[:position] + argv[position + 1:position + 2], \
-                argv[position + 2:]
         if word == "--save-report":
-            return argv, []
-        if word in values:
-            position += 2
-        elif word.startswith("-") and len(word) > 1:
-            position += 1
-        else:
-            return argv[:position + 1], argv[position + 1:]
-    return argv, []
+            return argv, None, []
+        if word == "--" or not word.startswith("-") or word == "-":
+            start = position + (word == "--")
+            return argv[:position], (argv[start:] or [None])[0], \
+                argv[start + 1:]
+        position += 2 if word in WITH_VALUE else 1
+    return argv, None, []
 
 
 def main(argv=None):
-    ours, rest = split(list(sys.argv[1:] if argv is None else argv))
+    ours, program, rest = split(list(sys.argv[1:] if argv is None else argv))
     options = parser().parse_args(ours)
+    options.program = program
+    for stream in (sys.stdout, sys.stderr):
+        if stream:              # a file name can hold bytes that are no text
+            stream.reconfigure(errors="backslashreplace")
     try:
-        if options.save_report is not None:
-            result.Reports(settings.data_folder()).save(options.save_report)
-            return 0
-        if options.reset_alpha:
-            Prefix(Wine()).reset()
-            return 0
-        if options.prepare:
-            Prefix(Wine()).prepare()
-            return 0
-        if options.info and not options.program:
-            return show_setup()
-        if not options.program:
-            parser().print_usage(sys.stderr)
-            return USAGE
-        return open_file(options, rest)
+        return run(options, rest)
     except Stop as stop:
         if stop.message.startswith(("no-wine", "no-helper", "setup")):
             stop.code = stop.code or result.NOT_READY
         ui.tell(stop.message, **stop.values)
         return stop.code or result.REFUSED
+    except OSError as error:
+        # A full disk, a folder without permission: say it, also when there
+        # is no terminal that would show an error of Python.
+        ui.tell("refused", reason=": ".join(
+            str(part) for part in (error.strerror or error, error.filename)
+            if part))
+        return result.NOT_READY
+
+
+def run(options, rest):
+    if options.save_report is not None:
+        result.Reports(settings.data_folder()).save(options.save_report)
+        return 0
+    if options.reset_alpha:
+        Prefix(Wine()).reset()
+        return 0
+    if options.prepare:
+        Prefix(Wine()).prepare()
+        return 0
+    if options.info and not options.program:
+        return show_setup()
+    if not options.program:
+        parser().print_usage(sys.stderr)
+        return USAGE
+    return open_file(options, rest)
 
 
 def ourselves():
@@ -262,14 +278,19 @@ class Start:
         return [self.folder] + [os.path.realpath(one)
                                 for one in self.chosen.share]
 
-    def own_folder(self):
+    def own_libraries(self):
+        """The user's own libraries that are on the list: name -> file. Others
+        may lie in the folder, because a name can be taken from the list."""
         folder = self.prefix.own_folder(self.digest)
-        return folder if self.chosen.libraries and os.path.isdir(folder) \
-            else ""
+        found = {name: os.path.join(folder, name)
+                 for name in self.chosen.libraries}
+        return {name: path for name, path in found.items()
+                if os.path.isfile(path)}
 
     def check_libraries(self):
         """Name what is missing before the start, not after it."""
-        found = libs.Search(self.info, self.prefix.windows, self.own_folder())
+        found = libs.Search(self.info, self.prefix.windows,
+                            self.own_libraries())
         if found.missing:
             if not ui.offer("button-start", "missing-libraries",
                             name=self.info.name,
@@ -293,19 +314,27 @@ class Start:
             env["AXP98_CPUS"] = str(self.chosen.cores)
         if self.chosen.jit:
             env["AXP_JIT"] = self.chosen.jit
-        own = self.own_folder()
+        own = self.own_libraries()
         if own:
             env["AXP98_OWN_DLLS"] = self.link_own(own)
         return env
 
-    def link_own(self, folder):
-        """The user's own libraries get a name on drive C:."""
+    def link_own(self, own):
+        """The user's own libraries get a folder on drive C:. Wine looks there
+        first, so it holds links to those of the list and nothing else."""
         name = "own-" + self.digest[:16]
-        path = os.path.join(self.prefix.windows, HELPER_FOLDER, name)
-        if not os.path.islink(path) or os.readlink(path) != folder:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(path)
-            os.symlink(folder, path)
+        folder = os.path.join(self.prefix.windows, HELPER_FOLDER, name)
+        if os.path.islink(folder):      # never work in the real folder
+            os.unlink(folder)
+        os.makedirs(folder, exist_ok=True)
+        for old in os.listdir(folder):
+            link = os.path.join(folder, old)
+            if os.path.islink(link) and os.readlink(link) != own.get(old):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(link)
+        for library, path in own.items():
+            with contextlib.suppress(FileExistsError):
+                os.symlink(path, os.path.join(folder, library))
         return "C:\\windows\\%s\\%s" % (HELPER_FOLDER, name)
 
     def program_arguments(self):

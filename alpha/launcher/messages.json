@@ -1,4 +1,5 @@
 {
+  "copyright": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.",
   "en": {
     "button-close": "Close",
     "button-start": "Start anyway",
@@ -24,6 +25,8 @@
     "wine-failed": "axp98 could not start {name}, because its own Wine did not work. The details are in {file}.",
     "start-failed": "{name} could not be started (Windows error {code}).",
     "report-saved": "The report is in {file}. It names no person, computer or folder. Nothing was sent.",
+    "report-exists": "{file} is there already and was not changed. Give the report a name that is not in use, or no name.",
+    "report-failed": "The report could not be saved as {file}. {reason}",
     "report-none": "There is no error to report. A report can be saved after a program has stopped with an error.",
 
     "not-alpha": "{name} is not a program for Windows NT on Alpha. It is {what}. No other program is set up for it.",
@@ -38,6 +41,7 @@
     "no-helper": "axp98 is not installed completely: {file} was not found. Install axp98 again.",
     "no-screen": "{name} needs a window, but there is no desktop here to show one.",
     "no-letter": "Too many Alpha programs from different folders are running. Close one and try again.",
+    "refused": "axp98 had to stop, because the system refused something. {reason}. Look whether the disk is full and whether you may write there.",
     "wide-folder": "{name} lies directly in {folder}. It could read and change everything there.\n\nIt is better to move the program into a folder of its own.",
     "hidden-file": "{name} cannot see the file {file}. Give it access with the option --share \"{folder}\".",
     "setup-failed": "axp98 could not prepare its Windows folder. The details are in {file}.",
@@ -49,7 +53,10 @@
     "bad-setting": "{key} = {value} in {file} is not known. Possible: {choices}.",
     "bad-file": "{file} cannot be read as a settings file. Correct or remove it.",
     "bad-share": "The folder {folder} was not found.",
+    "not-remembered": "The folder {folder} cannot be remembered, because its name has a line break in it or a blank at its end. Rename it, or start without --remember.",
     "own-always": "{name} cannot be replaced. This library must be the one that belongs to axp98.",
+    "own-listed": "{name} cannot be replaced by a library of your own. Remove it from the list 'libraries' in {file}.",
+    "own-name": "{name} cannot be used, because its name has a blank or another sign that does not belong there. Give the file the name that the program asks for.",
     "own-wrong": "{name} is not a library for 32-bit Windows on Alpha. It is {what}."
   }
 }

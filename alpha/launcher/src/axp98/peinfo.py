@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """What kind of file is this? Reads the header of a program or library.
 
 Written from Microsoft's Portable Executable and Common Object File Format
@@ -7,9 +7,11 @@ Specification. Nothing in the file is trusted: every offset and length is
 checked, and a file that breaks a rule is reported as damaged.
 """
 
+import errno
 import hashlib
 import mmap
 import os
+import stat
 import struct
 from dataclasses import dataclass, field
 
@@ -68,6 +70,9 @@ class File:
 
 def read(path):
     """Look at a file. Raises OSError when it cannot be read."""
+    # Opening a pipe would wait until somebody writes into it.
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise OSError(errno.EINVAL, "It is not an ordinary file.", path)
     with open(path, "rb") as handle:
         size = os.fstat(handle.fileno()).st_size
         if not size:

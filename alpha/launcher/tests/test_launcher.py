@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """Tests of the launcher with a stand-in for Wine and for the dialog programs.
 
 Run: python3 -m unittest discover alpha/launcher/tests
@@ -8,6 +8,7 @@ Every test has its own home folder. Nothing of the user is read or changed.
 
 import fcntl
 import glob
+import html
 import json
 import os
 import pty
@@ -95,6 +96,10 @@ class Header(unittest.TestCase):
             data[position:position + 4] = b"\xff\xff\xff\x7f"
             self.kind(bytes(data))
 
+    def test_only_ordinary_files(self):
+        for path in (HERE, "/dev/null"):
+            self.assertRaises(OSError, peinfo.read, path)
+
 
 class Texts(unittest.TestCase):
     def test_every_message_has_a_text(self):
@@ -126,6 +131,21 @@ class Texts(unittest.TestCase):
             self.assertIn("| %d |" % code, page)
         for code in (result.ENGINE_DEFECT, result.ENGINE_DEFECT_OLD):
             self.assertIn("| `%08X` |" % code, page)
+
+    def test_every_file_names_its_owner_and_licence(self):
+        found = []
+        for folder, _, names in os.walk(SOURCE):
+            for name in names:
+                if name.endswith((".exe", ".pyc")):
+                    continue
+                with open(os.path.join(folder, name),
+                          encoding="utf-8") as file:
+                    self.assertIn(
+                        "axp98 is Copyright (C) 2026 by Eugene Flanagin. "
+                        "Licensed under LGPL-2.1-or-later.", file.read(), name)
+                found.append(name)
+        for name in ("messages.json", "cli.py", "axpcon.c", "axp98"):
+            self.assertIn(name, found)
 
     def test_strange_names_stay_on_one_line(self):
         self.assertEqual(ui.shown("a\nb\x1b[1m\u202ec").count("\n"), 0)
@@ -248,6 +268,18 @@ class Scratch(unittest.TestCase):
     def shown(self):
         return self.lines(self.base + "/dialogs.jsonl")
 
+    @staticmethod
+    def said(dialog):
+        """The text of a dialog as the user reads it."""
+        value = dialog[4 if "--yes-label" in dialog else -1]
+        if dialog[0] == "kdialog":
+            start = '<p style="white-space: pre-wrap">'
+            assert value.startswith(start) and value.endswith("</p>"), value
+            value = value[len(start):-4].replace("<br>", "\n")
+            assert not re.search("[<>]", value), value
+            return html.unescape(value).replace("\\\\", "\\")
+        return value.removeprefix("--text=")
+
     def calls(self, first=None):
         found = self.lines(self.wine + "/calls.jsonl")
         if first is None:
@@ -312,6 +344,26 @@ class Messages(Scratch):
     def test_folder(self):
         self.refused(self.games, "folder")
 
+    def test_pipe(self):
+        os.mkfifo(self.games + "/PIPE.EXE")
+        self.refused(self.games + "/PIPE.EXE", "PIPE.EXE cannot be read",
+                     "not an ordinary file")
+
+    def test_something_that_the_system_refuses(self):
+        """No start may end with a page of Python and no message."""
+        path = self.program()
+        self.start(path)
+        logs = self.home + "/data/axp98/alpha/logs"
+        os.chmod(logs, 0o500)
+        self.addCleanup(os.chmod, logs, 0o700)
+        if os.access(logs, os.W_OK):
+            self.skipTest("root can write everywhere")
+        done = self.start(path)
+        self.assertEqual(done.returncode, 121)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertIn("Permission denied: " + logs,
+                      self.said(self.shown()[-1]))
+
     def test_name_that_windows_cannot_have(self):
         self.refused(self.program("a:b.exe"), "a:b.exe")
 
@@ -338,10 +390,37 @@ class Messages(Scratch):
         self.assertIn("64-bit", self.start(path).stderr)
 
     def test_text_that_looks_like_an_escape(self):
-        """kdialog and zenity would turn \\n in a name into a new line."""
+        """kdialog would turn \\n in a name into a new line."""
         self.program("a\\new.exe")
         self.start(self.games + "/a\\new.exe")
         self.assertIn("a\\\\new.exe", self.shown()[0][-1])
+        self.dialogs("zenity")
+        self.start(self.games + "/a\\new.exe")
+        self.assertEqual(self.shown()[-1][0], "zenity")
+        for dialog in self.shown():
+            self.assertIn("a\\new.exe. Rename the file without the characters "
+                          "\\ : * ?", self.said(dialog))
+
+    def test_name_with_tags(self):
+        """kdialog shows tags as rich text, also those in a file name."""
+        name = "<h1>A & B<u>  &lt;<img src='file:.png'>.exe"
+        path = self.program(name, machine=b.ALPHA64)
+        for tool in ("kdialog", "zenity"):
+            self.dialogs(tool)
+            self.start(path)
+            dialog = self.shown()[-1]
+            self.assertTrue(self.said(dialog).startswith(
+                name + " is a program for 64-bit"), dialog)
+            self.assertEqual("--no-markup" in dialog, tool == "zenity")
+        self.dialogs("notify-send")
+        self.start(path)
+        self.assertNotIn("<", self.shown()[-1][-1])
+        # the same in a question
+        self.dialogs("kdialog")
+        path = self.program(name.replace("<", "(").replace(">", ")").replace(
+            ":", "_"), imports=("<b>.dll",))
+        self.start(path)
+        self.assertIn("missing: <b>.dll.\n\nIf", self.said(self.shown()[-1]))
 
     def test_translation(self):
         path = self.launcher + "/messages.json"
@@ -352,7 +431,7 @@ class Messages(Scratch):
         self.write(path, json.dumps(texts))
         self.env["LANG"] = "de_DE.UTF-8"
         self.start(self.program(machine=b.ALPHA64))
-        self.assertEqual(self.shown()[0][-1],
+        self.assertEqual(self.said(self.shown()[0]),
                          "GAME.EXE ist ein 64-Bit-Programm.")
 
     def test_program_in_the_home_folder(self):
@@ -739,6 +818,43 @@ class Ends(Scratch):
         self.assertEqual(self.start("--save-report", target).returncode, 0)
         self.assertTrue(os.path.isfile(target))
 
+    def test_report_never_replaces_a_file(self):
+        """`axp98 --save-report PROGRAM.EXE` is an easy mistake."""
+        self.end(code=0xC0000005)
+        path = self.games + "/GAME.EXE"
+        with open(path, "rb") as file:
+            before = file.read()
+        link = self.home + "/link"
+        os.symlink(self.home + "/nothing", link)
+        for target in (path, link):
+            self.assertEqual(self.start("--save-report",
+                                        target).returncode, 120)
+            self.assertIn(target + " is there already",
+                          self.said(self.shown()[-1]))
+        with open(path, "rb") as file:
+            self.assertEqual(file.read(), before)
+        self.assertFalse(os.path.exists(self.home + "/nothing"))
+        # without a name there is always a free one
+        for _ in "123":
+            self.assertEqual(self.start("--save-report").returncode, 0)
+        self.assertEqual(len(os.listdir(
+            self.home + "/data/axp98/alpha/reports")), 3)
+
+    def test_report_that_cannot_be_saved(self):
+        self.answer(0)              # "Save a report"
+        self.write(self.home + "/data/axp98/alpha/reports", b"in the way")
+        code, dialogs = self.end(code=0xC0000005)
+        self.assertEqual(code, 122, "still the code for a crash")
+        self.assertIn("could not be saved", self.said(dialogs[-1]))
+        target = self.home + "/not/there/r.txt"
+        done = self.start("--save-report", target)
+        self.assertEqual(done.returncode, 120)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertIn(target, self.said(self.shown()[-1]))
+        # the folder in the way does not matter for a name of one's own
+        self.assertEqual(self.start("--save-report",
+                                    self.home + "/r.txt").returncode, 0)
+
     def test_no_report_yet(self):
         self.assertEqual(self.start("--save-report").returncode, 120)
 
@@ -885,11 +1001,74 @@ class Libraries(Scratch):
         for name, data, part in (
                 ("USER32.DLL", b.pe(dll=True), "cannot be replaced"),
                 ("X.DLL", b.pe(b.I386, dll=True), "Intel"),
-                ("Y.DLL", b.pe(), "not a library")):
+                ("Y.DLL", b.pe(), "not a library"),
+                ("USER32", b.pe(dll=True), "cannot be replaced"),
+                ("x;user32=n.dll", b.pe(dll=True), "its name"),
+                ("x user32.dll", b.pe(dll=True), "its name")):
             own = self.write(self.home + "/disc/" + name, data)
             self.assertEqual(self.start("--own-library", own,
                                         path).returncode, 120)
             self.assertIn(part, self.shown()[-1][-1])
+        self.assertEqual(self.calls(), [])
+
+    def settings_of(self, path, text):
+        return self.write(self.home + "/config/axp98/programs/%s.ini" %
+                          peinfo.sha256(path), text)
+
+    def test_core_library_in_the_settings(self):
+        path = self.program()
+        folder = self.home + "/data/axp98/alpha/own/" + peinfo.sha256(path)
+        self.write(folder + "/kernel32.dll", b.pe(dll=True))
+        for name in ("kernel32.dll", "KERNEL32", "*kernel32", "x;user32=n.dll",
+                     "x user32.dll", "C:\\x\\kernel32.dll"):
+            file = self.settings_of(path, "[run]\nlibraries = msvcrt.dll\n"
+                                    "  %s\n" % name)
+            self.assertEqual(self.start(path).returncode, 120, name)
+            text = self.said(self.shown()[-1])
+            self.assertIn("cannot be replaced", text)
+            self.assertIn(file, text)
+        self.assertEqual(self.calls(), [])
+
+    def test_overrides_hold_only_names(self):
+        """The last guard, wherever the names come from."""
+        strange = ["kernel32.dll", "User32", "x;gdi32=n.dll", "a ntdll.dll",
+                   "a\tntdll.dll", "*ole32", "c:\\ole32.dll", "a,b.dll", ""]
+        self.assertEqual(libs.overrides(strange, strange), libs.overrides())
+        self.assertTrue(libs.overrides(["MSVCRT.DLL"], ["cards.dll"]).endswith(
+            ";msvcrt=n,b;cards=b"))
+
+    def test_only_own_libraries_of_the_list(self):
+        """To go back, a name is removed from the list, not the file."""
+        path = self.program(imports=("msvcrt.dll", "mfc42.dll"))
+        for name in ("MSVCRT.DLL", "MFC42.DLL"):
+            own = self.write(self.home + "/disc/" + name, b.pe(dll=True))
+            self.start("--own-library", own, path)
+        env = self.calls(".exe")[-1]["env"]
+        folder = self.prefix + "/drive_c/" + \
+            env["AXP98_OWN_DLLS"][3:].replace("\\", "/")
+        self.assertEqual(sorted(os.listdir(folder)),
+                         ["mfc42.dll", "msvcrt.dll"])
+        self.settings_of(path, "[run]\nlibraries = MFC42\n")
+        self.assertEqual(self.start(path).returncode, 0)
+        self.assertEqual(os.listdir(folder), ["mfc42.dll"])
+        env = self.calls(".exe")[-1]["env"]
+        self.assertTrue(env["WINEDLLOVERRIDES"].endswith("=b;mfc42=n,b"))
+        # A link to the real folder must not cost the user a library.
+        shutil.rmtree(folder)
+        real = self.home + "/data/axp98/alpha/own/" + peinfo.sha256(path)
+        os.symlink(real, folder)
+        self.assertEqual(self.start(path).returncode, 0)
+        self.assertEqual(os.listdir(folder), ["mfc42.dll"])
+        self.assertEqual(sorted(os.listdir(real)), ["mfc42.dll", "msvcrt.dll"])
+        self.settings_of(path, "[run]\nlibraries = msvcrt.dll\n")
+        self.assertEqual(self.start(path).returncode, 120)
+        self.assertIn("missing: mfc42.dll", self.said(self.shown()[-1]))
+
+    def test_pipe_beside_the_program(self):
+        path = self.program(imports=("mfc42.dll",))
+        os.mkfifo(self.games + "/MFC42.DLL")
+        self.assertEqual(self.start(path).returncode, 120)
+        self.assertIn("missing: mfc42.dll", self.said(self.shown()[-1]))
 
 
 class Options(Scratch):
@@ -960,6 +1139,47 @@ class Options(Scratch):
         self.assertEqual(self.start("--share", "/not/there",
                                     path).returncode, 120)
 
+    def test_settings_file_that_cannot_be_read(self):
+        path = self.program()
+        file = self.write(self.home + "/config/axp98/alpha.ini", "[run]\n", 0)
+        if os.access(file, os.R_OK):
+            self.skipTest("root can read everything")
+        done = self.start(path)
+        self.assertEqual(done.returncode, 120)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertIn(file + " cannot be read. Permission denied",
+                      self.said(self.shown()[-1]))
+        self.assertEqual(self.calls(), [])
+
+    def test_folder_name_that_is_not_utf_8(self):
+        """Old discs have names in Shift-JIS."""
+        folder = os.fsdecode(os.fsencode(self.home) + b"/\x83Q\x81[\xff")
+        os.makedirs(folder)
+        path = self.program()
+        self.assertEqual(self.start("--share", folder, "--remember",
+                                    path).returncode, 0)
+        self.start(path)
+        self.assertEqual([one["drives"] for one in self.calls()
+                          if "drives" in one][-1], ["c:", "d:", "e:"])
+        shutil.copy(path, folder + "/GAME.EXE")
+        self.env["LANG"] = "en_US.UTF-8"
+        for option in ("--info", "--dry-run"):
+            done = self.start(option, folder + "/GAME.EXE")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("a Windows NT program for Alpha", done.stdout)
+
+    def test_folder_that_a_settings_file_cannot_hold(self):
+        path = self.program()
+        for name in ("two\nlines", "blank "):
+            folder = self.home + "/" + name
+            os.makedirs(folder)
+            done = self.start("--share", folder, "--remember", path)
+            self.assertEqual(done.returncode, 120)
+            self.assertIn("cannot be remembered", self.said(self.shown()[-1]))
+            self.assertEqual(self.start("--share", folder,
+                                        path).returncode, 0)
+        self.assertEqual(self.start(path).returncode, 0)
+
     def test_dry_run_changes_nothing(self):
         path = self.program()
         before = sorted(glob.glob(self.home + "/**", recursive=True))
@@ -979,11 +1199,35 @@ class Options(Scratch):
 
     def test_split(self):
         self.assertEqual(cli.split(["--info", "a", "--info"]),
-                         (["--info", "a"], ["--info"]))
+                         (["--info"], "a", ["--info"]))
         self.assertEqual(cli.split(["--", "-a.exe", "b"]),
-                         (["-a.exe"], ["b"]))
-        self.assertEqual(cli.split(["--save-report"]),
-                         (["--save-report"], []))
+                         ([], "-a.exe", ["b"]))
+        self.assertEqual(cli.split(["--cores", "2", "--", "-a.exe", "--"]),
+                         (["--cores", "2"], "-a.exe", ["--"]))
+        self.assertEqual(cli.split(["--info", "--"]), (["--info"], None, []))
+        self.assertEqual(cli.split(["--save-report", "a"]),
+                         (["--save-report", "a"], None, []))
+
+    def test_options_with_a_value(self):
+        """The list in split() must not differ from the parser."""
+        help_text = cli.parser().format_help()
+        found = set(re.findall(r"^  (--[a-z-]+) [A-Z{]", help_text, re.M))
+        self.assertEqual(found, cli.WITH_VALUE)
+
+    def test_program_whose_name_begins_with_a_line(self):
+        self.program("-x.exe")
+        for words in (["--"], ["--cores", "2", "--"]):
+            done = self.start(*words, "-x.exe", "--info", cwd=self.games)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(self.calls(".exe")[-1]["words"][-2:],
+                             ["D:\\-x.exe", "--info"])
+
+    def test_wrong_option_is_named(self):
+        for words in (["--core", "1"], ["--nonsense"]):
+            done = self.start(*words, self.program())
+            self.assertEqual(done.returncode, 2)
+            self.assertIn("unrecognized arguments: " + words[0], done.stderr)
+        self.assertEqual(self.calls(), [])
 
 
 class PassingOn(Scratch):

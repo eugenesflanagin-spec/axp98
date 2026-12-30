@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """Small made-up program files for the tests. They hold no real code."""
 
 import struct

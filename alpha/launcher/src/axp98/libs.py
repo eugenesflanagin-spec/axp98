@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """Which library comes from where, and which one is missing."""
 
 import os
@@ -22,24 +22,40 @@ ALWAYS_OURS = """
 SWITCHED_OFF = "winemenubuilder.exe=d;mscoree=;mshtml="
 
 
-def _full(name):
+def full(name):
+    """The name as Windows compares it: "MSVCRT" is msvcrt.dll."""
+    name = name.lower()
     return name if "." in name else name + ".dll"
 
 
 def always_ours(name):
-    return name.lower() in map(_full, ALWAYS_OURS)
+    return full(name) in map(full, ALWAYS_OURS)
+
+
+def simple(name):
+    """Can the name stand in WINEDLLOVERRIDES? Blanks and ; , = divide the
+    list there, * and folders have a meaning of their own."""
+    return bool(name) and name.isprintable() and \
+        not set(' ;,=*\\/:?"<>|') & set(name)
+
+
+def replaceable(name):
+    """May a library of the user stand in for this one?"""
+    return simple(name) and not always_ours(name)
 
 
 def overrides(own=(), without=()):
-    """The value of WINEDLLOVERRIDES."""
-    def plain(name):
-        return name[:-4] if name.endswith(".dll") else name
+    """The value of WINEDLLOVERRIDES. Whatever the names are and wherever
+    they come from, those that are always ours stay ours."""
+    def names(some):
+        return [name[:-4] if name.endswith(".dll") else name
+                for name in map(full, filter(replaceable, some))]
 
     parts = [SWITCHED_OFF, ",".join(ALWAYS_OURS) + "=b"]
+    own = names(own)
     if own:
-        parts.append(",".join(map(plain, own)) + "=n,b")
-    left = [plain(name) for name in without
-            if name not in own and not always_ours(name)]
+        parts.append(",".join(own) + "=n,b")
+    left = [name for name in names(without) if name not in own]
     if left:
         parts.append(",".join(left) + "=b")
     return ";".join(parts)
@@ -54,13 +70,13 @@ def _names(folder):
 
 
 class Search:
-    """Follows the names of libraries as the loader of Wine does."""
+    """Follows the names of libraries as the loader of Wine does. `own` are
+    the user's own libraries: name -> file."""
 
-    def __init__(self, program, windows, own_folder=""):
+    def __init__(self, program, windows, own):
         self.missing, self.foreign = [], []
         ours = _names(os.path.join(windows, "sysalpha"))
         beside = _names(os.path.dirname(program.path))
-        own = _names(own_folder) if own_folder else {}
         later = {}
         for folder in ("alphadlls", "", "system"):
             later.update(_names(os.path.join(windows, folder)))
@@ -100,11 +116,13 @@ def add_own(path, folder):
     found = Search.look(path)
     if not os.path.isfile(path):
         raise Stop("no-file", name=path)
-    name = found.name.lower()
+    name = full(found.name)
     if always_ours(name):
         raise Stop("own-always", name=name)
     if found.kind != peinfo.LIBRARY:
         raise Stop("own-wrong", name=found.name, what=found.what)
+    if not simple(name):
+        raise Stop("own-name", name=found.name)
     os.makedirs(folder, exist_ok=True)
     new = os.path.join(folder, name + ".new")
     shutil.copyfile(path, new)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """The Wine that belongs to axp98, and its Windows folder (the "prefix").
 
 Nothing here touches the user's own Wine or Proton: another program folder,

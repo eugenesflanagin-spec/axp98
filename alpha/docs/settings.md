@@ -15,9 +15,10 @@ that fits most programs.
 | see what a file is, and start nothing | `axp98 --info FILE` |
 | see what would be done | `axp98 --dry-run PROGRAM.EXE` |
 | begin with a new Windows folder | `axp98 --reset-alpha` |
-| save a report about the last error | `axp98 --save-report` |
+| save a report about the last error | `axp98 --save-report`, or with a file name behind it |
 
-Options of axp98 stand before the program. Everything after the program is given to the program.
+Options of axp98 stand before the program and are written in full. Everything after the program is given to the program. If
+the name of a program begins with `-`, put `--` before it: `axp98 --cores 1 -- -GAME.EXE`.
 
 ## What a program can see
 
@@ -45,7 +46,8 @@ Settings are looked for in this order. The first place that has a value wins:
 `share`, `libraries` and `without` are lists. Here the values of all places count together.
 
 `SHA256` is the checksum of the program file, so the settings stay when the file is moved or renamed. `axp98 --info PROGRAM`
-shows the name of the file. `--remember` writes it for you. Both files look the same:
+shows the name of the file. `--remember` writes it for you. A folder whose name has a line break in it or a blank at its end
+can be shared but not remembered. Both files look the same:
 
 ```ini
 [run]
@@ -70,10 +72,12 @@ share = /home/me/letters
 
 Some programs need a library exactly as Microsoft or another maker delivered it. `axp98 --own-library MSVCRT.DLL
 PROGRAM.EXE` copies it to a folder of this program and uses it from then on. Other programs keep the one of axp98. To go
-back, remove the name from `libraries`.
+back, remove the name from `libraries`. Only the names on this list count, not the files in the folder.
 
 Libraries that must work together with Wine cannot be replaced, for example `ntdll`, `kernel32`, `user32` and `gdi32`. If an
-old disc has such a file beside the program, it is ignored. The full list is `ALWAYS_OURS` in `launcher/src/axp98/libs.py`.
+old disc has such a file beside the program, it is ignored. If you name one yourself, with `--own-library` or under
+`libraries`, axp98 tells you so and does not start the program. The full list is `ALWAYS_OURS` in
+`launcher/src/axp98/libs.py`. The name of your own library must not have a blank in it, nor one of `; , = * \ / : ? " < > |`.
 
 ## Folders
 
@@ -91,10 +95,10 @@ old disc has such a file beside the program, it is ignored. The full list is `AL
 
 ## Reports
 
-A report is saved only when you ask for it and is never sent. It holds the versions of axp98, Wine and Linux, the number of
-processor cores, the checksum, size and libraries of the program, the exit code, the address of the error and the settings.
-It holds no name of a file, folder, person or computer. The files in `logs/` can hold names. Read them before you give them
-to anybody.
+A report is saved only when you ask for it and is never sent. A file that is there already is never replaced. The report
+holds the versions of axp98, Wine and Linux, the number of processor cores, the checksum, size and libraries of the
+program, the exit code, the address of the error and the settings. It holds no name of a file, folder, person or
+computer. The files in `logs/` can hold names. Read them before you give them to anybody.
 
 ## Exit codes
 
@@ -104,7 +108,7 @@ returns 1, so that an error never looks like success. These codes are its own:
 | Code | Meaning |
 | --- | --- |
 | 120 | nothing was started, and a message told why |
-| 121 | axp98 is not installed or prepared completely |
+| 121 | axp98 is not installed or prepared completely, or the system refused it a file or folder |
 | 122 | the program stopped with an error, for example C0000005 |
 | 123 | axp98 itself made an error |
 

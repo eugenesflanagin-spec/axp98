@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """Settings: for all Alpha programs, and for one program.
 
     ~/.config/axp98/alpha.ini               for all
@@ -13,6 +13,7 @@ import configparser
 import os
 from dataclasses import dataclass, field
 
+from . import libs
 from .ui import Stop
 
 AUTO = "auto"
@@ -23,6 +24,8 @@ CHOICES = {
 }
 LISTS = ("libraries", "share", "without")
 KEYS = ("cores", *CHOICES, *LISTS)
+# The name of a folder can be any bytes. They stay as they are in the file.
+ERRORS = "surrogateescape"
 
 
 def _base(variable, default):
@@ -59,7 +62,13 @@ def check(key, value, place):
     """Turn the text of a setting into its value."""
     value = value.strip()
     if key in LISTS:
-        return [line.strip() for line in value.splitlines() if line.strip()]
+        found = [line.strip() for line in value.splitlines() if line.strip()]
+        if key == "libraries":
+            for name in found:
+                if not libs.replaceable(name):
+                    raise Stop("own-listed", name=name, file=place)
+            found = [libs.full(name) for name in found]
+        return found
     if key == "cores":
         if value.lower() == "all":
             return 0
@@ -77,11 +86,13 @@ def check(key, value, place):
 def _read(path):
     parser = configparser.ConfigParser(interpolation=None)
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8", errors=ERRORS) as handle:
             parser.read_file(handle)
     except FileNotFoundError:
         pass
-    except (configparser.Error, UnicodeDecodeError):
+    except OSError as error:
+        raise Stop("no-access", name=path, reason=error.strerror) from None
+    except configparser.Error:
         raise Stop("bad-file", file=path) from None
     return parser
 
@@ -119,13 +130,17 @@ def remember(digest, name, values):
     parser.set("program", "name", name.replace("\n", " "))
     for key, value in values.items():
         if key in LISTS:
+            if key == "share":
+                for folder in value:
+                    if check(key, folder, path) != [folder]:
+                        raise Stop("not-remembered", folder=folder)
             old = check(key, parser.get("run", key, fallback=""), path)
             value = "\n" + "\n".join(
                 old + [item for item in value if item not in old])
         parser.set("run", key, value)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     new = path + ".new"
-    with open(new, "w", encoding="utf-8") as handle:
+    with open(new, "w", encoding="utf-8", errors=ERRORS) as handle:
         handle.write("# Settings of one program for axp98.\n"
                      "# The name is only for you; the file name decides.\n")
         parser.write(handle)

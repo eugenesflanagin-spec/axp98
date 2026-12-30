@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """How did the program end? Exit codes, their meaning, and the report.
 
 The numbers are explained in alpha/docs/settings.md.
@@ -162,13 +162,29 @@ class Reports:
                 text = handle.read()
         except OSError:
             raise Stop("report-none") from None
-        if not target:
-            os.makedirs(self.folder, exist_ok=True)
-            target = os.path.join(self.folder, time.strftime(
-                "axp98-report-%Y%m%d-%H%M%S.txt"))
-        with open(target, "w", encoding="utf-8") as handle:
-            handle.write(text)
+        # Never write over a file: the name can be a slip, for example the
+        # program itself.
+        if os.path.lexists(target):
+            raise Stop("report-exists", file=target)
+        try:
+            if not target:
+                os.makedirs(self.folder, exist_ok=True)
+                target = self.free_name()
+            with open(target, "x", encoding="utf-8") as handle:
+                handle.write(text)
+        except OSError as error:
+            raise Stop("report-failed", file=target or self.folder,
+                       reason=error.strerror) from None
         tell("report-saved", error=False, file=target)
+
+    def free_name(self):
+        base = os.path.join(self.folder,
+                            time.strftime("axp98-report-%Y%m%d-%H%M%S"))
+        target, number = base + ".txt", 1
+        while os.path.lexists(target):
+            number += 1
+            target = "%s-%d.txt" % (base, number)
+        return target
 
 
 def explain(info, end, reports, guest_told):
@@ -201,4 +217,7 @@ def explain(info, end, reports, guest_told):
     else:
         message = "stopped"
     if offer("button-report", message, **values):
-        reports.save()
+        try:
+            reports.save()
+        except Stop as stop:            # the exit code stays that of the crash
+            tell(stop.message, **stop.values)

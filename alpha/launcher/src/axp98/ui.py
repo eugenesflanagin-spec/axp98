@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """Messages: one sentence, and one thing to do.
 
 In a terminal they are plain text. Without one, a window is shown by kdialog
 or zenity, or else a notification by notify-send, whichever is installed.
 """
 
+import html
 import json
 import os
 import shutil
@@ -38,7 +39,8 @@ def text(message, **values):
     """The text for a message, in the user's language if there is one."""
     if not _texts:
         with open(FILE, encoding="utf-8") as handle:
-            _texts.update(json.load(handle))
+            _texts.update((name, group) for name, group in
+                          json.load(handle).items() if isinstance(group, dict))
     wanted = language()
     for name in (wanted, wanted.split("_")[0], "en"):
         found = _texts.get(name, {}).get(message)
@@ -93,15 +95,20 @@ def _tool():
     return "notify-send" if shutil.which("notify-send") else ""
 
 
-def _escape(value):
-    """Both dialog programs turn \\n and the like into other signs."""
-    return value.replace("\\", "\\\\")
+def _rich(value):
+    """kdialog guesses whether a text has tags, and a file name can hold some.
+    So it always gets rich text in which every sign of ours stands for itself.
+    It also turns \\n and the like into other signs. zenity does neither with
+    --no-markup.
+    """
+    value = html.escape(value, quote=False).replace("\\", "\\\\")
+    return '<p style="white-space: pre-wrap">%s</p>' % value.replace(
+        "\n", "<br>")
 
 
 def _notify(value):
-    for sign, name in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;")):
-        value = value.replace(sign, name)
-    return _run(["notify-send", "--app-name=" + TITLE, "--", TITLE, value])
+    return _run(["notify-send", "--app-name=" + TITLE, "--", TITLE,
+                 html.escape(value, quote=False)])
 
 
 def tell(message, error=True, **values):
@@ -114,10 +121,10 @@ def tell(message, error=True, **values):
     tool = _tool()
     if tool == "kdialog":
         _run(["kdialog", "--title", TITLE,
-              "--error" if error else "--msgbox", _escape(value)])
+              "--error" if error else "--msgbox", _rich(value)])
     elif tool == "zenity":
         _run(["zenity", "--title=" + TITLE, "--no-markup", "--width=420",
-              "--error" if error else "--info", "--text=" + _escape(value)])
+              "--error" if error else "--info", "--text=" + value])
     elif tool:
         _notify(value)
     print("%s: %s" % (TITLE, value), file=sys.stderr)
@@ -138,12 +145,12 @@ def offer(button, message, **values):
     print("%s: %s" % (TITLE, value), file=sys.stderr)
     if tool == "kdialog":
         return not _run(["kdialog", "--title", TITLE, "--warningyesno",
-                         _escape(value), "--yes-label", text(button),
+                         _rich(value), "--yes-label", text(button),
                          "--no-label", text("button-close")])
     if tool == "zenity":
         return not _run(["zenity", "--question", "--title=" + TITLE,
                          "--no-markup", "--width=420", "--icon=dialog-warning",
-                         "--text=" + _escape(value),
+                         "--text=" + value,
                          "--ok-label=" + text(button),
                          "--cancel-label=" + text("button-close")])
     if tool:
@@ -165,11 +172,11 @@ class Busy:
         tool = _tool()
         if tool == "kdialog":
             self.process = _run(["kdialog", "--title", TITLE, "--msgbox",
-                                 _escape(value)], wait=False)
+                                 _rich(value)], wait=False)
         elif tool == "zenity":
             self.process = _run(
                 ["zenity", "--info", "--title=" + TITLE, "--no-markup",
-                 "--width=420", "--text=" + _escape(value)], wait=False)
+                 "--width=420", "--text=" + value], wait=False)
         elif tool:
             _notify(value)
         return self

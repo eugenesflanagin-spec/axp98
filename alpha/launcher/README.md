@@ -30,7 +30,7 @@ It needs only Python 3 and its standard library (tested with 3.14). The helper i
 ## Messages in other languages
 
 `messages.json` has one group for each language, now only `en`. Add a group such as `de`. A text that is missing there is
-shown in English. Words in `{}` are filled in and must stay.
+shown in English. Words in `{}` are filled in and must stay. The line `copyright` is not a message.
 
 ## Tests
 
