@@ -30,6 +30,10 @@ Tested on 30 December 2026, on one PC with an AMD Ryzen processor:
 
 To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`.
 
+## Guide
+
+The guide explains in plain words what axp98 is, what works today and how to try it: [read it here](docs/GUIDE.md) or as a [PDF](docs/axp98-Guide.pdf). You do not need to be a programmer.
+
 ## What this project will not include
 
 No games, programs, disk images, BIOS files or fonts that belong to someone else. You will need your own copies.
