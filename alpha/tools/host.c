@@ -439,6 +439,28 @@ FN(LCMapStringA)
         ((uint8_t *)host_ptr(A(4)))[i] = (uint8_t)map_case(A(1), ((uint8_t *)host_ptr(A(2)))[i]);
     return n;
 }
+/* (locale, flags, string 1, length 1, string 2, length 2); plain character order, 1 = less, 2 = equal, 3 = greater */
+static uint32_t compare(const call *c, int wide)
+{
+    const uint8_t *s[2] = { host_ptr(A(2)), host_ptr(A(4)) };
+    int32_t left[2] = { (int32_t)A(3), (int32_t)A(5) };
+
+    for (;;) {
+        uint32_t ch[2];
+        for (int i = 0; i < 2; i++) {
+            ch[i] = !left[i] ? 0 : wide ? (uint32_t)(s[i][0] | s[i][1] << 8) : s[i][0];
+            if (ch[i]) {
+                s[i] += 1 + wide;
+                if (left[i] > 0) left[i]--;
+            }
+            if (A(1) & 1) ch[i] = map_case(0x100, ch[i]);    /* NORM_IGNORECASE */
+        }
+        if (ch[0] != ch[1]) return ch[0] < ch[1] ? 1 : 3;
+        if (!ch[0]) return 2;
+    }
+}
+FN(CompareStringA) { return compare(c, 0); }
+FN(CompareStringW) { return compare(c, 1); }
 static uint32_t system_time(uint32_t p, int local)
 {
     struct timespec now;
@@ -455,6 +477,16 @@ static uint32_t system_time(uint32_t p, int local)
 }
 FN(GetSystemTime) { return system_time(A(0), 0); }
 FN(GetLocalTime) { return system_time(A(0), 1); }
+FN(GetSystemTimeAsFileTime)                                  /* 100 ns units since 1601 */
+{
+    struct timespec now;
+    uint64_t t;
+
+    clock_gettime(CLOCK_REALTIME, &now);
+    t = ((uint64_t)now.tv_sec + 11644473600u) * 10000000u + (uint64_t)now.tv_nsec / 100;
+    memcpy(host_ptr(A(0)), &t, 8);
+    return 0;
+}
 FN(GetTimeZoneInformation) { memset(host_ptr(A(0)), 0, 172); return 0; }
 
 static const struct host_function { const char *name; uint32_t (*fn)(const call *); } functions[] = {
@@ -480,7 +512,8 @@ static const struct host_function { const char *name; uint32_t (*fn)(const call 
     ALIAS(GetConsoleMode, zero), ALIAS(SetConsoleMode, zero),
     F(CloseHandle), F(SetFilePointer), F(CreateFileA), F(GetFileAttributesA), F(FindFirstFileA), F(FindNextFileA),
     ALIAS(FindClose, one), F(MultiByteToWideChar), F(WideCharToMultiByte), F(GetStringTypeW), F(GetStringTypeA),
-    F(LCMapStringW), F(LCMapStringA), F(GetSystemTime), F(GetLocalTime), F(GetTimeZoneInformation),
+    F(LCMapStringW), F(LCMapStringA), F(CompareStringA), F(CompareStringW), F(GetSystemTimeAsFileTime),
+    ALIAS(SetFileApisToOEM, zero), F(GetSystemTime), F(GetLocalTime), F(GetTimeZoneInformation),
 };
 #define FUNCTION_COUNT (sizeof(functions) / sizeof(functions[0]))
 

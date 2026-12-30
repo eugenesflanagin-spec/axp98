@@ -20,7 +20,7 @@ extern "C" {
 #define AXP_PE_ERR_SIZE 256             /* suggested size for the err buffers below */
 
 enum { AXP_DIR_EXPORT = 0, AXP_DIR_IMPORT = 1, AXP_DIR_RESOURCE = 2, AXP_DIR_EXCEPTION = 3, AXP_DIR_RELOC = 5,
-       AXP_DIR_TLS = 9, AXP_DIR_COUNT = 16 };
+       AXP_DIR_GLOBALPTR = 8, AXP_DIR_TLS = 9, AXP_DIR_COUNT = 16 };
 
 enum { AXP_PE_RELOCS_STRIPPED = 0x0001, AXP_PE_DLL = 0x2000 };   /* bits of axp_pe.characteristics */
 
@@ -39,6 +39,8 @@ typedef struct axp_pe {
     uint32_t base, size;                /* where the image is */
     uint32_t preferred_base;
     uint32_t entry;                     /* guest address, or 0 */
+    uint32_t global_ptr;                /* start value for gp (r29), or 0. For a program the caller must set gp to this
+                                           before the entry point: some use gp and none sets it. */
     uint32_t stack_reserve;
     uint16_t characteristics, subsystem;
     struct { uint32_t rva, size; } dir[AXP_DIR_COUNT];

@@ -436,6 +436,8 @@ axp_pe *axp_pe_load(const void *data, size_t size, const axp_pe_memory *mem, uns
                    raw[i].raw_size);
     if (!relocate(pe, err, err_size) || !read_imports(pe, err, err_size) || !read_pdata(pe, err, err_size)) goto bad;
     if (pe->entry) pe->entry += pe->base;
+    if (pe->dir[AXP_DIR_GLOBALPTR].rva && pe->dir[AXP_DIR_GLOBALPTR].rva < pe->size)
+        pe->global_ptr = pe->base + pe->dir[AXP_DIR_GLOBALPTR].rva;
     return pe;
 bad:
     axp_pe_free(pe);

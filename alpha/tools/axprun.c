@@ -68,6 +68,7 @@ static int run(host *h, const char *path, int argc, char **args)
         fprintf(stderr, "axprun: %s is not a program\n", path);
         return FAILED;
     }
+    h->cpu.r[AXP_GP] = program->pe->global_ptr;
     if (host_start_dlls(h) && host_call(h, program->pe->entry, 0, NULL, &result)) return (int)(result & 0xff);
     if (!h->stop_reason[0]) return (int)(h->exit_code & 0xff);
     fprintf(stderr, "axprun: %s\n", h->stop_reason);
