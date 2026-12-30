@@ -141,7 +141,7 @@ Each title was started from a private copy, on a virtual screen without sound, a
 | Touhou bundle (English) | HDI | Neko kai | Menu, then title of the first game |
 | Rusty (English) | HDI | Neko kai | Main menu |
 | CRW Metal Jacket (English) | folder | DOSBox-X | Title picture |
-| The Sword of Kumdor (English) | HDM | Neko kai, started by hand | Asks for the player's name |
+| The Sword of Kumdor (English) | HDM | Neko kai | Asks for the player's name |
 | Gage (English) | 4 × D88 | Neko kai, Neko | **Does not start**: stops at the translation's version line |
 
 Tetris and CRW Metal Jacket were also started in a private Wayland session (KWin with Xwayland). OpenGL output was only tried with Mesa's software driver, not with a real graphics card.
