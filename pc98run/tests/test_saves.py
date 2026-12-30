@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# Licensed under LGPL-2.1-or-later.
 """A save is found again, whatever disks are opened and in whatever order.
 
 The disks are made here and no emulator is started: a small stand-in takes its
@@ -18,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, os.pardir, "src")]
 
 import builders as b  # noqa: E402
-from pc98run import ask, cli, images, profiles  # noqa: E402
+from pc98run import ask, cli, images, manifest, profiles  # noqa: E402
 from test_launcher import Home, tree  # noqa: E402
 
 PLACE = 700000                  # where the tests write a "save" on a disk
@@ -586,8 +587,8 @@ class Version010(Case):
                   self.full(disks[::-1], saved=1)]
         before = tree(self.titles)
         self.start(disks[0], code=cli.NO_ANSWER)
-        after = tree(self.titles)
-        after.pop(self.titles + "/.lock")
+        after = {path: state for path, state in tree(self.titles).items()
+                 if os.path.basename(path) not in (".lock", "manifest.json")}
         self.assertEqual(after, before)
         _, choices = self.answer(1, disks[0])
         self.assertEqual(len(choices), 2)
@@ -598,6 +599,55 @@ class Version010(Case):
         self.assertEqual(self.folders(), sorted(titles))
         for path, state in before.items():
             self.assertEqual(tree(self.titles)[path][0], state[0])
+
+    def test_folder_in_which_one_copy_is_missing(self):
+        disks = self.set()
+        title = self.full(disks, saved=2)
+        os.remove(self.titles + "/%s/media/Disk 03 - saga_3.hdm" % title)
+        self.unasked("--no-siblings", disks[0])
+        self.assertTrue(all(disk["file"] for disk in
+                            self.manifest(title)["disks"]))
+        self.unasked(disks[2])
+        self.assertEqual(self.folders(), [title])
+        self.assertSaved(self.copy(disks[1], disks[0]))
+        self.assertEqual(read(self.copy(disks[2], disks[0])), read(disks[2]))
+        self.assertFalse([name for name in tree(self.titles)
+                          if "damaged" in name])
+
+    def test_clear_folders_are_read_only_once(self):
+        """Reading them takes seconds when there are many."""
+        clear, absent, twice, other = [
+            self.set(name, marks={"1": name, "2": name + "2", "3": name + "3"})
+            for name in ("clear", "absent", "twice", "other")]
+        titles = [self.full(clear, saved=2, name="clear"),
+                  self.full(absent, saved=2, name="absent"),
+                  self.old(twice[0], {
+                      "saga_1.hdm": (twice[0], b"MY SAVE"),
+                      "Disk 01 - saga_1.hdm": (twice[0], None)},
+                      name="twice")]
+        folder = os.path.dirname(absent[0])
+        os.rename(folder, folder + "-away")
+        before = tree(self.titles)
+        self.start(other[0])
+
+        def known():
+            return [os.path.exists("%s/%s/manifest.json" % (self.titles, one))
+                    for one in titles]
+
+        self.assertEqual(known(), [True, False, False])
+        for path, state in before.items():
+            self.assertEqual(tree(self.titles)[path], state)
+        with mock.patch.object(manifest, "from_old_folder",
+                               return_value=None) as again:
+            self.start(other[0])
+        self.assertEqual({call.args[0] for call in again.call_args_list},
+                         set(titles[1:]))
+        os.rename(folder + "-away", folder)
+        for disks, title in zip((clear, absent, twice), titles):
+            self.unasked(disks[0])
+            self.assertEqual(self.title(disks[0]), title)
+            save = disks[0] if disks is twice else disks[1]
+            self.assertSaved(self.copy(save, disks[0]))
 
     def test_save_of_a_disk_that_was_opened_alone(self):
         """Disk 2 alone, then the full set: two titles in version 0.1.0."""

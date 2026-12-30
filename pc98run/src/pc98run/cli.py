@@ -207,7 +207,8 @@ class Run:
                         library.short_lock():
                     self.take_title(library.find(
                         self.title.name, self.opened, answers,
-                        self.options.choose_saves, self.options.reset_saves))
+                        self.options.choose_saves, self.options.reset_saves,
+                        self.dry))
             except library.Question as asked:
                 # Nothing is locked while a person thinks.
                 answers[asked.key] = self.answer(asked)

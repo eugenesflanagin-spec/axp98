@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# Licensed under LGPL-2.1-or-later.
 """Which title do these disks belong to?
 
 A title is known by its set of disks, not by one of them, because a patched
@@ -168,7 +169,7 @@ def _profile(title_id):
         return None
 
 
-def _titles(notes):
+def _titles(notes, dry):
     for title_id in _known_titles():
         folder = profiles.title_folder(title_id)
         try:
@@ -176,6 +177,10 @@ def _titles(notes):
             if not found and not any(os.path.isdir(os.path.join(folder, name))
                                      for name in ("drive_c", "overlay")):
                 found = manifest.from_old_folder(title_id, _profile(title_id))
+                if found and not dry and manifest.is_clear(found) and \
+                        not os.path.lexists(os.path.join(folder,
+                                                         manifest.NAME)):
+                    found.save()           # reading them all takes seconds
         except manifest.LaterVersion as error:
             notes.append("%s was written by a later version of pc98run and "
                          "is left alone. Saves in that folder are not used"
@@ -290,12 +295,13 @@ def _ask_later(chosen, fits, answers, notes):
 
 # ------------------------------------------------------------- the decision
 
-def find(name, opened, answers, choose_again=False, fresh=False):
+def find(name, opened, answers, choose_again=False, fresh=False, dry=False):
     """The title for these disks, with an entry for every one of them.
-    `fresh`: its private copies are about to be made again."""
+    `fresh`: its private copies are about to be made again. `dry`: write
+    nothing. Otherwise the caller holds the short lock."""
     notes, disks = [], _set_of(opened)
     fits = [fit for fit in (compare(title, opened)
-                            for title in _titles(notes)) if fit]
+                            for title in _titles(notes, dry)) if fit]
     chosen = _choose(fits, disks, answers, choose_again, notes)
     if chosen in (NEW, UNASKED):
         found = Found(manifest.Manifest(_new_id(name, opened)), True, notes)

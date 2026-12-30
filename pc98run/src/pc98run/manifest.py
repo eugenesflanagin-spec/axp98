@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# Licensed under LGPL-2.1-or-later.
 """The list of a title's disks, kept beside its saves in `manifest.json`.
 
 It remembers what was decided once: which disks belong to the title, what the
@@ -472,6 +473,13 @@ def _role_of_copy(path):
     except detect.ImageError:
         return DATA
     return look([report])[0].role
+
+
+def is_clear(title):
+    """Would this list of an old folder come out the same every time? Not
+    when an original is out of reach or a disk has two copies."""
+    return all(line["sectors_sha256"] and len(line["_copies"]) < 2
+               for line in title.disks)
 
 
 def _number_old(found, now):
