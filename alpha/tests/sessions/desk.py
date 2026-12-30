@@ -6,7 +6,7 @@ axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later
 It asks the desktop, not Wine, so its answers do not depend on the part that is tested.
 
   desk.py windows              list of the windows as JSON: title, class, frame and client area, who draws the frame
-  desk.py wait TITLE SECONDS   wait for a window whose title contains the text; prints it as JSON
+  desk.py wait TITLE SECONDS   wait for a window whose title contains the text (=TITLE: is the text); prints it as JSON
   desk.py gone TITLE SECONDS   wait until no such window is left
   desk.py shot FILE.png        picture of the whole screen
   desk.py click X Y [BUTTON]   mouse click at a place of the screen
@@ -170,6 +170,8 @@ def windows():
 
 
 def find(title):
+    if title.startswith("="):
+        return [w for w in windows() if title[1:] == w["title"]]
     return [w for w in windows() if title.lower() in w["title"].lower()]
 
 

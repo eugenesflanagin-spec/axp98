@@ -12,3 +12,17 @@ use_driver() {
     "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d $driver /f >/dev/null 2>&1 || { echo "cannot set the display driver" >&2; return 1; }
     "$WINESERVER" -k; "$WINESERVER" -w  # the desktop process of Wine reads this only when it starts
 }
+
+# find_program NAME: the user's own Alpha program of this name in or below the folder ORIG (/orig, that is AXP98_PROGRAMS).
+# If there are several, ORIG_PART, a part of the path, chooses one; then a program for another processor counts too.
+pe_machine() {  # pe_machine FILE: number of the processor of a Windows program, as four digits
+    local at; at=$(od -An -v -tu4 -j60 -N4 "$1" 2>/dev/null)
+    [ -n "$at" ] && od -An -v -tx2 -j$((at + 4)) -N2 "$1" 2>/dev/null | tr -d ' '
+}
+find_program() {
+    local file
+    while IFS= read -r file; do
+        if [ -n "$ORIG_PART" ] || [ "$(pe_machine "$file")" = 0184 ]; then echo "$file"; return 0; fi
+    done < <(find -L "${ORIG:-/orig}" -type f -iname "$1" -path "*$ORIG_PART*" 2>/dev/null | sort)
+    return 1
+}

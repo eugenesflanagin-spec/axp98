@@ -31,18 +31,25 @@ PARTS = [
 
 
 def machine(path):
+    """number of the processor that a Windows file is made for, None if it is not a complete Windows file"""
     with open(path, "rb") as f:
         head = f.read(4096)
-    pe = struct.unpack_from("<I", head, 60)[0]
-    return struct.unpack_from("<H", head, pe + 4)[0]
+    try:
+        pe = struct.unpack_from("<I", head, 60)[0]
+        number = struct.unpack_from("<H", head, pe + 4)[0]
+    except struct.error:
+        return None
+    return number if head[:2] == b"MZ" and head[pe:pe + 4] == b"PE\0\0" else None
 
 
 def uses(path):
-    """libraries that a Linux library is linked with, and those that it loads by name"""
-    linked = subprocess.run(["readelf", "-d", path], capture_output=True, text=True, check=True).stdout
+    """libraries that a Linux library is linked with, and those that it loads by name; None if it is damaged"""
+    linked = subprocess.run(["readelf", "-d", path], capture_output=True, text=True, check=False)
+    if linked.returncode or "NEEDED" not in linked.stdout:
+        return None
     with open(path, "rb") as f:
         names = re.findall(rb"lib[A-Za-z0-9_+.-]+\.so\.[0-9]+", f.read())
-    return set(re.findall(r"NEEDED.*\[(.*)\]", linked)) | {n.decode() for n in names}
+    return set(re.findall(r"NEEDED.*\[(.*)\]", linked.stdout)) | {n.decode() for n in names}
 
 
 def main():
@@ -58,14 +65,22 @@ def main():
                 path = os.path.join(dlls, folder, arch + "-windows", name)
                 if not os.path.exists(path):
                     problems.append("%s for %s is missing" % (name, arch))
-                elif machine(path) != number:
-                    problems.append("%s has machine 0x%x" % (path, machine(path)))
+                    continue
+                is_for = machine(path)
+                if is_for is None:
+                    problems.append("%s is not a complete Windows file" % path)
+                elif is_for != number:
+                    problems.append("%s has machine 0x%x" % (path, is_for))
         for name in host:
             path = os.path.join(dlls, name)
-            if os.path.exists(path):
-                found |= uses(path)
-            else:
+            if not os.path.exists(path):
                 problems.append("%s is missing" % name)
+                continue
+            names = uses(path)
+            if names is None:
+                problems.append("%s is not a complete Linux library" % path)
+            else:
+                found |= names
         for lib in libs:
             if not any(f.startswith(lib) for f in found):
                 problems.append("%s is not used" % lib)

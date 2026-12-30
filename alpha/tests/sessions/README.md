@@ -10,10 +10,12 @@ These scripts run the desktop build of axp98's Wine in private desktop sessions 
 | `deskinput.c` | simulated input for KWin; `desk.py` builds it when needed |
 | `prefix.sh` | makes a fresh Windows folder for the tests |
 | `show.sh` | the original `winver` and `winmine`: display driver, window, picture, mouse, keyboard, exit code |
-| `sound.sh` | plays a tone in a program and checks what arrives at the sound server |
+| `sound.sh` | plays a tone in a program, checks what arrives at the sound server and whether the program ends by itself |
 | `wine-tests.sh` | runs Wine's own tests as Alpha and as i386 programs and compares the results |
+| `wine-env.sh` | settings that these scripts share |
 | `parts.py` | checks the finished build: is each driver there for Alpha programs and for Linux? |
 | `desktop-run.sh` | opens a program on your real desktop. Without `--yes` it only shows what it would do |
+| `test_scripts.py` | tests of these scripts themselves. It needs no Wine and opens no window |
 
 ## How to use them
 
@@ -31,15 +33,30 @@ alpha/tests/sessions/parts.py $AXP98_DESKTOP/build
 $box $s/session.sh none $s/prefix.sh
 $box $s/session.sh wayland $s/show.sh run/show
 $box $s/session.sh x11 $s/show.sh run/show
-$box env SOUND=1 $s/session.sh wayland $s/sound.sh /orig/sndrec32.exe /play /close @WAV
+$box env SOUND=1 "ANSWER=Sound Recorder:Return" $s/session.sh wayland $s/sound.sh /orig/sndrec32.exe /play /close @WAV
 $box $s/session.sh x11 $s/wine-tests.sh run/tests gdi32:dib opengl32:opengl
 ```
 
-`show.sh` needs `winver.exe` and `winmine.exe` from your own Windows NT 4 disc for Alpha. Without them it ends with code 77, which means skipped.
+`show.sh` needs `winver.exe` and `winmine.exe` from your own Windows NT 4 disc for Alpha. They may lie anywhere in the folder `AXP98_PROGRAMS`; files for other processors are passed over. If you have several versions, put `env ORIG_PART=nt4` in front of `session.sh`, with a part of the path of the right one. `ORIG` names another folder, as seen in the box. Without the files the script ends with code 77, which means skipped.
+
+`ANSWER` is there because the NT 4 sound recorder asks a question and stays open until it has an answer.
+
+`wine-tests.sh` says `same`, `DIFF`, `TIME` (stopped by the time limit) or `NONE` (no test program, or no complete result) for each test. Only `same` counts as passed.
+
+After a change of these scripts run `python3 -B alpha/tests/sessions/test_scripts.py`.
 
 ## On your own desktop
 
-`desktop-run.sh PROGRAM.EXE` shows what it would do; with `--yes` it opens the program on your screen. The program is closed in: it has no network and sees none of your folders except the one it lies in, and there it can write, so use a copy. `--sound` lets it use your sound server. `--gpu` lets it use your graphics card; **this option has never been tried**. Everything else was tried only in the private sessions described here.
+`desktop-run.sh PROGRAM.EXE` shows what it would do; with `--yes` it opens the program on your screen.
+
+The program is closed in and has no network. Of your files it sees only the folder that it lies in, with everything in it, and it can change nothing there. It can also read the installed system in `/usr` and this Wine. It writes in a Windows folder of its own, `run/desktop-prefix`, which all programs started in this way share, one at a time.
+
+- Give each program a folder of its own. A program that lies directly in your home folder is refused, and so is a link to a program.
+- `--write` lets the program change its folder, for example to save its settings there. Use it only with a copy. If you set `AXP98_PROGRAMS`, `--write` is refused in that folder.
+- `--sound` lets it use your sound server.
+- `--gpu` lets it use your graphics card. **This option has never been tried.**
+
+Everything else was tried only on private screens and never on a real desktop.
 
 ## What these tests do not show
 
@@ -47,3 +64,5 @@ $box $s/session.sh x11 $s/wine-tests.sh run/tests gdi32:dib opengl32:opengl
 - The Wayland desktop here is Wayfire. KWin takes part only without pictures: the version tried here (6.8.3) did not draw in the box, where it finds no graphics device.
 - Printers and game controllers do not exist in the box.
 - A result that Alpha and i386 share in `wine-tests.sh` can still be wrong in both. The comparison only finds faults of the Alpha part.
+
+axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.

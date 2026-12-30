@@ -2,16 +2,17 @@
 # show.sh OUTPUT_FOLDER: the original winver and winmine in the running session, seen and operated from outside of Wine.
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 #
-# Runs in box.sh, inside session.sh. Needs AXP98_PROGRAMS with the user's own files winver.exe and winmine.exe of Windows
-# NT 4 for Alpha; ORIG names their folder as seen in the box. Exit code 0 passed, 1 failed, 77 programs not there.
+# Runs in box.sh, inside session.sh. Needs the user's own files winver.exe and winmine.exe of Windows NT 4 for Alpha, anywhere
+# in the folder AXP98_PROGRAMS. ORIG names another folder as seen in the box. If there are several versions, ORIG_PART, a part
+# of the path, chooses one. Exit code 0 passed, 1 failed, 77 programs not there.
 # Checks for each program: the right display driver is loaded; the process runs our engine; the desktop knows the window;
 # something is drawn in it; it obeys mouse and keyboard of the desktop; it ends with the expected code.
 here=$(dirname "$(readlink -f "$0")"); . "$here/wine-env.sh"
 scale=${SCALE:-1}  # places on the desktop are in its own units, pictures and Wine's windows in points of the screen
-out=$1; mkdir -p "$out"; orig=${ORIG:-/orig}; desk=$here/desk.py; fails=0
-winver=$(find "$orig" -iname winver.exe -path "*${ORIG_PART:-nt4srv/ALPHA}*" | head -1)
-winmine=$(find "$orig" -iname winmine.exe -path "*${ORIG_PART:-nt4srv/ALPHA}*" | head -1)
-[ -n "$winver" ] && [ -n "$winmine" ] || { echo "SKIPPED: winver.exe or winmine.exe not found"; exit 77; }
+out=$1; mkdir -p "$out"; desk=$here/desk.py; fails=0
+winver=$(find_program winver.exe) && winmine=$(find_program winmine.exe) ||
+    { echo "SKIPPED: no winver.exe or no winmine.exe for Alpha in ${ORIG:-/orig (AXP98_PROGRAMS)}${ORIG_PART:+ with $ORIG_PART in the path}"; exit 77; }
+printf 'program: %s\n' "$winver" "$winmine"
 
 ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fails=$((fails + 1)); }
