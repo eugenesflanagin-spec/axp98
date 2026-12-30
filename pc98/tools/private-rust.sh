@@ -41,11 +41,16 @@ install() {
         "https://static.rust-lang.org/rustup/archive/$RUSTUP/$HOST/rustup-init"
     if ! echo "$SHA256  $setup" | sha256sum --check --quiet; then
         rm -f "$setup"
+        rmdir --ignore-fail-on-non-empty "$folder"
         fail "the installer has another checksum than expected; nothing was installed"
     fi
     chmod +x "$setup"
-    RUSTUP_INIT_SKIP_PATH_CHECK=yes "$setup" -y --quiet --no-modify-path --profile minimal \
-        --default-host "$HOST" --default-toolchain "$RUST"
+    # The installer also explains how to change your PATH. That is not wanted here, so its text goes into a file.
+    if ! RUSTUP_INIT_SKIP_PATH_CHECK=yes "$setup" -y --quiet --no-modify-path --profile minimal \
+        --default-host "$HOST" --default-toolchain "$RUST" >"$folder/install.log" 2>&1; then
+        tail -n 20 "$folder/install.log" >&2
+        fail "the installer failed; its whole text is in $folder/install.log"
+    fi
     rm -f "$setup"
     "$bin/rustc" --version
 }
