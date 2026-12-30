@@ -7,9 +7,13 @@ No emulator is started: small stand-in programs take their place."""
 import contextlib
 import hashlib
 import io
+import itertools
 import os
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -200,6 +204,68 @@ class Engines(Home):
         self.assertIn("--hdd1 h", command)
         self.assertFalse(engines.BY_NAME["neetan"].tested)
 
+    def test_a_number_means_megahertz(self):
+        def plan(name, speed):
+            return engines.BY_NAME[name].plan(self.job(speed=speed))
+
+        neko = plan("xnp21kai", "12")
+        self.assertIn("clk_mult=5\n", neko.files["np2rc"])
+        self.assertIn("12 MHz becomes 12.3 MHz", " ".join(neko.notes))
+        self.assertIn("clk_mult=1\n", plan("xnp2", "1.5").files["np2rc"])
+        dosbox = plan("dosbox-x", "20")
+        self.assertIn("cycles = fixed 15000\n",
+                      dosbox.files["dosbox-x.conf"])
+        self.assertIn("estimate", " ".join(dosbox.notes))
+        for speed, model in (("8", "PC9801VX"), ("12.9", "PC9801VX"),
+                             ("17", "PC9801RS"), ("25", "PC9801RA"),
+                             ("40", "PC9821AS"), ("100", "PC9821AP")):
+            self.assertIn(model, plan("neetan", speed).command)
+        for name in ("xnp2", "dosbox-x", "neetan"):
+            for speed in ("20000", "0", "-5", "1e2", "12 MHz"):
+                with self.assertRaisesRegex(engines.EngineError, "MHz"):
+                    plan(name, speed)
+        with self.assertRaisesRegex(engines.EngineError, "cpu.cycles"):
+            plan("dosbox-x", "20000")
+
+    def neetan(self, *shapes, **settings):
+        """(model, notes) for hard disks of these shapes."""
+        job = self.job(hard_disks=["h"] * len(shapes), shapes=list(shapes),
+                       **settings)
+        plan = engines.BY_NAME["neetan"].plan(job)
+        return plan.command[plan.command.index("--machine") + 1], \
+            " ".join(plan.notes)
+
+    def test_neetan_machine_follows_the_hard_disk(self):
+        large, small, odd = (512, 17, 4, 1000), (256, 33, 8, 310), \
+            (256, 33, 4, 320)
+        for speed, model in (("slow", "PC9801VX"), ("normal", "PC9801RA"),
+                             ("fast", "PC9821AS")):
+            self.assertEqual(self.neetan(speed=speed)[0], model)
+            self.assertEqual(self.neetan(small, speed=speed)[0], model)
+        for speed, model in (("slow", "PC9821AS"), ("normal", "PC9821AS"),
+                             ("fast", "PC9821AP"), ("10", "PC9821AS"),
+                             ("66", "PC9821AP")):
+            found, notes = self.neetan(small, large, speed=speed)
+            self.assertEqual(found, model)
+            self.assertIn("needs the PC-9821 class", notes)
+            self.assertIn("another layout", notes)
+        self.assertIn("refuse", self.neetan(odd)[1])
+        self.assertNotIn("refuse", self.neetan(small)[1])
+        named, notes = self.neetan(large, extras={"machine": "PC9801RA"})
+        self.assertEqual(named, "PC9801RA")
+        self.assertIn("will probably not open it", notes)
+
+    def test_neetan_gets_no_hard_disk_unasked(self):
+        self.install("neetan")
+        self.assertEqual(engines.pick(self.job(
+            floppies=["a"], formats={"D88"})).name, "neetan")
+        disk = self.job(hard_disks=["h"], formats={"HDI"})
+        with self.assertRaisesRegex(engines.EngineError, "layout"):
+            engines.pick(disk)
+        self.assertEqual(engines.pick(disk, "neetan").name, "neetan")
+        self.install("dosbox-x")
+        self.assertEqual(engines.pick(disk).name, "dosbox-x")
+
     def test_free_font_header(self):
         font = b"BM" + bytes(8) + (62).to_bytes(4, "little") + bytes(48) \
             + b"x" * 100
@@ -375,6 +441,109 @@ class Running(Home):
         code, _, err = self.run_cli("--no-ask", path)
         self.assertEqual(code, cli.CANNOT)
         self.assertIn("already running", err)
+
+    def profile(self, text=None):
+        """Read the only profile, or replace it."""
+        folder = self.base + "/config/pc98run/titles/"
+        name, = os.listdir(folder)
+        if text is not None:
+            with open(folder + name, "w", encoding="utf-8") as out:
+                out.write(text)
+        with open(folder + name, encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_number_of_version_010_is_kept_as_it_was(self):
+        disk = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        folder = self.file("g/GAME.EXE", b.exe(b.PC98_CODE))
+        for path, old, moved, shown in (
+                (disk, "12", "[xnp21kai]\nclk_mult = 12", "clk_mult=12\n"),
+                (disk, "999", "[xnp21kai]\nclk_mult = 255",
+                 "clk_mult=255\n"),
+                (folder, "20000", "[dosbox-x]\ncpu.cycles = fixed 20000",
+                 "cycles = fixed 20000\n")):
+            with self.subTest(old):
+                self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+                self.assertIn("format = 1", self.profile())
+                self.profile("[title]\nsource = %s\n\n[run]\nspeed = %s\n"
+                             % (path, old))
+                self.assertIn(shown, self.run_cli("--dry-run", path)[1])
+                self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+                self.assertIn(moved, self.profile())
+                self.assertNotIn("speed", self.profile())
+                self.assertIn(shown, self.run_cli("--dry-run", path)[1])
+                # The option of one start is stronger, and does not stay.
+                _, out, _ = self.run_cli("--dry-run", "--speed", "slow", path)
+                self.assertNotIn(shown, out)
+                self.assertIn(moved, self.profile())
+                self.assertEqual(self.run_cli("--no-ask", "--remember",
+                                              "--speed", "10", path)[0], 0)
+                self.assertNotIn(moved, self.profile())
+                self.assertIn("speed = 10\n", self.profile())
+                self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+                self.assertIn("speed = 10\n", self.profile())
+            subprocess.run(["/bin/rm", "-r", self.base + "/config",
+                            self.base + "/data"], check=True)
+
+    def test_last_emulator_is_noted_but_not_chosen(self):
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.run_cli("--no-ask", "--engine", "dosbox-x", path)
+        self.assertIn("[state]\nlast_engine = dosbox-x", self.profile())
+        self.assertIn("xnp21kai", self.run_cli("--dry-run", path)[1])
+
+    def test_copy_of_a_hard_disk_before_neetan(self):
+        self.install("neetan")
+        path = self.file("a.hdi", b.hdi(b.hard_disk_body(DOS)))
+        self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+
+        def kept():
+            return [name for name in tree(self.base + "/data")
+                    if ".before-neetan-" in name]
+
+        for engine, count in (("neetan", 1), ("neetan", 1)):
+            code, _, err = self.run_cli("--no-ask", "--engine", engine, path)
+            self.assertEqual(code, 0, err)
+            self.assertIn("untested", err)
+            self.assertEqual(len(kept()), count)
+        self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+        self.assertEqual(len(kept()), 1)
+
+    def test_every_failure_is_reported(self):
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        clock = itertools.count(step=100)
+        for script, late, words in (
+                ("exit 3", False, ("at once", "code 3", "--engine")),
+                ("exit 3", True, ("code 3", "100 seconds", "--engine")),
+                ("kill -SEGV $$", True, ("crash", "SIGSEGV")),
+                ("kill -KILL $$", True, ("another program", "SIGKILL"))):
+            with self.subTest(script=script, late=late):
+                self.install("xnp21kai", script=script)
+                with mock.patch.object(
+                        cli.time, "monotonic", side_effect=clock) \
+                        if late else contextlib.nullcontext():
+                    code, _, err = self.run_cli("--no-ask", path)
+                self.assertEqual(code, cli.FAILED)
+                for word in words + ("Neko Project",):
+                    self.assertIn(word, err)
+        self.install("xnp21kai")
+        self.assertEqual(self.run_cli("--no-ask", path), (0, "", ""))
+
+    def test_end_of_the_session_is_no_failure(self):
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.install("xnp21kai", script="echo > started; exec /bin/sleep 60")
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            process = subprocess.Popen(
+                [sys.executable, os.path.join(HERE, os.pardir, "bin",
+                                              "pc98run"), "--no-ask", path],
+                stderr=subprocess.PIPE)
+            end = time.monotonic() + 20
+            while time.monotonic() < end and not any(
+                    name.endswith("/started")
+                    for name in tree(self.base + "/data")):
+                time.sleep(0.05)
+            process.send_signal(number)
+            self.assertEqual(process.communicate(timeout=20)[1], b"")
+            self.assertEqual(process.returncode, 0)
+            subprocess.run(["/bin/rm", "-r", self.base + "/data"], check=True)
 
     def test_links_to_folders_are_not_followed(self):
         self.file("g/GAME.EXE", b.exe(b.PC98_CODE))

@@ -19,7 +19,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, os.pardir, "src")]
 
 import builders as b  # noqa: E402
 from pc98run import ask, cli, images, profiles  # noqa: E402
-from test_launcher import DOS, Home, tree  # noqa: E402
+from test_launcher import Home, tree  # noqa: E402
 
 PLACE = 700000                  # where the tests write a "save" on a disk
 COMMAND = os.path.join(HERE, os.pardir, "bin", "pc98run")
@@ -299,8 +299,8 @@ class TwoTitles(Case):
         """The set with another user disk is still the same title. The user
         disk is another disk, though, and both copies are kept."""
         names = ("sy", "d1", "us")
-        here = [self.file("here/saga_%s.hdm" % name, floppy(name, name == "sy"))
-                for name in names]
+        here = [self.file("here/saga_%s.hdm" % name,
+                          floppy(name, name == "sy")) for name in names]
         self.start(here[0])
         self.save(self.copy(here[2], here[0]))
         there = [self.file("there/" + os.path.basename(path), read(path))
