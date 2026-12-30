@@ -12,6 +12,7 @@ with wave.open(sys.argv[1], "wb") as w:
     w.setparams((1, 2, 22050, 0, "NONE", ""))
     w.writeframes(b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * 440 * n / 22050))) for n in range(3 * 22050)))
 EOP
+use_driver || exit 1
 parec -d axp98-null.monitor --format=s16le --rate=22050 --channels=1 >/tmp/record.raw 2>/tmp/parec.log & rec=$!
 sleep 0.5
 args=("${@//@WAV/Z:\\tmp\\tone.wav}")

@@ -11,7 +11,6 @@ out=$1; mkdir -p "$out"; orig=${ORIG:-/orig}; desk=$here/desk.py; fails=0
 winver=$(find "$orig" -iname winver.exe -path "*${ORIG_PART:-nt4srv/ALPHA}*" | head -1)
 winmine=$(find "$orig" -iname winmine.exe -path "*${ORIG_PART:-nt4srv/ALPHA}*" | head -1)
 [ -n "$winver" ] && [ -n "$winmine" ] || { echo "SKIPPED: winver.exe or winmine.exe not found"; exit 77; }
-driver=wayland; case $AXP98_SESSION in x11 | xwayland) driver=x11 ;; esac
 
 ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fails=$((fails + 1)); }
@@ -39,8 +38,7 @@ finish() {  # finish CODE TEXT
     if kill -0 $pid 2>/dev/null; then no "$2: still running"; kill $pid; else wait $pid; local rc=$?; check "$2, exit code $rc" [ $rc = "$1" ]; fi
 }
 
-"$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d $driver /f >/dev/null || no "setting the display driver"
-"$WINESERVER" -k; "$WINESERVER" -w
+use_driver || exit 1
 
 echo "== winver"
 if start "$winver" "About"; then
@@ -50,7 +48,9 @@ if start "$winver" "About"; then
         n=$(colours "$out/$AXP98_SESSION-winver.png" $(field '" ".join(map(str, w["client"]))' <<<"$win"))
         check "the window has $n colours" [ "$n" -gt 20 ]
     fi
-    "$desk" key Return; finish 0 "Return closes it"
+    # the middle of the OK button, seen from the lower right corner of the window
+    "$desk" click $(field 'w["frame"][0] + w["frame"][2] - 73' <<<"$win") $(field 'w["frame"][1] + w["frame"][3] - 26' <<<"$win")
+    finish 0 "a mouse click on OK closes it"
 fi
 
 echo "== winmine"

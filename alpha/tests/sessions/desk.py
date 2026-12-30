@@ -53,7 +53,8 @@ var list = [];
 for (const w of workspace.windowList()) {
     if (w.desktopWindow || w.dock || w.specialWindow) continue;
     list.push({title: w.caption, "class": w.resourceClass, name: w.resourceName, pid: w.pid, active: w.active,
-               minimized: w.minimized, icon: !!w.icon, desktop_frame: !w.noBorder,
+               minimized: w.minimized, icon: !!w.icon,
+               desktop_frame: w.frameGeometry.height > w.clientGeometry.height,
                frame: [w.frameGeometry.x, w.frameGeometry.y, w.frameGeometry.width, w.frameGeometry.height],
                client: [w.clientGeometry.x, w.clientGeometry.y, w.clientGeometry.width, w.clientGeometry.height]});
 }
@@ -215,14 +216,15 @@ def button(number, pressed):
     if WAYFIRE:
         name = {1: "BTN_LEFT", 2: "BTN_MIDDLE", 3: "BTN_RIGHT"}[int(number)]
         wayfire("stipc/feed_button", combo=name, mode="press" if pressed else "release")
-    elif KIND == "kwin":
-        kwin_input("down" if pressed else "up", number)
     else:
         subprocess.run(["xdotool", "mousedown" if pressed else "mouseup", str(number)], check=True)
     time.sleep(0.05)
 
 
 def click(x, y, number=1):
+    if KIND == "kwin":
+        kwin_input("move", x, y, "sleep", 60, "click", number)
+        return
     move(x, y)
     button(number, True)
     button(number, False)
@@ -231,6 +233,10 @@ def click(x, y, number=1):
 def drag(x1, y1, x2, y2):
     """press at the first place, go to the second in steps, release there"""
     x1, y1, x2, y2 = (float(v) for v in (x1, y1, x2, y2))
+    if KIND == "kwin":
+        steps = [("move", x1 + (x2 - x1) * n / 10, y1 + (y2 - y1) * n / 10) for n in range(1, 11)]
+        kwin_input("move", x1, y1, "down", 1, *(a for step in steps for a in step), "up", 1)
+        return
     move(x1, y1)
     button(1, True)
     for step in range(1, 11):
@@ -244,11 +250,13 @@ def key(*names):
         return
     for name in names:
         *held, last = name.split("+")
-        for part, pressed in [(k, True) for k in held] + [(last, True), (last, False)] + [(k, False) for k in reversed(held)]:
-            if WAYFIRE:
-                wayfire("stipc/feed_key", key=EVDEV_NAMES.get(part, "KEY_" + part.upper()), state=pressed)
-            else:
-                kwin_input("keydown" if pressed else "keyup", KEYS[part])
+        steps = [(k, True) for k in held] + [(last, True), (last, False)] + [(k, False) for k in reversed(held)]
+        if KIND == "kwin":
+            # in one call: KWin releases all keys of an input device when it goes away
+            kwin_input(*(a for part, pressed in steps for a in ("keydown" if pressed else "keyup", KEYS[part])))
+            continue
+        for part, pressed in steps:
+            wayfire("stipc/feed_key", key=EVDEV_NAMES.get(part, "KEY_" + part.upper()), state=pressed)
             time.sleep(0.03)
 
 

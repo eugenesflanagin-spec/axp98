@@ -5,3 +5,10 @@ export WINE=$build/wine WINESERVER=$build/server/wineserver WINEPREFIX=${WINEPRE
 # no menu entries and no question about Mono and Gecko
 export WINEDLLOVERRIDES="winemenubuilder.exe=d;mscoree=;mshtml="
 export WINEDEBUG=${WINEDEBUG:-fixme-all}
+
+# driver: the display driver that belongs to the running session. use_driver tells Wine to use it and no other.
+driver=wayland; case $AXP98_SESSION in x11 | xwayland) driver=x11 ;; esac
+use_driver() {
+    "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d $driver /f >/dev/null 2>&1 || { echo "cannot set the display driver" >&2; return 1; }
+    "$WINESERVER" -k; "$WINESERVER" -w  # the desktop process of Wine reads this only when it starts
+}
