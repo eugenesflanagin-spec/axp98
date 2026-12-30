@@ -17,6 +17,7 @@ ORIG, CORE = '/work/originals/alpha', '/work/originals/alpha-core'
 REF, OWN = '/work/originals/i386', '/work/own'
 KIT = '/orig/resource-kit/ALPHA'
 AXPRUN = '/work/engine/axprun'
+BUILDER = '/work/axp98/alpha/tests/wine'         # the builder's test scripts and programs, from the judged commit
 os.makedirs(OUT, exist_ok=True)
 LOG = open(OUT + '/checks.jsonl', 'w')
 inputs = {}
@@ -356,7 +357,7 @@ def m03():
     n = {d: len(os.listdir('/work/prefix/drive_c/windows/' + d)) if os.path.isdir('/work/prefix/drive_c/windows/' + d) else 0
          for d in ('system32', 'syswow64', 'sysalpha')}
     check('m03.prefix', 'a fresh prefix is made without an error', rc == 0 and n['sysalpha'] > 400, 'exit code %s, files: %s' % (rc, n), ms)
-    nt1 = '/work/tests/wine/bin/nt1.exe'
+    nt1 = '/work/run/bin/nt1.exe'
     if have('m03.nt1', 'program that imports only ntdll', nt1):
         if PLANT == 'exit-code':
             with open(nt1, 'rb') as f:
@@ -396,16 +397,23 @@ def m04():
     t1, t2 = 't1.txt', 't2.txt'                       # relative: wc takes a leading / for an option
     here = '/work/out'
 
-    # 1. the script of the builder, unchanged, from the judged commit
-    if have('m04.builder', "the builder's script m2.sh, 10 checks", cat, wc, sleep, '/work/tests/wine/bin/hello.exe'):
-        os.makedirs('/work/run', exist_ok=True)
-        shutil.copy(here + '/t1.txt', '/work/run/t1.txt')
-        shutil.copy(here + '/t2.txt', '/work/run/t2.txt')
-        p = subprocess.run(['bash', '/work/tests/wine/m2.sh'], env=dict(w.env, WINE=WINE, WINESERVER=SERVER), capture_output=True, text=True, cwd='/work/run')
-        with open(OUT + '/m2.log', 'w') as f:
+    # 1. the scripts of the builder, unchanged, from the judged commit
+    def builder(name, script, want, form, *args, **env):
+        p = subprocess.run(['bash', BUILDER + '/' + script, *args], env=dict(w.env, WINE=WINE, WINESERVER=SERVER, **env), capture_output=True, text=True, cwd='/work/run/bin')
+        with open(OUT + '/%s.log' % script, 'w') as f:
             f.write(p.stdout + p.stderr)
-        good, bad = len(re.findall('^PASS', p.stdout, re.M)), re.findall('^FAIL (.*)', p.stdout, re.M)
-        check('m04.builder', "the builder's script m2.sh", good == 10 and not bad and p.returncode == 0, '%d passed, failed: %s' % (good, bad))
+        m = re.findall(form, p.stdout)
+        got = tuple(map(int, m[-1])) if m else None
+        check('m04.' + name, "the builder's script %s, %d checks" % (script, want), p.returncode == 0 and got == (want, want),
+              'exit code %d, %s of %s passed; %s' % (p.returncode, *(got or ('?', '?')), '; '.join(re.findall('^FAIL (.*)', p.stdout, re.M))))
+    if have('m04.builder', "the builder's script console.sh, 10 checks", cat, wc, sleep, '/work/run/bin/hello.exe'):
+        builder('builder', 'console.sh', 10, r'(\d+) of (\d+) passed', KIT + '/FILEBAT')
+    if have('m04.system', "the builder's script system.sh, 15 checks", CORE + '/msvcrt.dll', '/work/run/bin/sysinfo.exe'):
+        os.makedirs('/tmp/crt', exist_ok=True)        # a folder with this one library, not with KERNEL32 and the others
+        shutil.copy(used(CORE + '/msvcrt.dll'), '/tmp/crt')
+        w.stop()
+        builder('system', 'system.sh', 15, r'system: (\d+) of (\d+) passed', OWN='/tmp/crt')
+        w.stop()
 
     # 2. the same programs beside our test tool, byte for byte
     def both(name, text, exe, *args, stdin=None):
@@ -445,6 +453,13 @@ def m04():
             rc2, out2, ms2 = w.run(own + '/wait.exe', '1', env=env, cwd=own)
             check('m04.wait-own', "original wait 1 with the user's msvcrt gives the same", rc2 == rc and out2 == out and 1000 <= ms2 < 8000,
                   'exit code %s, output %r, %s' % (rc2, out2, w.err.strip()[:200]), ms2)
+            # the way of the design: a folder of the user's own libraries, while the server runs
+            w.run(wait, '1')
+            os.makedirs('/tmp/crt', exist_ok=True)
+            shutil.copy(CORE + '/msvcrt.dll', '/tmp/crt')
+            rc3, out3, ms3 = w.run(wait, '1', env={'AXP98_OWN_DLLS': '/tmp/crt'})
+            check('m04.wait-folder', "original wait 1 with AXP98_OWN_DLLS while the server runs gives the same", rc3 == rc and out3 == out and 1000 <= ms3 < 8000,
+                  'exit code %s, output %r, %s' % (rc3, out3, w.err.strip()[:200]), ms3)
             # is it really that file?
             w.stop()
             p = subprocess.Popen([WINE, 'wait.exe', '3'], cwd=own, env=dict(w.env, **env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -492,7 +507,7 @@ def m04():
                   '%d programs: %s' % (len(names), m.group(0) if m else 'no result'), ms)
 
     # 5. what GetSystemInfo says
-    hello = '/work/tests/wine/bin/hello.exe'
+    hello = '/work/run/bin/hello.exe'
     if have('m04.sysinfo', 'GetSystemInfo', hello):
         rc, out, _ = w.run(hello)
         m = re.search(rb'architecture (\d+) level (\d+) processors (\d+) page size (\d+)', out)
@@ -522,7 +537,7 @@ def m05():
     """our own window; today only the message box of the builder"""
     w = Wine()
     pics = {}
-    for arch, exe in (('alpha', '/work/tests/wine/bin/msgbox.exe'), ('i386', OWN + '/i386/msgbox.exe')):
+    for arch, exe in (('alpha', '/work/run/bin/msgbox.exe'), ('i386', OWN + '/i386/msgbox.exe')):
         if not have('m05.%s' % arch, 'message box, %s' % arch, exe):
             continue
         used(exe)
@@ -825,7 +840,7 @@ def m09():
     """threads; today the 15 tests of the builder"""
     w = Wine(screen=False)
     runs = {}
-    for arch, exe in (('alpha', '/work/tests/wine/bin/thr.exe'), ('i386', OWN + '/i386/thr.exe')):
+    for arch, exe in (('alpha', '/work/run/bin/thr.exe'), ('i386', OWN + '/i386/thr.exe')):
         if PLANT == 'threads' and arch == 'alpha':
             exe = '/work/own/alpha/thr-planted.exe'
         if not have('m09.thr.%s' % arch, '15 thread tests, %s' % arch, exe):
@@ -864,8 +879,9 @@ def m09():
         m = re.findall(r'(\d+) of (\d+)(?: tests)? passed', text_out)
         got = tuple(map(int, m[-1])) if m else None
         check('m09.' + name, text, rc == 0 and got == (want, want), 'exit code %s, %s of %s passed' % (rc, *(got or ('?', '?'))), ms)
-    T = '/work/tests/wine/bin/'
+    T = '/work/run/bin/'
     counted('fault', "memory faults, the builder's 38 tests", T + 'fault.exe', 38)
+    counted('rules', "unwinding, exception blocks, setjmp, registers, the builder's 364 tests", T + 'rules.exe', 364)
     counted('cxxeh', "C++ exceptions with our msvcrt, the builder's 46 tests", T + 'cxxeh.exe', 46)
     own = '/tmp/own'
     if have('m09.cxxeh-own', "C++ exceptions with the user's msvcrt", T + 'cxxeh.exe', CORE + '/msvcrt.dll'):
@@ -876,10 +892,13 @@ def m09():
         # "goto": each catch block ends as compiled programs end it. The builder writes that the msvcrt of NT 4 fails
         # when a catch block returns instead; whether that is so on NT itself is not known here.
         counted('cxxeh-own', "C++ exceptions with the user's msvcrt, the builder's 46 tests", own + '/cxxeh.exe', 46, 'goto', env={'WINEDLLOVERRIDES': 'mscoree=;mshtml=;msvcrt=n'}, cwd=own)
+        os.makedirs('/tmp/crt', exist_ok=True)
+        shutil.copy(CORE + '/msvcrt.dll', '/tmp/crt')
+        counted('cxxeh-folder', "the same with AXP98_OWN_DLLS", T + 'cxxeh.exe', 46, 'goto', env={'AXP98_OWN_DLLS': '/tmp/crt'})
         w.stop()
         shutil.copy(CORE + '/msvcrt.dll', '/tmp/origcrt.dll')
         counted('crtcmp', "C runtime functions against the user's msvcrt, the builder's 2593 comparisons", T + 'crtcmp.exe', 2593, 'Z:\\tmp\\origcrt.dll')
-    skip('m09.rest', 'T3, T4, T7, T8, T10, T12, an original C++ program, T1 and T2 over all files, AXP98_CPUS', 'packages WP2, WP3 and WP5')
+    skip('m09.rest', 'T3, T4, T7, T8, T10, T12, an original C++ program, T1 and T2 over all files', 'packages WP2, WP3 and WP5')
     w.close()
 
 

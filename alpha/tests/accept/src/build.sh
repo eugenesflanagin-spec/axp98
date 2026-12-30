@@ -1,9 +1,9 @@
 #!/bin/bash
 # build.sh SOURCE OUT: runs in the box; builds the judge's own programs for Alpha, and the comparison programs for i386
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
-# Needs /work/build-wine (built), /work/src (its source) and /work/tests/wine (the builder's test programs)
+# Needs /work/build-wine (built), /work/src (its source) and /work/axp98 (with the builder's test programs)
 set -eu
-s=$1 o=$2 b=/work/build-wine w=/work/src t=/work/tests/wine
+s=$1 o=$2 b=/work/build-wine w=/work/src t=/work/axp98/alpha/tests/wine
 mkdir -p "$o/alpha" "$o/i386"
 inc="-I$b/include -I$w/include -I$w/include/msvcrt"
 cc() { # ARCH FILE.c OUT.o [FLAG...]

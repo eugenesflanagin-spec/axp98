@@ -69,9 +69,8 @@ step_cpu() {
 
 step_tests() {
   # the builder's test programs, from the exported commit
-  mkdir -p "$J/tests/wine"; cp "$J"/axp98/alpha/tests/wine/* "$J/tests/wine/"
-  inbox bash tests/wine/build.sh nt1 hello thr msgbox fault cxxeh crtcmp >| "$J/log-tests" 2>&1 || die "the test programs failed, see log-tests"
-  say "test programs: $(cd "$J/tests/wine/bin" && echo *.exe)"
+  inbox bash axp98/alpha/tests/wine/build.sh >| "$J/log-tests" 2>&1 || die "the test programs failed, see log-tests"
+  say "test programs: $(cd "$J/run/bin" && echo *.exe)"
   # the judge's own
   "$box" --work "$J" --ro "$here:/accept" bash /accept/src/build.sh /accept/src /work/own >| "$J/log-own" 2>&1 || die "the judge's programs failed, see log-own"
   say "own programs: $(cd "$J/own" && echo */*.exe)"
