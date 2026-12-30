@@ -188,10 +188,12 @@ class Work:
         partial = target + ".part"
         if os.path.exists(partial):          # left by an interrupted copy
             shutil.rmtree(partial)
-        # Links are followed: a link kept as a link would lead saves back
-        # to the original.
+        # A link to a file is copied as that file, because a link kept as a
+        # link would lead saves back to the original. Links to folders are
+        # left out: they can lead anywhere, even round in a circle.
         try:
             shutil.copytree(source, partial, symlinks=False,
+                            ignore=_folder_links,
                             ignore_dangling_symlinks=True)
         except shutil.Error as error:
             raise WorkError("could not copy the folder: %s"
@@ -202,6 +204,12 @@ class Work:
                 os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR |
                          stat.S_IRUSR)
         os.replace(partial, target)
+
+
+def _folder_links(folder, names):
+    return [name for name in names
+            if os.path.islink(os.path.join(folder, name))
+            and os.path.isdir(os.path.join(folder, name))]
 
 
 def folder_size(path):

@@ -63,6 +63,13 @@ ENDINGS = {"D88": ".d88", "FDI": ".fdi", "HDM": ".hdm", "NFD": ".nfd",
            "VFDD": ".fdd", "DCP": ".dcp", "FIM": ".fim",
            "HDB": ".hdb", "HDI": ".hdi", "NHD": ".nhd", "THD": ".thd"}
 MAX_FLOPPY_FILE = 64 * 1024 * 1024
+# Limits that no real disk reaches. A damaged image can claim anything, for
+# example folders that contain each other or a million sectors on a track.
+MAX_DISKS = 64              # disks in one D88 file
+MAX_SECTORS = 64            # sectors on a track
+MAX_TRACK = 32 * 1024       # bytes on a track
+MAX_ENTRIES = 5000          # files listed from one file system
+MAX_FOLDER = 1 << 17        # bytes of one folder
 
 
 @dataclass
@@ -114,6 +121,14 @@ class Image:
 
 def _from_tracks(tracks, **extra):
     """Build a Disk from {track number: [(sector number, bytes), ...]}."""
+    for number, sectors in tracks.items():
+        kept, room = [], MAX_TRACK
+        for sector, body in sectors[:MAX_SECTORS]:
+            room -= len(body)
+            if room < 0:
+                break
+            kept.append((sector, body))
+        tracks[number] = kept
     lengths = [sum(len(d) for _, d in v) for v in tracks.values() if v]
     if not lengths:
         return Disk(**extra)
@@ -150,7 +165,7 @@ def _d88_disk_ok(data, pos, total):
 
 def _read_d88(data):
     disks, pos = [], 0
-    while _d88_disk_ok(data, pos, len(data)):
+    while len(disks) < MAX_DISKS and _d88_disk_ok(data, pos, len(data)):
         size = u32(data, pos + 0x1C)
         pointers = [u32(data, pos + 0x20 + 4 * i) for i in range(164)]
         first = min([p for p in pointers[:160] if p], default=0x2B0)
@@ -159,7 +174,7 @@ def _read_d88(data):
             if not start or start + 16 > size:
                 continue
             at, found, seen = pos + start, [], set()
-            for _ in range(min(u16(data, at + 4), 64)):
+            for _ in range(min(u16(data, at + 4), MAX_SECTORS)):
                 if at + 16 > pos + size:
                     break
                 sector, count = data[at + 2], u16(data, at + 14)
@@ -212,6 +227,8 @@ def _read_nfd(data):
             if not where or where + 16 > len(data):
                 continue
             sectors, extra = u16(data, where), u16(data, where + 2)
+            if sectors > 256 or extra > 256:
+                raise ImageError("damaged NFD track table")
             for index in range(sectors):
                 entry = data[where + 16 + 16 * index:][:16]
                 if len(entry) < 16:
@@ -305,7 +322,8 @@ def open_image(path):
     if head[:12] == b"T98HDDIMAGE." and len(head) >= 0x120:
         disk = HardDisk(path, u32(head, 0x110), u16(head, 0x11C),
                         u16(head, 0x11A), u16(head, 0x118), u32(head, 0x114))
-        if disk.sector_size not in (256, 512, 1024, 2048):
+        if disk.sector_size not in (256, 512, 1024, 2048) or \
+                not disk.sectors or not disk.heads or disk.header >= total:
             raise ImageError("damaged NHD header")
         disk.boot = disk.read(0, 1024)
         return Image(path, "NHD", True, hard_disk=disk)
@@ -428,16 +446,21 @@ class Fat:
 
     def walk(self, depth=2):
         """Yield (path with /, start cluster, size) for every file."""
+        seen, left_over = set(), MAX_ENTRIES
         root = self.disk.read(self.base + self.root * self.sector,
                               self.root_size)
         todo = [("", root, depth)]
         while todo:
             prefix, data, left = todo.pop(0)
             for name, is_dir, start, size in self._entries(data):
+                left_over -= 1
+                if left_over < 0:
+                    return
                 if is_dir:
-                    if left:
+                    if left and start not in seen:
+                        seen.add(start)
                         todo.append((prefix + name + "/",
-                                     self._chain(start, 1 << 18), left - 1))
+                                     self._chain(start, MAX_FOLDER), left - 1))
                 else:
                     yield prefix + name, start, size
 
