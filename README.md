@@ -2,7 +2,7 @@
 
 Run Windows programs made for **DEC Alpha** and programs and games made for the **NEC PC-98** on an ordinary x86-64 Linux PC, each in its own window, without setting up an emulated computer first.
 
-> **Status: early development (December 2026). There is nothing to install yet.** The Alpha processor engine and program loader exist, and a test tool runs simple Alpha text programs. Programs with windows do not run yet, and the PC-98 half is still being built.
+> **Status: early development (December 2026). There are no packages to install yet.** The PC-98 side has a first working part, [pc98run](pc98run/README.md), which opens PC-98 disk images and programs in a window with an emulator that you have installed. On the Alpha side the processor engine and program loader exist, and a test tool runs simple text programs. Alpha programs with windows do not run yet.
 
 ## The goal
 
@@ -24,9 +24,9 @@ Tested on 30 December 2026, on one PC with an AMD Ryzen processor:
 |---|---|
 | Alpha processor engine (integer and IEEE floating point) | Works in its tests. Whole-number results match those of QEMU, another Alpha emulator, in millions of random cases. Not compared with a real Alpha computer. |
 | Loader for 32-bit Alpha Windows programs and DLLs | Works in its tests, including real Windows NT 4 and Windows 2000 C libraries. |
-| Text programs, with the test tool `axprun` | `sleep`, `cat`, `wc` and `now` from the Windows NT 4 Resource Kit ran correctly. Many others stop with a message that names the Windows function they need. |
-| Programs with windows, sound or graphics | Not yet. This needs the Wine part. |
-| PC-98 programs and games | Not yet. |
+| Alpha text programs, with the test tool `axprun` | `sleep`, `cat`, `wc` and `now` from the Windows NT 4 Resource Kit ran correctly. Many others stop with a message that names the Windows function they need. |
+| Alpha programs with windows, sound or graphics | Not yet. This needs the Wine part. |
+| PC-98 disk images and programs, with [pc98run](pc98run/README.md) | First version. 14 titles were tried and 13 started, in a window on a test screen. It needs an installed emulator (Neko Project II kai, Neko Project II or DOSBox-X). Sound, game controllers and double click have not been tested. |
 
 To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`.
 
