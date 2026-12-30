@@ -216,7 +216,10 @@ def fp_check(c, q, a, tot):
         tot.fp['not implemented in the engine'] += 1
         return
     model = fpmodel.evaluate(name, c.f[1], c.f[2], c.fpcr)
-    same = (q.sig, q.f, q.fpcr) == (a.sig, a.f, a.fpcr)
+    # not compared: FPCR<63>, which qemu 11.2.0 leaves out, and the UNPREDICTABLE result of a trapping operate
+    if q.sig == a.sig == SIGFPE:
+        q.f = a.f
+    same = (q.sig, q.f, q.fpcr & ~(1 << 63)) == (a.sig, a.f, a.fpcr & ~(1 << 63))
 
     def right(r):
         """None if the model has no opinion"""

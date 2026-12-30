@@ -2,6 +2,7 @@
  * axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
  *
  * axprun FILE.blob IMPLVER FEATURES > results
+ * axprun --disasm < words > text       one line for each 32-bit word, pc = 0x1000
  * The blob format is described in axpimage.py. The block at INFO tells where the cases are; engines.py writes it.
  */
 #define _GNU_SOURCE
@@ -51,8 +52,24 @@ static void load_blob(const char *path)
     fclose(f);
 }
 
+__attribute__((weak)) int axp_disasm(char *buf, size_t size, uint64_t pc, uint32_t insn);
+
+static int disassemble(void)
+{
+    uint32_t word;
+    char text[128];
+
+    if (!axp_disasm) return 3;
+    while (fread(&word, 4, 1, stdin) == 1) {
+        axp_disasm(text, sizeof text, 0x1000, word);
+        puts(text);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--disasm")) return disassemble();
     if (argc != 4) {
         fprintf(stderr, "usage: axprun FILE.blob IMPLVER FEATURES\n");
         return 2;
