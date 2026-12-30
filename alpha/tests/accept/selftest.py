@@ -16,7 +16,7 @@ PLANTS = (
     ('m04', 'program', {'m04.cat', 'm04.cat-stdin'}, 'Wine gets another program than cat'),
     ('m05', 'answer', {'m05.alpha.answer', 'm05.i386.answer'}, 'the button No is pressed'),
     ('m04', 'base', {'m04.base'}, 'a program whose header asks for an address that it cannot have'),
-    ('m07', 'wrong-machine', {'m07.winver.machine', 'm07.winmine.machine'}, 'the i386 programs run in place of the Alpha programs'),
+    ('m07', 'wrong-machine', {'m07.winver.machine', 'm07.winmine.machine', 'm07.winmine.start.lines', 'm07.winmine.level2.lines'}, 'the i386 programs run in place of the Alpha programs'),
     ('m07', 'picture', {'m07.winver.start.equal', 'm07.winmine.start.equal', 'm07.winmine.level2.equal', 'm07.winmine.level1-again.equal'}, '100 pixels of each picture changed'),
     ('m09', 'threads', {'m09.thr.alpha'}, 'one thread forgets one step'),
 )

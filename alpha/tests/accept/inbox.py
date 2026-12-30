@@ -581,7 +581,7 @@ def standing_clock(slow=10000):
     return {'LD_PRELOAD': OWN + '/fixedtime.so', 'FIXED_TIME': '1767348672', 'FIXED_START': str(int(time.monotonic())), 'FIXED_SLOW': str(slow)}
 
 
-def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=False, at=None, ends=0, close=None):
+def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=False, at=None, ends=0, close=None, wait=45):
     """Starts the Alpha program and its i386 build, does the same steps in both and compares every picture.
     clock: both get the same date and time. at: the time runs, and the first picture is taken so many seconds after the start.
     steps(prog, shot) gets the program and a function that takes a picture under a name."""
@@ -602,7 +602,7 @@ def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=
             other = Program(w, OWN + '/i386/msgbox.exe', 'other')
             time.sleep(1)
         env = standing_clock(1 if at else 10000) if clock else None
-        p = Program(w, exe, '%s-%s' % (name, arch), env=env)
+        p = Program(w, exe, '%s-%s' % (name, arch), env=env, wait=wait)
         ok = check('%s.%s.%s.window' % (m, name, arch), 'original %s, %s: its window appears' % (name, arch),
                    bool(p.win) and re.search(title, p.title()) is not None, p.title() if p.win else 'no window, exit code %s' % p.p.poll(), p.ms)
         if not ok:
@@ -830,8 +830,27 @@ def m08():
     open_both(w, 'sol', sol, r'^Solitaire', clock=True)
     # clock waits for the next full second before it opens its window, so here the time runs; both pictures show the same second
     open_both(w, 'clock', lambda p, shot, arch: None, r'^Clock', clock=True, at=20.5)
-    for name, why in (('charmap', 'reported by the builder as without a window'), ('cmd /c with a script', 'no check yet')):
-        skip('m08.' + name.split()[0], name, why)
+    # at its start charmap goes through all fonts of the PC. The interpreter needs minutes for thousands of them
+    value('font families on this PC', len(set(w.x('fc-list', ':', 'family').splitlines())))
+    open_both(w, 'charmap', lambda p, shot, arch: value('charmap, %s: window after' % arch, p.ms, 'ms'), r'^Unicode Character Map', wait=400)
+    # the original command interpreter with a script: calculation, loop, condition, redirection, exit code
+    script = ('@echo off', 'set /a n=6*7', 'echo n is %n%', 'for %%i in (one two three) do echo item %%i', 'if "%n%"=="42" (echo right) else echo wrong',
+              'echo to a file> made.txt', 'type made.txt', 'copy made.txt copy.txt > nul', 'if exist copy.txt echo copied', 'del made.txt copy.txt',
+              'call :part hello', 'exit', ':part', 'echo part %1', 'goto :eof')
+    got = {}
+    for arch, exe in (('i386', REF + '/cmd.exe'), ('alpha', ORIG + '/cmd.exe')):
+        if have('m08.cmd.%s' % arch, 'original cmd with a script, %s' % arch, exe):
+            used(exe)
+            folder = '/tmp/cmd-' + arch
+            os.makedirs(folder, exist_ok=True)
+            with open(folder + '/test.cmd', 'w', newline='') as f:
+                f.write('\r\n'.join(script) + '\r\n')
+            rc, out, ms = w.run(exe, '/c', 'test.cmd', cwd=folder)
+            text = out.decode(errors='replace').replace('\r', '')
+            got[arch] = (rc, text)
+            check('m08.cmd.%s' % arch, 'original cmd with a script, %s: calculation, loop, condition, files, subroutine' % arch,
+                  rc == 0 and text.split('\n') == ['n is 42', 'item one', 'item two', 'item three', 'right', 'to a file', 'copied', 'part hello', ''] and machine(exe) == (0x184 if arch == 'alpha' else 0x14c),
+                  'exit code %s, output %r, %s' % (rc, text, w.err.strip()[:150]), ms)
     for part, why in (('double-click, launcher, messages', 'packages WP9 and WP10'), ('printing, 200 % scaling, second monitor, sound, Japanese input', 'package WP7'),
                       ("two Alpha programs at once, one beside the user's own Wine, update of a prefix", 'no check yet'),
                       ("separation in the user's session", 'separation.py exists; the launcher that it has to watch does not (package WP9)')):
