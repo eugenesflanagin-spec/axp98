@@ -22,6 +22,9 @@ _ALTERNATE = re.compile(r"\[(?:a|b|o|h)\d*\]", re.IGNORECASE)
 _EARLY = ("system", "sys", "sy", "boot", "start", "起動", "システム", "しすてむ",
           "game", "gm", "main", "master", "program", "prg")
 _LATE = ("user", "usr", "us", "save", "sv", "ユーザ", "data disk")
+# Stricter than _LATE: such a disk does not count when titles are compared.
+_USER = re.compile(r"^(?:user|usr|us|save|sv|ユーザー?|セーブ)[\s_\-]*(?:data)?"
+                   r"[\s_\-]*(?:dis[kc]|dsk|ディスク)?[\s_\-]*\d{0,2}$")
 
 
 def _plain(path):
@@ -105,21 +108,34 @@ def find(path, boots=None):
     return [path]
 
 
+def _rests(paths):
+    """What is left of each name behind the part that all names share."""
+    names = {path: _plain(path).lower() for path in paths}
+    prefix = os.path.commonprefix(list(names.values()))
+    return {path: name[len(prefix):].strip(" _-.()[]")
+            for path, name in names.items()}
+
+
 def order(paths):
     """Sort by disk number or letter; system disks first, user disks last."""
-    prefix = os.path.commonprefix([_plain(path).lower() for path in paths])
+    rests = _rests(paths)
 
     def key(path):
         _, place, how = split_name(path)
-        name = _plain(path).lower()
-        if how != "word":
-            rest = name[len(prefix):].strip(" _-.()[]")
-            if rest:
-                digits = re.match(r"^[a-z]?(\d{1,2})$", rest)
-                place = int(digits.group(1)) if digits else _place(rest)
-        return place, name
+        rest = rests[path]
+        if how != "word" and rest:
+            digits = re.match(r"^[a-z]?(\d{1,2})$", rest)
+            place = int(digits.group(1)) if digits else _place(rest)
+        return place, _plain(path).lower()
 
     return sorted(paths, key=key)
+
+
+def user_disks(paths):
+    """Those that are for saves only, by their names: "saga_us" beside
+    "saga_d1", or "Saga (User Disk)" beside "Saga (Disk 1)". A disk that is
+    alone has nothing to compare its name with."""
+    return {path for path, rest in _rests(paths).items() if _USER.match(rest)}
 
 
 def common_name(paths):

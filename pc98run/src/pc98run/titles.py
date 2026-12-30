@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from . import detect, images, profiles, siblings
+from . import detect, profiles, siblings
 
 PROGRAMS = (".bat", ".exe", ".com")
 _LIKELY = re.compile(r"^(?:GAME|START|GO|MAIN|PLAY|RUN|OP|OPEN)\.",
@@ -21,7 +21,7 @@ class TitleError(Exception):
 class Title:
     name: str
     source: str                                   # shown and remembered
-    title_id: str = ""
+    title_id: str = ""                            # of disks: see library.py
     reports: list = field(default_factory=list)   # disk images, in order
     root: str = ""                                # or a folder
     program: str = ""                             # relative to root
@@ -105,14 +105,7 @@ def _from_images(paths, with_siblings):
     name = siblings.common_name(floppies or ordered)
     if len(name) < 4:
         name = os.path.basename(os.path.dirname(first)) or name
-    return Title(name, first, profiles.make_id(name, *_fingerprint(first)),
-                 reports, notes=notes)
-
-
-def _fingerprint(path):
-    image = images.open_image(path)
-    disk = image.hard_disk or image.disks[0]
-    return image.format, os.path.getsize(path), disk.read(0, 1 << 18)
+    return Title(name, first, reports=reports, notes=notes)
 
 
 # ----------------------------------------------------------------- folders

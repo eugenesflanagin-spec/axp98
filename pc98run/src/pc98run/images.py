@@ -66,6 +66,7 @@ OTHER_FORMATS = {
 ENDINGS = {"D88": ".d88", "FDI": ".fdi", "HDM": ".hdm", "NFD": ".nfd",
            "VFDD": ".fdd", "DCP": ".dcp", "FIM": ".fim",
            "HDB": ".hdb", "HDI": ".hdi", "NHD": ".nhd", "THD": ".thd"}
+BY_ENDING = {ending: name for name, ending in ENDINGS.items()}
 MAX_FLOPPY_FILE = 64 * 1024 * 1024
 # Limits that no real disk reaches. A damaged image can claim anything, for
 # example folders that contain each other or a million sectors on a track.

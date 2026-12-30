@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from . import detect, display
 
 CLOCK = {"slow": 4, "normal": 8, "fast": 20}           # x 2.4576 MHz
+CLOCK_STEP = 2.4576
 CYCLES = {"slow": 5000, "normal": 15000, "fast": 40000}
+CYCLES_PER_MHZ = 750        # an estimate: "normal" is 20 MHz or 15000 cycles
 FREE_FONTS = ("/usr/share/dosbox-x/FREECG98.BMP",
               "/usr/local/share/dosbox-x/FREECG98.BMP",
               "/usr/share/dosbox-x/freecg98.bmp")
@@ -46,13 +48,15 @@ class Job:
     platform: str = detect.PC98
     floppies: list = field(default_factory=list)
     hard_disks: list = field(default_factory=list)
+    shapes: list = field(default_factory=list)    # hard disks: sector size,
+    #                                               sectors, heads, cylinders
     formats: set = field(default_factory=set)
     drives: list = field(default_factory=list)    # disks inserted at start
     root: str = ""                            # host folder that becomes C:
     overlay: str = ""                         # where writes to C: go instead
     program: str = ""                         # start this, relative to C:
     arguments: str = ""
-    speed: str = "normal"
+    speed: str = "normal"                     # a word or a number of MHz
     sound: str = "86"
     extras: dict = field(default_factory=dict)
     display: str = "auto"                     # or "x11", "wayland"
@@ -124,13 +128,18 @@ def _first_file(paths):
     return next((path for path in paths if os.path.isfile(path)), "")
 
 
-def _number(value, table, low, high):
-    if value in table:
-        return table[value]
-    if not re.fullmatch(r"\d{1,7}", value):
-        raise EngineError("speed must be %s or a number, not '%s'"
-                          % (", ".join(table), value))
-    return max(low, min(high, int(value)))
+def megahertz(value):
+    """A number in `speed`. In version 0.1.0 it was the engine's own."""
+    if not re.fullmatch(r"\d{1,7}(?:\.\d{1,4})?", value):
+        raise EngineError("speed must be %s or a number of MHz, not '%s'"
+                          % (", ".join(CLOCK), value))
+    if not 1 <= float(value) <= 1000:
+        raise EngineError(
+            "speed = %s is not possible: the number means MHz, from 1 to "
+            "1000. A value of the emulator's own goes into its section of "
+            "the profile, for example \"cpu.cycles = fixed 20000\" below "
+            "[dosbox-x]" % value)
+    return float(value)
 
 
 def _checked(path):
@@ -146,6 +155,7 @@ class Engine:
     programs = ()
     formats = frozenset()
     tested = True
+    clock_key = ""            # its own setting for the speed
 
     def command(self):
         return next((path for path in map(shutil.which, self.programs)
@@ -154,6 +164,18 @@ class Engine:
     def refuses(self, job):
         """Why this engine cannot run the job, or ''."""
         raise NotImplementedError
+
+    def refuses_unasked(self, job):
+        """Why it is only used for the job when the user names it, or ''."""
+        return ""
+
+    def may_rewrite(self, job):
+        """Can it change more on a disk than the title does?"""
+        return False
+
+    def own_speed(self, number):
+        """A number that version 0.1.0 gave to the engine as it was."""
+        return number
 
     def plan(self, job):
         raise NotImplementedError
@@ -224,6 +246,20 @@ class NekoProject(Engine):
     SOUND = {"26k": "02", "86": "04", "86+26k": "06", "none": "00"}
     section = ""
     outline_font = False
+    clock_key = "clk_mult"
+
+    def own_speed(self, number):
+        return str(max(1, min(255, int(number))))
+
+    def clock(self, job):
+        """(multiplier, notes)"""
+        if job.speed in CLOCK:
+            return CLOCK[job.speed], []
+        wanted = megahertz(job.speed)
+        steps = max(1, min(255, round(wanted / CLOCK_STEP)))
+        return steps, [] if self.clock_key in job.extras else [
+            "speed: %s MHz becomes %.1f MHz, the nearest that %s has"
+            % (job.speed, steps * CLOCK_STEP, self.label)]
 
     def private_home(self, job):
         """Both programs also look for menu settings (`gtkrc`, `accels`)
@@ -240,9 +276,10 @@ class NekoProject(Engine):
         return self._formats(job)
 
     def plan(self, job):
+        steps, notes = self.clock(job)
         settings = {
             "pc_model": "VX", "clk_base": "2457600",
-            "clk_mult": str(_number(job.speed, CLOCK, 1, 255)),
+            "clk_mult": str(steps),
             "ExMemory": "13", "SNDboard": self.SOUND[job.sound],
             "Seek_Snd": "false", "s_NOWAIT": "false", "e_resume": "false",
             "np2title": _window_title(job)}
@@ -256,7 +293,7 @@ class NekoProject(Engine):
         settings.update(job.extras)
         text = "[%s]\n%s" % (self.section, "".join(
             "%s=%s\n" % pair for pair in settings.items()))
-        links, fonts, notes = {}, {}, []
+        links, fonts = {}, {}
         bitmap = _first_file(FREE_FONTS)
         outline = _first_file(OUTLINE_FONTS) if self.outline_font else ""
         if bitmap:
@@ -322,6 +359,19 @@ class DosboxX(Engine):
     can_use_gpu = True
     BOARD = {"26k": "board26k", "86": "board86", "86+26k": "board86",
              "none": "off"}
+    clock_key = "cpu.cycles"
+
+    def own_speed(self, number):
+        return "fixed %d" % max(100, min(1000000, int(number)))
+
+    def clock(self, job):
+        """(cycles in a millisecond, notes)"""
+        if job.speed in CYCLES:
+            return CYCLES[job.speed], []
+        cycles = round(megahertz(job.speed) * CYCLES_PER_MHZ)
+        return cycles, [] if self.clock_key in job.extras else [
+            "speed: DOSBox-X has no clock in MHz. %s MHz becomes %d cycles, "
+            "which is an estimate" % (job.speed, cycles)]
 
     def refuses(self, job):
         if not job.root and job.platform != detect.PC98:
@@ -330,6 +380,7 @@ class DosboxX(Engine):
 
     def plan(self, job):
         pc98 = job.platform == detect.PC98
+        cycles, notes = self.clock(job)
         view = self.view(job)
         swaps = len(job.floppies) > 1
         settings = {
@@ -340,8 +391,7 @@ class DosboxX(Engine):
                        "fastbioslogo": "true", "startbanner": "false",
                        "quit warning": "false", "memsize": "14",
                        "working directory option": "noprompt"},
-            "cpu": {"cycles": "fixed %d" % _number(job.speed, CYCLES, 100,
-                                                   1000000)}}
+            "cpu": {"cycles": "fixed %d" % cycles}}
         if pc98:
             settings["pc98"] = {
                 "pc-98 fm board": self.BOARD[job.sound],
@@ -367,7 +417,7 @@ class DosboxX(Engine):
                                  os.path.join(job.folder, "settings"),
                                  "SDL_VIDEO_X11_WMCLASS": APP_ID,
                                  "SDL_VIDEO_WAYLAND_WMCLASS": APP_ID},
-                    folders=["settings"], notes=list(view.notes), view=view)
+                    folders=["settings"], notes=notes + view.notes, view=view)
         if view.route:
             plan.environment["SDL_VIDEODRIVER"] = view.route
         lines = self._disks(job) if not job.root else self._folder(job, plan)
@@ -452,6 +502,14 @@ class Neetan(Engine):
     tested = False
     can_use_gpu = True
     MACHINE = {"slow": "PC9801VX", "normal": "PC9801RA", "fast": "PC9821AS"}
+    # Its models with their clocks in MHz. Only the PC-9821 class takes hard
+    # disk images with 512-byte sectors.
+    CLOCKS = {"PC9801VX": 10, "PC9801RS": 16, "PC9801RA": 20, "PC9821AS": 33,
+              "PC9821AP": 66}
+    CLASS_9821 = ("PC9821AS", "PC9821AP")
+    # Hard disks with 256-byte sectors: sectors, heads, cylinders.
+    SIZES = {(33, 4, 153), (33, 4, 310), (33, 6, 310), (33, 8, 310),
+             (33, 4, 615), (33, 6, 615), (33, 8, 615)}
 
     def refuses(self, job):
         if job.root:
@@ -461,9 +519,52 @@ class Neetan(Engine):
                    "for Neetan"
         return self._formats(job)
 
+    def refuses_unasked(self, job):
+        return "Neetan can change the layout of a hard disk image, so it is " \
+            "only used for one with --engine neetan" if job.hard_disks else ""
+
+    def may_rewrite(self, job):
+        return bool(job.hard_disks)
+
+    def machine(self, job):
+        """The model, chosen by the disk image first and then by the speed.
+        Returns (name, notes)."""
+        named, notes = job.extras.get("machine", ""), []
+        large = any(shape[0] == 512 for shape in job.shapes)
+        if any(shape[0] != 512 and shape[1:] not in self.SIZES
+               for shape in job.shapes):
+            notes.append("Neetan is known to refuse hard disk images of this "
+                         "size. Another emulator may open it")
+        if large:
+            notes.append("Neetan may move the contents of this hard disk "
+                         "image to another layout, which other emulators may "
+                         "then not start")
+        if named:
+            if large and named.upper() not in self.CLASS_9821:
+                notes.append("this disk image needs the PC-9821 class; "
+                             "machine = %s in the profile will probably not "
+                             "open it" % named)
+            return named, notes
+        models = [name for name in self.CLOCKS
+                  if not large or name in self.CLASS_9821]
+        if job.speed in self.MACHINE:
+            name = self.MACHINE[job.speed]
+            if large:
+                name = models[job.speed == "fast"]
+        else:
+            wanted = megahertz(job.speed)
+            name = min(models, key=lambda one: abs(self.CLOCKS[one] - wanted))
+            notes.append("speed: %s MHz becomes %d MHz, the nearest that "
+                         "Neetan has" % (job.speed, self.CLOCKS[name]))
+        if large:
+            notes.append("this disk image needs the PC-9821 class, so the "
+                         "machine is a %s with %d MHz"
+                         % (name, self.CLOCKS[name]))
+        return name, notes
+
     def plan(self, job):
-        options = {"machine": self.MACHINE.get(job.speed, "PC9801RA"),
-                   "soundboard": job.sound}
+        machine, notes = self.machine(job)
+        options = {"machine": machine, "soundboard": job.sound}
         options.update(job.extras)
         inserted = job.drives or job.floppies[:2]
         first = inserted[:1] + [d for d in job.floppies if d not in inserted]
@@ -480,7 +581,7 @@ class Neetan(Engine):
             command += ["--hdd%d" % number, path]
         return Plan(self.name, command, job.folder,
                     {"neetan.conf": "# written by pc98run\n"},
-                    notes=["the Neetan adapter is untested"],
+                    notes=["the Neetan adapter is untested"] + notes,
                     view=self.view(job))
 
     def routes(self):
@@ -518,7 +619,7 @@ def pick(job, wanted=""):
         return engine
     reasons = []
     for engine in ENGINES:
-        reason = engine.refuses(job)
+        reason = engine.refuses(job) or engine.refuses_unasked(job)
         if not reason and engine.command():
             return engine
         reasons.append(reason or "%s could do it but is not installed"

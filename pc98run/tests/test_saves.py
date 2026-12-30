@@ -515,7 +515,9 @@ class Version010(Case):
                   self.full(disks[::-1], saved=1)]
         before = tree(self.titles)
         self.start(disks[0], code=cli.NO_ANSWER)
-        self.assertEqual(tree(self.titles), before)
+        after = tree(self.titles)
+        after.pop(self.titles + "/.lock")
+        self.assertEqual(after, before)
         _, choices = self.answer(1, disks[0])
         self.assertEqual(len(choices), 2)
         used = self.title(disks[0])
@@ -561,8 +563,9 @@ class Version010(Case):
         old = self.full(disks, saved=2)
         os.rename(self.games + "/saga", self.games + "/moved")
         moved = [path.replace("/saga/", "/moved/") for path in disks]
-        self.unasked("--no-siblings", moved[0])
+        self.answer(0, "--no-siblings", moved[0])
         self.answer(0, moved[0])
+        self.unasked(moved[0])
         self.assertEqual(self.title(moved[0]), old)
         self.assertSaved(self.copy(moved[1], moved[0]))
 

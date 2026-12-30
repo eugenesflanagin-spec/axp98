@@ -16,6 +16,10 @@ class NoAnswer(Exception):
     """Nobody could be asked, or the question was cancelled."""
 
 
+class Cancelled(NoAnswer):
+    """A person closed the question without an answer."""
+
+
 def _terminal():
     return sys.stdin is not None and sys.stdin.isatty()
 
@@ -45,7 +49,7 @@ def _choose_terminal(text, options):
               flush=True)
         answer = sys.stdin.readline().strip()
         if not answer:
-            raise NoAnswer("cancelled")
+            raise Cancelled("cancelled")
         if answer.isdigit() and 1 <= int(answer) <= len(options):
             return int(answer) - 1
 
@@ -72,7 +76,7 @@ def _choose_window(title, text, options):
         layout.addWidget(widget)
     window.resize(460, 300)
     if window.exec() != QDialog.DialogCode.Accepted:
-        raise NoAnswer("cancelled")
+        raise Cancelled("cancelled")
     return choices.currentRow()
 
 
