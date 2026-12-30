@@ -7,7 +7,7 @@ set -u
 command -v 7z >/dev/null || { echo "originals.sh: 7z is not installed" >&2; exit 2; }
 disc=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2")
 programs="WINVER WINMINE SOL FREECELL CALC NOTEPAD CLOCK CHARMAP CARDS CMD"
-core="MSVCRT KERNEL32 USER32 GDI32 NTDLL ADVAPI32"      # kept apart: beside a program they are a test of their own
+core="MSVCRT CRTDLL KERNEL32 USER32 GDI32 NTDLL ADVAPI32"      # kept apart: beside a program they are a test of their own
 for a in ALPHA I386; do
   raw=$(mktemp -d "$out/raw.XXXXXX")
   list=(); for n in $programs $core; do list+=("$a/$n.*"); done

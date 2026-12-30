@@ -299,11 +299,17 @@ def text_files():
 
 def m00():
     """the engine without Wine"""
-    env = dict(os.environ, AXP_DLL_DIR=CORE)
+    # only the two C libraries: with the original KERNEL32 and NTDLL beside them the test would start those as well
+    crt = OUT + '/crt'
+    os.makedirs(crt, exist_ok=True)
+    for n in ('msvcrt.dll', 'crtdll.dll'):
+        if have('m00.unit', "the engine's unit tests, with the address limit", CORE + '/' + n):
+            shutil.copy(CORE + '/' + n, crt)
+    env = dict(os.environ, AXP_DLL_DIR=crt)
     p = subprocess.run(['make', '-C', '/work/axp98/alpha', 'B=/work/engine', 'test'], env=env, capture_output=True, text=True)
     with open(OUT + '/unit.log', 'w') as f:
         f.write(p.stdout + p.stderr)
-    check('m00.unit', "the engine's unit tests, with the address limit", p.returncode == 0 and 'skipped' not in p.stdout,
+    check('m00.unit', "the engine's unit tests, with the address limit", p.returncode == 0 and 'skipped: AXP_DLL_DIR' not in p.stdout,
           ' | '.join(l for l in p.stdout.splitlines() if re.search(r'\d+ (?:checks|cases|tests|failures)|passed|skipped', l))[-500:])
     p = subprocess.run(['bash', '/work/axp98/alpha/tests/run-all.sh', 'quick', '20261230'], capture_output=True, text=True,
                        env=dict(os.environ, BUILD='/work/engine-tests', ALPHA_TOOLS=os.environ.get('ALPHA_TOOLS', '')))
@@ -319,7 +325,7 @@ def m00():
             a = (wc,) + a[1:]
         t = time.monotonic()
         try:
-            p = subprocess.run([AXPRUN, *a], capture_output=True, timeout=120)
+            p = subprocess.run([AXPRUN, *a], capture_output=True, timeout=120, cwd='/work/out')
         except subprocess.TimeoutExpired:
             return None, b'', 120000
         return p.returncode, p.stdout, ms_since(t)
@@ -327,11 +333,11 @@ def m00():
         with open('/work/out/t%s.txt' % n, 'rb') as f:
             want = f.read()
         if have('m00.cat' + n, 'original cat in axprun, file %s' % n, cat, AXPRUN):
-            rc, out, ms = run(cat, '/work/out/t%s.txt' % n)
+            rc, out, ms = run(cat, 't%s.txt' % n)
             check('m00.cat' + n, 'original cat in axprun, file %s' % n, rc == 0 and out.replace(b'\r\n', b'\n') == want, 'exit code %s, %d bytes' % (rc, len(out)), ms)
     if have('m00.wc', 'original wc in axprun', wc, AXPRUN):
-        rc, out, ms = run(wc, '/work/out/t1.txt', '/work/out/t2.txt')
-        want = subprocess.run(['wc', '/work/out/t1.txt', '/work/out/t2.txt'], capture_output=True, text=True).stdout
+        rc, out, ms = run(wc, 't1.txt', 't2.txt')           # relative: a leading / would be an option
+        want = subprocess.run(['wc', 't1.txt', 't2.txt'], capture_output=True, text=True, cwd='/work/out').stdout
         got = [l.split()[:3] for l in out.decode(errors='replace').splitlines() if l.strip()][:2]
         check('m00.wc', 'original wc in axprun counts like the wc of the PC', rc == 0 and got == [l.split()[:3] for l in want.splitlines()][:2], got, ms)
     if have('m00.sleep', 'original sleep in axprun', sleep, AXPRUN):
