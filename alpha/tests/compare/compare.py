@@ -8,8 +8,8 @@ Groups: operands (all integer operates on edge values), moves (FP moves, FP memo
 information, because qemu-alpha 11.2.0 lacks several FP fixes; there the exact arithmetic in fpmodel.py is asked
 which side is right.
 
-Every failure is reduced to a minimal case and printed with the seed of its batch. The same seed and group always
-give the same cases: compare.py --seed N --rounds 1 --groups random repeats a batch.
+Each kind of failure is reduced to a minimal case and printed with the seed of its batch (for REDUCE_SECONDS, then
+only counted). The same seed and group always give the same cases: compare.py --seed N --rounds 1 --groups random repeats a batch.
 """
 import argparse
 import collections
@@ -25,6 +25,7 @@ import fpmodel
 import generate as g
 
 FPCR_SAFE = 0x600E800000000000          # all traps disabled (INED UNFD OVFD DZED INVD DNOD), rounding bits zero
+REDUCE_SECONDS = 15                      # after this time further kinds of difference are counted, not reduced
 
 
 def differences(c, q, a):
@@ -69,20 +70,19 @@ class Reducer:
         good = [c for c, b in zip(candidates, self.bad([f(case) for f in candidates])) if b] if candidates else []
         if not good:
             return case, False
-        merged = case
-        for f in good:
-            merged = f(merged)
-        if self.bad([merged])[0]:
-            return merged, True
-        for f in good:
-            trial = f(case)
-            if self.bad([trial])[0]:
-                case = trial
+        while good and time.time() < self.deadline:
+            trials = [case]
+            for f in good:                              # one change more in each trial
+                trials.append(f(trials[-1]))
+            works = self.bad(trials[1:]) + [False]
+            n = works.index(False)
+            case, good = trials[n], good[n + 1:]        # leave out the first change that does not fit
         return case, True
 
     def reduce(self, case, wanted):
         nop, nop_text = g.NOP
         self.wanted = wanted
+        self.deadline = time.time() + REDUCE_SECONDS / 2      # then the case may stay larger than necessary
 
         def without(lo, hi):
             def f(c):
@@ -92,7 +92,7 @@ class Reducer:
         size = len(case.words)
         while size:
             changed = True
-            while changed:
+            while changed and time.time() < self.deadline:
                 live = [i for i in range(0, len(case.words), size)
                         if any(w != nop for w in case.words[i:i + size])]
                 n = len(case.words)
@@ -125,7 +125,7 @@ class Reducer:
                 case = short
         while case.words and case.words[-1] == nop:             # a nop at the end has no purpose
             case = case.copy(words=case.words[:-1], extra=case.extra[:-1])
-        while case.words and case.words[0] == nop:
+        while case.words and case.words[0] == nop and time.time() < self.deadline:
             shorter = case.copy(words=case.words[1:], extra=case.extra[1:])
             if not self.bad([shorter])[0]:
                 break
@@ -183,6 +183,7 @@ class Totals:
         self.fp = collections.Counter()
         self.fp_samples = {}
         self.skipped = 0
+        self.reducing = 0.0           # seconds spent on making cases small
         self.partial = False          # engine without floating point: skip cases that need it
 
 
@@ -202,7 +203,12 @@ def check_batch(group, seed, cases, eng, red, tot):
             continue
         sig = signature(c, q, a)
         if sig not in tot.kinds or sig == 'other' and tot.kinds[sig][0] < 20:
+            if tot.reducing > REDUCE_SECONDS:       # one serious bug shows up in many ways: only count the rest
+                tot.kinds.setdefault('not reduced, perhaps the same causes', [0, ''])[0] += 1
+                continue
+            begin = time.time()
             small = red.reduce(c, sig)
+            tot.reducing += time.time() - begin
             r = eng.run([small])
             if sig == 'other':                      # the small case says what it was
                 sig = signature(small, r['qemu'][0], r['axp'][0])
