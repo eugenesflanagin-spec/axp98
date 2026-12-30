@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # axp98 - compare the axp98 engine with qemu-alpha
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
-"""compare.py --axprun PATH --work DIR [--seed N] [--seconds N | --rounds N] [--groups LIST] [--self-test]
+"""compare.py --caserun PATH --work DIR [--seed N] [--seconds N | --rounds N] [--groups LIST] [--self-test]
 
 Groups: operands (all integer operates on edge values), moves (FP moves, FP memory, branches), random
 (sequences), fp (IEEE arithmetic). A difference in the first three is a failure. A difference in fp is only
@@ -201,12 +201,17 @@ def check_batch(group, seed, cases, eng, red, tot):
             tot.skipped += 1
             continue
         sig = signature(c, q, a)
-        if sig not in tot.kinds:
+        if sig not in tot.kinds or sig == 'other' and tot.kinds[sig][0] < 20:
             small = red.reduce(c, sig)
             r = eng.run([small])
-            text = '  %s (group %s, seed %d)\n%s' % (sig, group, seed, describe(small, r['qemu'][0], r['axp'][0]))
-            tot.kinds[sig] = [0, text]
-            print('DIFFERENCE', text, flush=True)
+            if sig == 'other':                      # the small case says what it was
+                sig = signature(small, r['qemu'][0], r['axp'][0])
+                tot.kinds.setdefault('other', [0, ''])[0] += 1
+            if sig not in tot.kinds:
+                text = '  %s (group %s, seed %d)\n%s' % (sig, group, seed,
+                                                       describe(small, r['qemu'][0], r['axp'][0]))
+                tot.kinds[sig] = [0, text]
+                print('DIFFERENCE', text, flush=True)
         tot.kinds[sig][0] += 1
 
 
@@ -307,7 +312,7 @@ def self_test(eng):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--axprun')
+    ap.add_argument('--caserun')
     ap.add_argument('--work', required=True)
     ap.add_argument('--seed', type=int, default=None)
     ap.add_argument('--seconds', type=float, default=10)
@@ -318,7 +323,7 @@ def main():
     ap.add_argument('--self-test', action='store_true')
     args = ap.parse_args()
     os.nice(10)
-    eng = Engines(args.work, args.axprun)
+    eng = Engines(args.work, args.caserun)
     if args.self_test:
         return self_test(eng) != 0
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1 << 31)

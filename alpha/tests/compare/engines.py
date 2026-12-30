@@ -20,8 +20,8 @@ M64 = (1 << 64) - 1
 BPT = 0x80
 
 SIGILL, SIGTRAP, SIGFPE, SIGBUS, SIGSEGV, SIGLIMIT = 4, 5, 8, 10, 11, 100
-SIGALRM = 14                                     # runner.s ends endless cases with a timer
-SIGNAMES = {4: 'illegal instruction', 5: 'normal end', 8: 'arithmetic trap', 10: 'alignment fault',
+SIGVTALRM = 26                                   # runner.s ends endless cases with a timer
+SIGNAMES = {4: 'illegal instruction', 5: 'normal end', 8: 'arithmetic trap', 10: 'alignment stop',
             11: 'memory fault', 100: 'instruction limit', 101: 'unexpected stop'}
 
 
@@ -103,10 +103,10 @@ def _parse(data, cases, starts, qemu):
         r = Result()
         r.r, r.fpcr, r.f, r.zero = list(q[:31]), q[31], list(q[32:63]), q[63]
         r.sig, pc, r.exc, r.icount = q[64:68]
-        if r.sig == SIGALRM:
+        if r.sig == SIGVTALRM:
             r.sig = SIGLIMIT
         # Linux reports the next instruction for traps and the instruction itself for faults;
-        # axprun reports the engine's pc unchanged
+        # caserun reports the engine's pc unchanged
         back = 4 if r.sig == SIGTRAP or (qemu and r.sig in (SIGFPE, SIGILL)) else 0
         r.pc = ((pc - back - starts[n]) & M64) // 4
         r.mem = data[base + n * MEM_SIZE:base + (n + 1) * MEM_SIZE]
@@ -116,9 +116,9 @@ def _parse(data, cases, starts, qemu):
 
 
 class Engines:
-    def __init__(self, workdir, axprun=None, qemu='qemu-alpha', cpu='ev67', implver=2, features=0x107):
+    def __init__(self, workdir, caserun=None, qemu='qemu-alpha', cpu='ev67', implver=2, features=0x107):
         self.workdir = workdir
-        self.axprun = axprun
+        self.caserun = caserun
         self.qemu = qemu
         self.cpu, self.implver, self.features = cpu, implver, features
         os.makedirs(workdir, exist_ok=True)
@@ -137,7 +137,7 @@ class Engines:
                                                  stdout=open(stem + '.qemu', 'wb'))
             if 'axp' in which:
                 write_blob(image, stem + '.blob')
-                procs['axp'] = subprocess.Popen([self.axprun, stem + '.blob', str(self.implver),
+                procs['axp'] = subprocess.Popen([self.caserun, stem + '.blob', str(self.implver),
                                                  str(self.features)], stdout=open(stem + '.axp', 'wb'))
             for w, p in procs.items():
                 try:

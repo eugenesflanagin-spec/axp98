@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$1
 src=${AXP_SRC:-$here/../src}
 mkdir -p "$out"
-rm -f "$out"/axprun "$out"/host_tests "$out"/pe_run
+rm -f "$out"/caserun "$out"/host_tests "$out"/pe_run
 if [ ! -e "$src/interp.c" ]; then
     echo "no engine in $src" >&2
     exit 3
@@ -25,7 +25,7 @@ cc=${CC:-gcc}
 flags="-std=gnu11 -O2 -g -Wall -Wextra ${CFLAGS:-}"
 rm -f "$out/no-fp"
 if [ "$(basename "$fp")" = fp_stub.c ]; then touch "$out/no-fp"; fi      # for run-all.sh
-$cc $flags -I"$here/../include" -I"$src" -o "$out/axprun" "$here/compare/axprun.c" "${engine[@]}" -lm
+$cc $flags -I"$here/../include" -I"$src" -o "$out/caserun" "$here/compare/caserun.c" "${engine[@]}" -lm
 if [ -e "$here/directed/host_tests.c" ]; then
     python3 "$here/directed/make_code.py" "$out/guest_code.h"
     $cc $flags -I"$here/../include" -I"$out" -o "$out/host_tests" "$here/directed/host_tests.c" "${engine[@]}" -lm -lpthread

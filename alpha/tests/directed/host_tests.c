@@ -217,6 +217,105 @@ static void test_reentry(void)
     EQUAL("stq_c after a host call stores nothing", d[0], 5);
 }
 
+/* ---- the reservation, seen by a host that looks in between ------------------------------------------------- */
+
+static void test_pairs(void)
+{
+    /* load and store offset in the block, offset of the quadword that the host changes (-1: none), expected result */
+    static const struct { uint64_t pc; int load, store, change, ok; } t[] = {
+        { G_pair_qq, 0, 0, -1, 1 }, { G_pair_qq, 0, 0, 0, 0 }, { G_pair_qq, 8, 8, 8, 0 },
+        { G_pair_qq, 0, 8, -1, 1 }, { G_pair_qq, 0, 8, 8, 0 }, { G_pair_qq, 0, 8, 0, 0 }, { G_pair_qq, 8, 0, -1, 1 },
+        { G_pair_qq, 8, 16, -1, 0 }, { G_pair_qq, 16, 8, -1, 0 },
+        { G_pair_ll, 4, 4, -1, 1 }, { G_pair_ll, 4, 4, 0, 0 }, { G_pair_ll, 0, 4, -1, 1 }, { G_pair_ll, 4, 8, -1, 1 },
+        { G_pair_ll, 12, 0, -1, 1 }, { G_pair_ll, 12, 0, 0, 0 }, { G_pair_ll, 12, 16, -1, 0 },
+        { G_pair_ql, 0, 4, -1, 1 }, { G_pair_ql, 0, 12, -1, 1 }, { G_pair_ql, 0, 12, 8, 0 },
+    };
+    uint64_t *d = (uint64_t *)(DATA + 0x400);
+    axp_run_params one = normal;
+
+    one.max_insns = 1;
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        uint64_t want[4];
+        axp_cpu cpu;
+        for (int k = 0; k < 4; k++) d[k] = 0x8000000180000001ull * (unsigned)(k + 1);
+        start(&cpu, 0, t[i].pc);
+        cpu.r[AXP_A0] = DATA + 0x400 + (unsigned)t[i].load;
+        cpu.r[AXP_A0 + 1] = DATA + 0x400 + (unsigned)t[i].store;
+        cpu.r[2] = 0x1122334455667788;
+        EQUAL("pair: limit after the load", axp_run(&cpu, &one, NULL), AXP_STOP_LIMIT);
+        if (t[i].change >= 0) __atomic_fetch_xor(&d[t[i].change / 8], 0x100000001ull, __ATOMIC_SEQ_CST);
+        memcpy(want, d, sizeof want);
+        if (t[i].ok) memcpy((char *)want + t[i].store, &cpu.r[2], t[i].pc == G_pair_qq ? 8 : 4);
+        EQUAL("pair: end", axp_run(&cpu, &normal, NULL), AXP_STOP_ADDRESS);
+        EQUAL("pair: result of STx_C, test", cpu.r[2] << 32 | i, (uint64_t)t[i].ok << 32 | i);
+        check(!memcmp(d, want, sizeof want), "pair: memory", i, i);
+    }
+}
+
+/* ---- alignment and trap helpers -------------------------------------------------------------------------- */
+
+static void test_alignment(void)
+{
+    axp_run_params strict = normal;
+    axp_cpu cpu;
+    uint32_t info;
+
+    strict.flags = AXP_RUN_ALIGN_TRAPS;
+    for (uint64_t pc = G_misaligned; pc < G_misaligned_end; pc += 4) {
+        int locked = pc >= G_misaligned_end - 16;
+        memset((void *)(DATA + 0x400), 0x11, 32);
+        for (int mode = 0; mode < 2; mode++) {
+            start(&cpu, 0, pc);
+            cpu.r[AXP_A0] = DATA + 0x401;
+            axp_cpu before = cpu;
+            axp_run_params p = mode ? strict : normal;
+            p.max_insns = 1;
+            axp_stop why = axp_run(&cpu, &p, &info);
+            if (!mode && !locked) {
+                EQUAL("misaligned access is completed", why, AXP_STOP_LIMIT);
+                continue;
+            }
+            EQUAL("misaligned access stops", why, AXP_STOP_UNALIGNED);
+            EQUAL("misaligned: pc", cpu.pc, pc);
+            EQUAL("misaligned: instruction", info, *(uint32_t *)pc);
+            check(!memcmp(cpu.r, before.r, sizeof cpu.r) && !memcmp(cpu.f, before.f, sizeof cpu.f) &&
+                  cpu.icount == before.icount, "misaligned: registers unchanged", pc, pc);
+        }
+    }
+    start(&cpu, 0, G_misaligned_end);
+    cpu.r[AXP_A0] = DATA + 0x401;
+    EQUAL("byte, LDQ_U and r31 accesses are never misaligned", axp_run(&cpu, &strict, &info), AXP_STOP_ADDRESS);
+}
+
+static void test_traps(void)
+{
+    axp_cpu cpu;
+    uint32_t info = 0, ints, fps;
+
+    start(&cpu, 0, G_fp_trap);                    /* overflow of S_floating with /SU and no disable bits */
+    cpu.f[1] = cpu.f[2] = 0x47EFFFFFE0000000ull;
+    cpu.r[AXP_A0] = 1ull << 63;
+    EQUAL("FP overflow stops", axp_run(&cpu, &normal, &info), AXP_STOP_ARITH);
+    EQUAL("FP overflow: pc", cpu.pc, G_fp_trap);
+    EQUAL("FP overflow: instruction", info, *(uint32_t *)G_fp_trap);
+    EQUAL("FP overflow: result is written", cpu.f[3], 0x7FF0000000000000ull);
+    EQUAL("FP overflow: summary", cpu.exc_summary & (AXP_EXC_SWC | AXP_EXC_OVF), AXP_EXC_SWC | AXP_EXC_OVF);
+    axp_trap_registers(info, &ints, &fps);
+    EQUAL("FP overflow: register masks", (uint64_t)fps << 32 | ints, 1ull << 35);
+    cpu.pc += 4;
+    EQUAL("integer overflow stops", axp_run(&cpu, &normal, &info), AXP_STOP_ARITH);
+    EQUAL("integer overflow: summary", cpu.exc_summary, AXP_EXC_IOV);
+    EQUAL("integer overflow: result is written", cpu.r[AXP_V0], 0);
+    axp_trap_registers(info, &ints, &fps);
+    EQUAL("integer overflow: register masks", (uint64_t)fps << 32 | ints, 1);
+    cpu.pc += 4;
+    EQUAL("continue after both traps", axp_run(&cpu, &normal, &info), AXP_STOP_ADDRESS);
+
+    EQUAL("trap without /S is always wanted", axp_nt_trap_wanted(AXP_EXC_OVF, 0), 1);
+    EQUAL("masked /S trap", axp_nt_trap_wanted(AXP_EXC_SWC | AXP_EXC_OVF, 0x3E & ~AXP_EXC_OVF), 0);
+    EQUAL("enabled /S trap", axp_nt_trap_wanted(AXP_EXC_SWC | AXP_EXC_OVF, AXP_EXC_OVF), 1);
+}
+
 /* ---- stops ---------------------------------------------------------------------------------------------- */
 
 static void test_stops(void)
@@ -346,6 +445,9 @@ int main(int argc, char **argv)
     map(STACK, 0x40000);
     map(PAGE - 0x1000, 0x2000);
     test_stops();
+    test_pairs();
+    test_alignment();
+    test_traps();
     test_reentry();
     test_fault();
     test_threads(rounds);

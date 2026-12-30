@@ -1,8 +1,8 @@
 /* axp98 - runs a table of test cases in the axp98 engine; the counterpart of runner.s
  * axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
  *
- * axprun FILE.blob IMPLVER FEATURES > results
- * axprun --disasm < words > text       one line for each 32-bit word, pc = 0x1000
+ * caserun FILE.blob IMPLVER FEATURES > results
+ * caserun --disasm < words > text       one line for each 32-bit word, pc = 0x1000
  * The blob format is described in axpimage.py. The block at INFO tells where the cases are; engines.py writes it.
  */
 #define _GNU_SOURCE
@@ -71,7 +71,7 @@ int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "--disasm")) return disassemble();
     if (argc != 4) {
-        fprintf(stderr, "usage: axprun FILE.blob IMPLVER FEATURES\n");
+        fprintf(stderr, "usage: caserun FILE.blob IMPLVER FEATURES\n");
         return 2;
     }
     load_blob(argv[1]);
@@ -103,6 +103,7 @@ int main(int argc, char **argv)
             case AXP_STOP_ILLEGAL: result = R_ILL; break;
             case AXP_STOP_ARITH:   result = R_ARITH; break;
             case AXP_STOP_LIMIT:   result = R_LIMIT; break;
+            case AXP_STOP_UNALIGNED: result = R_BUS; break;
             default:               result = R_ODD; break;
         }
         memcpy(out, cpu.r, 31 * 8);

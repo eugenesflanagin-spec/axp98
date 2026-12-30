@@ -48,16 +48,16 @@ else
     step programs python3 "$here/programs/build.py" "$out/programs"
 fi
 step build "$here/build.sh" "$out"
-if [ -x "$out/axprun" ]; then
-    step disassembler python3 "$here/compare/disasm_test.py" "$out/axprun"
+if [ -x "$out/caserun" ]; then
+    step disassembler python3 "$here/compare/disasm_test.py" "$out/caserun"
     step host-tests "$out/host_tests" $rounds
     [ -x "$out/pe_run" ] && step engine-pe python3 "$here/programs/build.py" "$out/programs" --engine "$out/pe_run"
     if [ $have_qemu = 1 ]; then
-        step directed python3 "$here/directed/directed.py" --work "$out" --axprun "$out/axprun"
+        step directed python3 "$here/directed/directed.py" --work "$out" --caserun "$out/caserun"
         nofp=()
         [ -e "$out/no-fp" ] && nofp=(--no-fp)
         for ((j = 0; j < jobs; j++)); do
-            python3 "$here/compare/compare.py" --work "$out" --axprun "$out/axprun" --seconds $seconds \
+            python3 "$here/compare/compare.py" --work "$out" --caserun "$out/caserun" --seconds $seconds \
                 --seed $((seed + j * 1000000)) "${nofp[@]}" >"$out/compare$j.log" 2>&1 &
             pids[j]=$!
         done

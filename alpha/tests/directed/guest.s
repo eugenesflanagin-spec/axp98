@@ -135,3 +135,43 @@ patched:
 endless:
         addq v0, #1, v0
         br endless
+
+; one LDx_L at a0 and one STx_C at a1 (value t1), run in two pieces by the host
+pair_qq:
+        ldq_l t0, 0(a0)
+        stq_c t1, 0(a1)
+        ret
+pair_ll:
+        ldl_l t0, 0(a0)
+        stl_c t1, 0(a1)
+        ret
+pair_ql:
+        ldq_l t0, 0(a0)
+        stl_c t1, 0(a1)
+        ret
+misaligned:
+        ldwu t0, 0(a0)
+        ldl t0, 0(a0)
+        ldq t0, 0(a0)
+        stw t0, 0(a0)
+        stl t0, 0(a0)
+        stq t0, 0(a0)
+        lds f1, 0(a0)
+        ldt f1, 0(a0)
+        sts f1, 0(a0)
+        stt f1, 0(a0)
+        ldl_l t0, 0(a0)
+        ldq_l t0, 0(a0)
+        stl_c t0, 0(a0)
+        stq_c t0, 0(a0)
+misaligned_end:
+        ldbu t0, 0(a0)
+        ldq_u t0, 0(a0)
+        stb t0, 0(a0)
+        stq_u t0, 0(a0)
+        ldl zero, 0(a0)
+        ret
+fp_trap:
+        adds/su f1, f2, f3
+        addq/v a0, a0, v0
+        ret

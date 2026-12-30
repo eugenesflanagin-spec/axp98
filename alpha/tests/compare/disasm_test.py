@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # axp98 - test of the engine's disassembler with our assembler
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
-"""disasm_test.py AXPRUN     Two checks: the text of every known encoding assembles back to the same word, and the
+"""disasm_test.py CASERUN     Two checks: the text of every known encoding assembles back to the same word, and the
 disassembler knows exactly the function codes that the manual's tables list."""
 import os
 import struct
@@ -16,17 +16,17 @@ import test_asm
 PC = 0x1000
 
 
-def disassemble(axprun, words):
-    r = subprocess.run([axprun, '--disasm'], input=struct.pack('<%dI' % len(words), *words), stdout=subprocess.PIPE)
+def disassemble(caserun, words):
+    r = subprocess.run([caserun, '--disasm'], input=struct.pack('<%dI' % len(words), *words), stdout=subprocess.PIPE)
     if r.returncode == 3:
         return None
     return r.stdout.decode().splitlines()
 
 
 def main():
-    axprun = sys.argv[1]
+    caserun = sys.argv[1]
     words = [w for _, w in list(test_asm.table()) + test_asm.WORDS]
-    texts = disassemble(axprun, words)
+    texts = disassemble(caserun, words)
     if texts is None:
         print('disassembler: not in this build')
         return 0
@@ -48,7 +48,7 @@ def main():
              if w >> 26 in (0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x1C)}
     probe = [(op, fn) for op in (0x10, 0x11, 0x12, 0x13, 0x1C) for fn in range(0x80)]
     probe += [(op, fn) for op in (0x14, 0x15, 0x16, 0x17) for fn in range(0x800)]
-    for (op, fn), t in zip(probe, disassemble(axprun, [op << 26 | 31 << 21 | 31 << 16 | fn << 5 | 3
+    for (op, fn), t in zip(probe, disassemble(caserun, [op << 26 | 31 << 21 | 31 << 16 | fn << 5 | 3
                                                        for op, fn in probe])):
         if ((op, fn) in known) == t.startswith('.long'):
             bad += 1

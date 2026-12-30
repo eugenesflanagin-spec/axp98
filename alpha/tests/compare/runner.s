@@ -65,7 +65,7 @@ run:    li t0, N_CASES
         beq t0, finish
         la s1, current
         stq s0, 0(s1)
-        clr a0                          ; ITIMER_REAL, 0.3 seconds for each case
+        mov 1, a0                       ; ITIMER_VIRTUAL, 40 ms of processor time for each case
         la a1, limit
         clr a2
         li v0, SYS_setitimer
@@ -109,12 +109,12 @@ failed: li a0, 3
 current:
         .quad 0
 signals:
-        .long 4, 5, 8, 10, 11, 14, 0    ; ILL TRAP FPE BUS SEGV ALRM
+        .long 4, 5, 8, 10, 11, 26, 0    ; ILL TRAP FPE BUS SEGV VTALRM
         .align 3
 action: .quad handler
         .quad 1 + 8                     ; SA_ONSTACK, SA_NODEFER
         .quad 0
-limit:  .quad 0, 0, 0, 300000
+limit:  .quad 0, 0, 0, 40000
 altstack:
         .quad stack
         .quad 0

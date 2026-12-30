@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # axp98 - directed tests with expected values worked out from the manual
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
-"""directed.py --work DIR [--axprun PATH]
+"""directed.py --work DIR [--caserun PATH]
 
-Every test runs under qemu-alpha, which checks the expected values, and in our engine if --axprun is given.
+Every test runs under qemu-alpha, which checks the expected values, and in our engine if --caserun is given.
 A register or memory quadword that a test does not mention must keep its value. r16 points at scratch memory.
 """
 import argparse
@@ -13,7 +13,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'compare'))
-from engines import (MEM_MID, MEM_SIZE, SIGFPE, SIGILL, SIGNAMES, SIGSEGV, SIGTRAP, Case, Engines)
+from engines import (MEM_MID, MEM_SIZE, SIGBUS, SIGFPE, SIGILL, SIGNAMES, SIGSEGV, SIGTRAP, Case, Engines)
 from axpasm import Assembler
 
 M64 = (1 << 64) - 1
@@ -201,7 +201,12 @@ def locked():
     yield Test('ldl_l, stl_c 4 bytes further', 'ldl_l r1, 0(r16)|mov 9, r2|stl_c r2, 4(r16)', mem={0: 7},
                want={'r1': 7, 'r2': 1}, want_mem={0: 0x900000007}, only='axp')
     yield Test('ldq_l, stq_c 8 bytes further', 'ldq_l r1, 0(r16)|mov 9, r2|stq_c r2, 8(r16)', mem={0: 7, 8: 8},
-               want={'r1': 7, 'r2': 1}, want_mem={8: 9}, only='axp', note=True)
+               want={'r1': 7, 'r2': 1}, want_mem={8: 9}, only='axp')
+
+
+    for op, at in (('ldl_l', 2), ('ldq_l', 4), ('stl_c', 1), ('stq_c', 4)):
+        yield Test('misaligned ' + op, 'mov 1, r7|%s r1, %d(r16)' % (op, at), want={'r7': 1}, stop=SIGBUS, at=1,
+                   only='axp' if op.startswith('st') else None)     # qemu: no reservation, so the store just fails
 
 
 def jumps():
@@ -300,15 +305,15 @@ CPUS = {'ev67': (2, 0x107), 'ev4': (0, 0)}
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--work', required=True)
-    ap.add_argument('--axprun')
+    ap.add_argument('--caserun')
     args = ap.parse_args()
     tests = [t for part in (values(), unaligned(), overflow(), faults(), locked(), jumps(), missing())
              for t in part]
     bad = 0
-    for engine in ('qemu', 'axp') if args.axprun else ('qemu',):
+    for engine in ('qemu', 'axp') if args.caserun else ('qemu',):
         ran = failed = 0
         for cpu, (implver, features) in CPUS.items():
-            eng = Engines(args.work, args.axprun, cpu=cpu, implver=implver, features=features)
+            eng = Engines(args.work, args.caserun, cpu=cpu, implver=implver, features=features)
             group = [t for t in tests if t.cpu == cpu and t.only in (None, engine)]
             cases = [t.case() for t in group]
             for t, c, r in zip(group, cases, eng.run(cases, which=(engine,))[engine]):
