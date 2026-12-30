@@ -10,7 +10,7 @@ flags=(-target alpha-windows --no-default-config -O2 -fno-strict-aliasing -w -D_
        -I"$build/include" -I"$src/include" -I"$src/include/msvcrt")
 lib() { echo "dlls/$1/alpha-windows/lib$1.a"; }
 one() {
-    clang "${flags[@]}" $3 -c "$here/probe.c" -o "$out/$1.o"
+    clang "${flags[@]}" "${@:3}" -c "$here/probe.c" -o "$out/$1.o"
     (cd "$build" && tools/winegcc/winegcc -o "$out/$1.exe" --wine-objdir . --cc-cmd=clang -b alpha-windows "$2" "$out/$1.o" \
         "$(lib user32)" libs/winecrt0/alpha-windows/libwinecrt0.a libs/compiler-rt/alpha-windows/libcompiler-rt.a \
         "$(lib msvcrt)" "$(lib kernel32)" "$(lib ntdll)" --no-default-config)

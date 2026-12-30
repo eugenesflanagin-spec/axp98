@@ -8,8 +8,9 @@ out=${1:-$here}
 cc=${CC:-x86_64-w64-mingw32-gcc}
 mkdir -p "$out"
 # No C library: the file must depend on nothing but kernel32 and user32. No time stamp, so that every build is equal.
+# shellcheck disable=SC2054  # the comma belongs to the option
 flags=(-Os -Wall -Wextra -Werror -ffreestanding -fno-asynchronous-unwind-tables -fno-stack-protector -mno-stack-arg-probe
-       -nostdlib -s -Wl,-e,start -Wl,--no-insert-timestamp)
+       -nostdlib -s -e start -Wl,--no-insert-timestamp)
 "$cc" "${flags[@]}" -mconsole -o "$out/axpcon.exe" "$here/axpcon.c" -lkernel32
 "$cc" "${flags[@]}" -mwindows -DAXPWIN -o "$out/axpwin.exe" "$here/axpcon.c" -luser32 -lkernel32
 echo "$out/axpcon.exe $out/axpwin.exe"

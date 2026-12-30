@@ -24,7 +24,7 @@ SOURCE = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(SOURCE, "src")]
 
 import builders as b  # noqa: E402
-from axp98 import cli, libs, peinfo, ui  # noqa: E402
+from axp98 import cli, libs, peinfo, result, settings, ui  # noqa: E402
 
 DIALOG = """#!/usr/bin/env python3
 import json, os, sys
@@ -110,6 +110,21 @@ class Texts(unittest.TestCase):
                     r'(?:Stop|tell|Busy)\(\s*"([a-z0-9-]+)"', source):
                 self.assertIn(word, texts)
         self.assertEqual(set(texts) - used, set(), "texts without use")
+
+    def test_document_names_every_setting_and_code(self):
+        with open(os.path.join(SOURCE, "../docs/settings.md"),
+                  encoding="utf-8") as file:
+            page = file.read()
+        for key in settings.KEYS:
+            self.assertIn("| `%s` |" % key, page)
+        for values in settings.CHOICES.values():
+            for value in values:
+                self.assertIn("`%s`" % value, page)
+        for code in (result.REFUSED, result.NOT_READY, result.STOPPED,
+                     result.ENGINE):
+            self.assertIn("| %d |" % code, page)
+        for code in (result.ENGINE_DEFECT, result.ENGINE_DEFECT_OLD):
+            self.assertIn("| `%08X` |" % code, page)
 
     def test_strange_names_stay_on_one_line(self):
         self.assertEqual(ui.shown("a\nb\x1b[1m\u202ec").count("\n"), 0)
@@ -866,6 +881,19 @@ class Options(Scratch):
                     if "registry" in one]
         self.assertEqual(len(registry), 3)
         self.assertIn('"Version"=-', registry[2])
+
+    def test_lists_are_added(self):
+        path = self.program()
+        for name in ("one", "two", "three"):
+            os.makedirs(self.home + "/more/" + name)
+        self.write(self.home + "/config/axp98/alpha.ini",
+                   "[run]\nshare = %s/more/one\n" % self.home)
+        self.write(self.home + "/config/axp98/programs/%s.ini" %
+                   peinfo.sha256(path),
+                   "[run]\nshare = %s/more/two\n" % self.home)
+        self.start("--share", self.home + "/more/three", path)
+        self.assertEqual(self.calls()[-1]["drives"],
+                         ["c:", "d:", "e:", "f:", "g:"])
 
     def test_wrong_values(self):
         path = self.program()
