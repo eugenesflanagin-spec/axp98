@@ -276,6 +276,8 @@ def colours(im):
 
 
 def compare(name, text, alpha, i386, masks=(), limit=0):
+    if masks:
+        text += ', except the strip %s that has a check of its own' % (tuple(masks),)
     n, box, same = differ(alpha, i386, masks)
     if PLANT == 'picture' and alpha:
         alpha = alpha.copy()
@@ -683,15 +685,16 @@ def m07():
         check('m07.winmine.%s.clock' % arch, 'winmine, %s: its clock runs' % arch, n > 0 and box[3] < 60, '%s pixels changed in %s' % (n, box))
         p.key('alt+g'); p.key('i', pause=1)           # the level that must be there after a new start
 
-    # The Alpha program draws two lines too long, beside its counters. Its own code asks for that: at 33f6444 it takes the
-    # right edge of the frame from the frame before it (addl of 40 to the old value), the i386 program from the new one.
-    # Checked in the program's code and in a trace of LineTo. So this strip is compared separately.
+    # The Alpha program draws the frames of its smiley and its clock with a wrong right edge: two lines too many. Its own
+    # code asks for that: at 33f6444 and 33f6478 it adds the width to the edge of the frame before (registers 12 and 11,
+    # which get their new value only afterwards). A trace of LineTo agrees with it: 310 = 270 + 40 and 246 = 221 + 25,
+    # where the i386 program draws to 261 and 152. So this strip is compared separately, and must have just these lines.
     small, large = ((88, 34, 148, 60),), ((152, 34, 276, 60),)
     pics = open_both(w, 'winmine', winmine, r'^Minesweeper', masks={'start': small, 'level2': large, 'level1-again': small}, m='m07')
     if len(pics) == 2:
         for what, want in (('start', 110), ('level2', 238)):
             n, box, same = differ(pics['alpha'].get(what), pics['i386'].get(what))
-            check('m07.winmine.%s.lines' % what, 'original winmine, picture "%s": the known two lines and nothing else' % what, same and n == want, '%s pixels in %s' % (n, box))
+            check('m07.winmine.%s.lines' % what, 'original winmine, picture "%s": in the strip beside the smiley only the two lines that its own code draws' % what, same and n == want, '%s pixels in %s' % (n, box))
     exe = ORIG + '/winmine.exe'
     if os.path.exists(exe):
         w.stop()
