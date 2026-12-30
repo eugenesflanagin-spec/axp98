@@ -2,7 +2,7 @@
 
 Run Windows programs made for **DEC Alpha** and programs and games made for the **NEC PC-98** on an ordinary x86-64 Linux PC, each in its own window, without setting up an emulated computer first.
 
-> **Status: just started (December 2026). Nothing runs yet.** The project is in its research and design stage, and there is nothing to install.
+> **Status: early development (December 2026). There is nothing to install yet.** The Alpha processor engine and program loader exist, and a test tool runs simple Alpha text programs. Programs with windows do not run yet, and the PC-98 half is still being built.
 
 ## The goal
 
@@ -15,6 +15,20 @@ Double-click an old program and it opens like any other program.
 | **Idea being studied** | Let [Wine](https://www.winehq.org/) handle windows, menus and files, and translate only the program's own code | Supply the PC-98 parts in software and start a program or disk image straight into a window; try Windows programs for PC-98 in Wine first |
 
 These ideas may change as the research is finished.
+
+## What works today
+
+Tested on 30 December 2026, on one PC with an AMD Ryzen processor:
+
+| Part | State |
+|---|---|
+| Alpha processor engine (integer and IEEE floating point) | Works in its tests. Not compared with a real Alpha computer. |
+| Loader for 32-bit Alpha Windows programs and DLLs | Works in its tests, including real Windows NT 4 and Windows 2000 C libraries. |
+| Text programs, with the test tool `axprun` | `sleep`, `cat`, `wc` and `now` from the Windows NT 4 Resource Kit ran correctly. Many others stop with a message that names the Windows function they need. |
+| Programs with windows, sound or graphics | Not yet. This needs the Wine part. |
+| PC-98 programs and games | Not yet. |
+
+To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`.
 
 ## What this project will not include
 
