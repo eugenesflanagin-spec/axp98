@@ -11,6 +11,7 @@ These scripts run the desktop build of axp98's Wine in private desktop sessions 
 | `prefix.sh` | makes a fresh Windows folder for the tests |
 | `show.sh` | the original `winver` and `winmine`: display driver, window, picture, mouse, keyboard, exit code |
 | `sound.sh` | plays a tone in a program and checks what arrives at the sound server |
+| `wine-tests.sh` | runs Wine's own tests as Alpha and as i386 programs and compares the results |
 | `parts.py` | checks the finished build: is each driver there for Alpha programs and for Linux? |
 | `desktop-run.sh` | opens a program on your real desktop. Without `--yes` it only shows what it would do |
 
@@ -31,9 +32,14 @@ $box $s/session.sh none $s/prefix.sh
 $box $s/session.sh wayland $s/show.sh run/show
 $box $s/session.sh x11 $s/show.sh run/show
 $box env SOUND=1 $s/session.sh wayland $s/sound.sh /orig/sndrec32.exe /play /close @WAV
+$box $s/session.sh x11 $s/wine-tests.sh run/tests gdi32:dib opengl32:opengl
 ```
 
 `show.sh` needs `winver.exe` and `winmine.exe` from your own Windows NT 4 disc for Alpha. Without them it ends with code 77, which means skipped.
+
+## On your own desktop
+
+`desktop-run.sh PROGRAM.EXE` shows what it would do; with `--yes` it opens the program on your screen. The program is closed in: it has no network and sees none of your folders except the one it lies in, and there it can write, so use a copy. `--sound` lets it use your sound server. `--gpu` lets it use your graphics card; **this option has never been tried**. Everything else was tried only in the private sessions described here.
 
 ## What these tests do not show
 
