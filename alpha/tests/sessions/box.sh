@@ -23,10 +23,12 @@ tr -dc a-f0-9 </dev/urandom | head -c 32 >"$names/machine-id"
 for f in passwd group hosts nsswitch.conf machine-id; do opt+=(--ro-bind "$names/$f" /etc/$f); done
 trap 'rm -rf "$names"' EXIT
 mkdir -p "$AXP98_DESKTOP/run/home"
+# A core limit of 1 byte tells the kernel to make no crash record at all. Otherwise the crash reporter of the user's own
+# desktop would show a message when a program in the box crashes.
 # shellcheck disable=SC2086
-$AXP98_CAPPED bwrap --unshare-all --die-with-parent --hostname axp98-test \
+$AXP98_CAPPED prlimit --core=1:1 bwrap --unshare-all --die-with-parent --hostname axp98-test \
     --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin --symlink usr/bin /sbin \
     --proc /proc --dev /dev --tmpfs /tmp --tmpfs /home --tmpfs /var --tmpfs /run "${opt[@]}" \
     --bind "$AXP98_DESKTOP" /work --ro-bind "$here" /axp98 --chdir /work --clearenv \
     --setenv PATH /inst/bin:/usr/bin --setenv HOME /work/run/home --setenv USER axp98 --setenv LOGNAME axp98 \
-    --setenv LC_ALL C.UTF-8 --setenv TERM dumb "$@"
+    --setenv LC_ALL C.UTF-8 --setenv TERM dumb --setenv KDE_DEBUG 1 "$@"
