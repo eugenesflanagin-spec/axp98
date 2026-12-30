@@ -2,6 +2,7 @@
 # axp98 - builds the native test programs
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
 # build.sh OUTDIR     engine sources: AXP_SRC, or alpha/src beside this folder; FP source: AXP_FP (optional)
+# The engine is interp.c, fp.c or else fp_stub.c, disasm.c, and the files named in AXP_EXTRA.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
@@ -12,16 +13,18 @@ if [ ! -e "$src/interp.c" ]; then
     exit 3
 fi
 engine=("$src"/interp.c)
-for f in fp.c fp_stub.c; do
-    if [ -n "${AXP_FP:-}" ] && [ -e "$AXP_FP/$f" ]; then engine+=("$AXP_FP/$f")
-    elif [ -e "$src/$f" ]; then engine+=("$src/$f"); fi
-done
-for f in "$src"/*.c; do
-    case $(basename "$f") in interp.c|fp.c|fp_stub.c|pe*.c|main.c) ;; *) engine+=("$f") ;; esac
+fp=$src/fp_stub.c
+if [ -e "$src/fp.c" ]; then fp=$src/fp.c; fi
+if [ -n "${AXP_FP:-}" ]; then fp=$AXP_FP/fp.c; fi
+engine+=("$fp")
+for f in "$src"/disasm.c ${AXP_EXTRA:-}; do
+    if [ -e "$f" ]; then engine+=("$f"); fi
 done
 cc=${CC:-gcc}
 flags="-std=gnu11 -O2 -g -Wall -Wextra ${CFLAGS:-}"
-$cc $flags -I"$here/../include" -o "$out/axprun" "$here/compare/axprun.c" "${engine[@]}" -lm
+rm -f "$out/no-fp"
+if [ "$(basename "$fp")" = fp_stub.c ]; then touch "$out/no-fp"; fi      # for run-all.sh
+$cc $flags -I"$here/../include" -I"$src" -o "$out/axprun" "$here/compare/axprun.c" "${engine[@]}" -lm
 if [ -e "$here/directed/host_tests.c" ]; then
     python3 "$here/directed/make_code.py" "$out/guest_code.h"
     $cc $flags -I"$here/../include" -I"$out" -o "$out/host_tests" "$here/directed/host_tests.c" "${engine[@]}" -lm -lpthread

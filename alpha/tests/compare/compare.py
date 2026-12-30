@@ -155,7 +155,11 @@ def signature(c, q, a):
     at = min(q.pc, a.pc)
     here = c.extra[at].split()[0] if at < len(c.extra) else 'end'
     if q.sig == a.sig == SIGFPE and q.pc == a.pc:
-        return 'trap state of ' + here
+        state = [x.r[i] for x in (q, a) for i in range(31)]
+        changed = [i for i in range(31) if state[i] != state[31 + i]]
+        rest = q.f == a.f and q.mem == a.mem and q.fpcr == a.fpcr
+        target = c.words[q.pc] & 31 if q.pc < len(c.words) else -1
+        return ('trap result of ' if rest and changed == [target] else 'trap state of ') + here
     if q.sig != a.sig or q.pc != a.pc:
         return 'stop at %s (%s / %s)' % (here, SIGNAMES.get(q.sig), SIGNAMES.get(a.sig))
     if len(c.extra) == 1:
