@@ -212,6 +212,30 @@ class SameTitle(Case):
         self.assertTrue(copy.endswith(".d88"))
         self.assertEqual(read(copy), read(other[1]))
 
+    def test_disk_with_nothing_but_unknown_start_up_code(self):
+        """It is nearly empty, but it is not a blank disk."""
+        code = bytes([0xfb]) + bytes(range(1, 60))
+        tiny = self.file("a/tiny.hdm", code + bytes(1261568 - len(code)))
+        self.start("--no-siblings", tiny)
+        self.save(self.copy(tiny))
+        moved = self.file("b/tiny.hdm", read(tiny))
+        self.unasked(moved)
+        self.assertSaved(self.copy(moved))
+
+    def test_set_of_nothing_but_blank_disks(self):
+        one, two = [self.file("a/blank_%d.hdm" % number, bytes(1261568))
+                    for number in (1, 2)]
+        self.start("--no-siblings", one)
+        self.save(self.copy(one, "--no-siblings", one))
+        self.start(one)
+        self.assertSaved(self.copy(one, one))
+        self.assertEqual(len(self.folders()), 1)
+        # The same blank disk with a game is no reason to mix the two.
+        game = self.file("b/quest.hdm", floppy("quest", True))
+        self.start(game, two)
+        self.assertEqual(len(self.folders()), 2)
+        self.assertSaved(self.copy(one, one))
+
     def test_a_second_blank_disk_for_saves(self):
         game = self.file("a/quest.hdm", floppy("quest", True))
         blank = [self.file("a/%s.hdm" % name, bytes(1261568))

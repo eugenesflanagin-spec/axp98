@@ -126,6 +126,8 @@ def aside_name(name, why="old"):
 def _is_blank(disk, report):
     if report.names or report.start in (detect.DOS, detect.LOADER):
         return False
+    if disk.boot.translate(None, _FILLER) and not images.find_fat(disk):
+        return False              # FORMAT writes that with a file system only
     return len(disk.data[1024:].translate(None, _FILLER)) <= _FEW_BYTES
 
 

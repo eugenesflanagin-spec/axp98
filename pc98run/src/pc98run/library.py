@@ -121,7 +121,7 @@ def compare(title, opened):
             line["container_sha256"] = opened[number].container
     if not any(item.counts for item in opened):
         # Only blank or user disks: nothing but the place tells the title.
-        good = len(pairs) == len(opened) and all(
+        good = pairs and (len(pairs) == len(opened) or not left) and all(
             manifest.is_at(opened[n], line) for n, line in pairs.items())
         return Fit(title, PART, pairs) if good else None
     left = [line for line in left if manifest.counts(line)]
