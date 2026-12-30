@@ -314,6 +314,9 @@ static void test_traps(void)
     EQUAL("trap without /S is always wanted", axp_nt_trap_wanted(AXP_EXC_OVF, 0), 1);
     EQUAL("masked /S trap", axp_nt_trap_wanted(AXP_EXC_SWC | AXP_EXC_OVF, 0x3E & ~AXP_EXC_OVF), 0);
     EQUAL("enabled /S trap", axp_nt_trap_wanted(AXP_EXC_SWC | AXP_EXC_OVF, AXP_EXC_OVF), 1);
+    /* integer overflow by CVTTQ/SV has no enable bit of its own: that of INV decides */
+    EQUAL("integer overflow, INV enabled", axp_nt_trap_wanted(AXP_EXC_SWC | AXP_EXC_IOV, AXP_EXC_INV), 1);
+    EQUAL("integer overflow, INV masked", axp_nt_trap_wanted(AXP_EXC_SWC | AXP_EXC_IOV, 0x3E & ~AXP_EXC_INV), 0);
 }
 
 /* ---- stops ---------------------------------------------------------------------------------------------- */
