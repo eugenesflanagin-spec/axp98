@@ -18,7 +18,7 @@ export AXP98_PROGRAMS=/path/to/unpacked/discs # your own Alpha programs, only re
 
 `AXP98_CAPPED` can name a program that limits memory and time, `AXP98_LOCK` a lock file for heavy commands, `JOBS` the compile jobs.
 
-Needed: bubblewrap, Python 3 with Pillow, Xvfb, metacity, xdotool, xprop, xclip, ImageMagick, 7z, what Wine needs to compile, and for M0 qemu-alpha.
+Needed: bubblewrap, Python 3 with Pillow, Xvfb, metacity, xdotool, xprop, xclip, fontconfig, ImageMagick, 7z, what Wine needs to compile, and for M0 qemu-alpha.
 
 ## Exit code and result
 
@@ -47,13 +47,19 @@ The files have no path, user name or computer name in them. Pictures and logs st
 | --- | --- | --- |
 | `m00.sh` | engine without Wine | qemu-alpha, tools of the PC |
 | `m03.sh` | fresh Windows folder, a program with only `ntdll`, a moved DLL | i386 build of the same source |
-| `m04.sh` | original `cat`, `wc`, `sleep`, `wait` | our test tool `axprun`, byte for byte |
+| `m04.sh` | the builder's scripts `console.sh` and `system.sh`; original `cat`, `wc`, `sleep`, `wait`; your own `msvcrt.dll`; every program without relocations at its own address | our test tool `axprun`, byte for byte |
 | `m05.sh` | message box of our own program | i386 build |
 | `m07.sh` | original `winver` and `winmine` | the original i386 program in the same Wine, pixel by pixel |
-| `m08.sh` | original `calc`, `notepad`, `freecell`, `sol`, `clock` | the same |
-| `m09.sh` | threads | i386 build of the same source |
+| `m08.sh` | original `calc`, `notepad`, `freecell`, `sol`, `clock`, `charmap`, and `cmd` with a script | the same |
+| `m09.sh` | the builder's tests for threads, faults, unwinding, C++ exceptions and the C library | i386 build of the same source (threads) |
 
 For `sol` and `clock` both programs get the same date and time, so that they deal the same cards and show the same time. M3 makes the Windows folder (prefix); every other script works on its own copy of it, so run `m03.sh` first.
+
+What to know when you read the results:
+
+- `winmine` for Alpha draws two lines more than the i386 program, beside its smiley. The cause is in the original program: it takes the edge of a frame from the frame before. The script compares that strip separately and allows only these two lines.
+- `charmap` goes through all fonts of the PC when it starts. With thousands of fonts the Alpha program needs minutes until its window appears. The time is in `values`. M8 needs up to 10 minutes then; give `AXP98_CAPPED` enough time (`CAP_TIME=1200`).
+- `AXP98_CLICK_MINUTES=30 ./m07.sh` is the long run of M7. Without it one minute is played, and the long run is reported as skipped.
 
 ## Tests of the tests
 

@@ -402,7 +402,7 @@ def m04():
     # 1. the scripts of the builder, unchanged, from the judged commit
     def builder(name, script, want, form, *args, **env):
         p = subprocess.run(['bash', BUILDER + '/' + script, *args], env=dict(w.env, WINE=WINE, WINESERVER=SERVER, **env), capture_output=True, text=True, cwd='/work/run/bin')
-        with open(OUT + '/%s.log' % script, 'w') as f:
+        with open(OUT + '/%s.log' % name, 'w') as f:
             f.write(p.stdout + p.stderr)
         m = re.findall(form, p.stdout)
         got = tuple(map(int, m[-1])) if m else None
@@ -416,6 +416,12 @@ def m04():
         w.stop()
         builder('system', 'system.sh', 15, r'system: (\d+) of (\d+) passed', OWN='/tmp/crt')
         w.stop()
+
+    if have('m04.libs', "the builder's script libs.sh, 10 checks", '/work/run/bin/libs.exe'):
+        builder('libs', 'libs.sh', 10, r'(\d+) of (\d+) passed')
+        skip('m04.libs-video', "the video part of the builder's script libs.sh", 'no video is made here')
+    if have('m04.stack', "the builder's stack walk", '/work/run/bin/stack.exe'):
+        builder('stack', 'rules.sh', 5, r'(\d+) of (\d+) from the recursive function: passed', 'stack')
 
     # 2. the same programs beside our test tool, byte for byte
     def both(name, text, exe, *args, stdin=None):
