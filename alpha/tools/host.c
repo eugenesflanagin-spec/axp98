@@ -654,7 +654,7 @@ int host_call(host *h, uint32_t function, unsigned nargs, const uint64_t *args, 
     h->cpu.r[AXP_RA] = h->thunks;
     h->cpu.pc = function;
     for (unsigned i = 0; i < nargs; i++) {
-        if (i < 6) h->cpu.r[AXP_A0 + i] = args[i];
+        if (i < 6) h->cpu.r[AXP_A0 + i] = h->cpu.f[16 + i] = args[i];
         else memcpy(host_ptr((uint32_t)sp + 8 * (i - 6)), &args[i], 8);
     }
     if (setjmp(h->leave)) {
@@ -667,6 +667,7 @@ int host_call(host *h, uint32_t function, unsigned nargs, const uint64_t *args, 
     current = h;
     run_until_return(h, sp);
     if (result) *result = h->cpu.r[AXP_V0];
+    h->float_result = h->cpu.f[0];
     memcpy(h->leave, outer, sizeof(outer));
     h->running = was_running;
     uint64_t icount = h->cpu.icount, fpcr = h->cpu.fpcr;     /* these belong to the thread, not to the call */
