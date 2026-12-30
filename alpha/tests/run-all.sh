@@ -48,9 +48,10 @@ else
     step programs python3 "$here/programs/build.py" "$out/programs"
 fi
 step build "$here/build.sh" "$out"
-if [ -x "$out/axprun" ] && [ $failed = 0 ]; then
+if [ -x "$out/axprun" ]; then
     step disassembler python3 "$here/compare/disasm_test.py" "$out/axprun"
     step host-tests "$out/host_tests" $rounds
+    [ -x "$out/pe_run" ] && step engine-pe python3 "$here/programs/build.py" "$out/programs" --engine "$out/pe_run"
     if [ $have_qemu = 1 ]; then
         step directed python3 "$here/directed/directed.py" --work "$out" --axprun "$out/axprun"
         nofp=()

@@ -8,6 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$1
 src=${AXP_SRC:-$here/../src}
 mkdir -p "$out"
+rm -f "$out"/axprun "$out"/host_tests "$out"/pe_run
 if [ ! -e "$src/interp.c" ]; then
     echo "no engine in $src" >&2
     exit 3
@@ -28,4 +29,8 @@ $cc $flags -I"$here/../include" -I"$src" -o "$out/axprun" "$here/compare/axprun.
 if [ -e "$here/directed/host_tests.c" ]; then
     python3 "$here/directed/make_code.py" "$out/guest_code.h"
     $cc $flags -I"$here/../include" -I"$out" -o "$out/host_tests" "$here/directed/host_tests.c" "${engine[@]}" -lm -lpthread
+fi
+if [ -e "$src/peload.c" ]; then
+    $cc $flags -I"$here/../include" -I"$src" -o "$out/pe_run" "$here/directed/pe_run.c" "$src/peload.c" \
+        $([ -e "$src/lowmem.c" ] && echo "$src/lowmem.c") "${engine[@]}" -lm
 fi

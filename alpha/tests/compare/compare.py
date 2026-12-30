@@ -215,7 +215,9 @@ def fp_check(c, q, a, tot):
     if a.sig == SIGILL and q.sig != SIGILL:
         tot.fp['not implemented in the engine'] += 1
         return
-    model = fpmodel.evaluate(name, c.f[1], c.f[2], c.fpcr)
+    fa, fb, fc = c.name
+    va, vb = (0 if i == 31 else c.f[i] for i in (fa, fb))
+    model = fpmodel.evaluate(name, va, vb, c.fpcr)
     # not compared: FPCR<63>, which qemu 11.2.0 leaves out, and the UNPREDICTABLE result of a trapping operate
     if q.sig == a.sig == SIGFPE:
         q.f = a.f
@@ -227,7 +229,7 @@ def fp_check(c, q, a, tot):
             return None
         if model.trap:
             return r.sig == SIGFPE
-        return r.sig == SIGTRAP and r.f[2 + 1] == model.value
+        return r.sig == SIGTRAP and r.f[fc] == model.value and r.f[:fc] + r.f[fc + 1:] == c.f[:fc] + c.f[fc + 1:]
     ok_a, ok_q = right(a), right(q)
     kind = 'same' if same else 'differ'
     if ok_a is False:
@@ -244,7 +246,7 @@ def fp_check(c, q, a, tot):
         n, text = tot.fp_samples.get(key, (0, None))
         if text is None:
             text = '%s fa=%016x fb=%016x fpcr=%016x: qemu %s %016x fpcr %016x; engine %s %016x fpcr %016x%s' % (
-                name, c.f[1], c.f[2], c.fpcr, SIGNAMES[q.sig], q.f[3], q.fpcr, SIGNAMES.get(a.sig), a.f[3], a.fpcr,
+                c.extra[0], va, vb, c.fpcr, SIGNAMES[q.sig], q.f[fc], q.fpcr, SIGNAMES.get(a.sig), a.f[fc], a.fpcr,
                 '' if model is None else '; model ' + ('trap' if model.trap else '%016x' % model.value))
         tot.fp_samples[key] = n + 1, text
 

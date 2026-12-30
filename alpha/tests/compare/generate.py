@@ -372,6 +372,7 @@ def fp_case(rng, name, fpcr):
     base = name.partition('/')[0]
     single = base in ('adds', 'subs', 'muls', 'divs', 'sqrts', 'cvtst')
     f = [fvalue(rng) for _ in range(31)]
+    fa, fb, fc = rng.choice(((1, 2, 3), (1, 2, 3), (1, 2, 1), (1, 2, 2), (1, 1, 3), (1, 1, 1), (31, 2, 3), (1, 31, 3)))
     if single:
         f[1], f[2] = svalue(rng), svalue(rng)
     elif base == 'cvtlq':
@@ -380,4 +381,8 @@ def fp_case(rng, name, fpcr):
         f[2] = value(rng)
     elif base == 'cvtts' and rng.random() < 0.5:
         f[2] = (svalue(rng) + rng.choice((-1, 0, 1, 0x10000000, 0xFFFFFFF, 0x10000001))) & M64
-    return case([fopr(name, 1, 2, 3)], [0] * 31, f, fpcr=fpcr)
+    if fb == 1:
+        f[1] = f[2]
+    c = case([fopr(name, fa, fb, fc)], [0] * 31, f, fpcr=fpcr)
+    c.name = fa, fb, fc
+    return c
