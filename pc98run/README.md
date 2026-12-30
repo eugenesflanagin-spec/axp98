@@ -71,12 +71,16 @@ pc98run knows a title by **all its disks**, not by the first one. For each disk 
 | The same disks, in any order, from any place | The same title with its saves |
 | Only some of the disks, or more disks of the same set | The same title. New disks are added. |
 | A set that shares some disks with another one but differs in others, such as a translated and an original version | Two titles with two sets of saves |
+| A disk of which two versions lie in one folder, such as `game_1.hdm` and `game_1_en.hdm` | Only the version that you opened is used. If you opened a disk that both versions share, the one with the plain name is used. A message names the file that was left out. |
+| A disk that belongs to two titles, alone | If only one of the titles has saves, that one is used, with a message. If both have saves, pc98run asks. |
 | Some disks of a known title, but all from another place | pc98run asks whether it is the same title |
 | A file that has other contents than before | pc98run asks whether it is still the same title |
 
 Blank disks and user disks do not count in this comparison, because many titles can share them. Each title has its own copy of such a disk.
 
-pc98run remembers the answer. `--choose-saves` asks again. If nobody can be asked, because pc98run was not started in a terminal and PySide6 is missing, or because of `--no-ask`, the disks get saves of their own for the time being. The message names the earlier folder, and the question comes at the next start that can ask it. If you cancel the question, nothing is started.
+Two versions of one disk in the same folder are known by their names only: the names are the same except for a word such as `en`, `eng`, `jp` or `[T-En]`, or for any note behind `Disk 1`. With other names, put each version in a folder of its own, or name the disks yourself and add `--no-siblings`. If you name two versions together, they are a title of their own.
+
+pc98run remembers the answer. `--choose-saves` asks again. It also offers the saves that you did not choose. If nobody can be asked, because pc98run was not started in a terminal and PySide6 is missing, or because of `--no-ask`, the disks get saves of their own for the time being. The message names the earlier folder, and the question comes at the next start that can ask it. If you saved in the meantime, the question says so. The saves that you do not choose are kept, and a message names their folder. If you cancel the question, nothing is started.
 
 ### Saves of version 0.1.0
 
@@ -84,15 +88,16 @@ Version 0.1.0 had two faults. A save made with one disk open was not found when 
 
 Version 0.1.1 reads the old folders and finds these saves:
 
-- When there are two copies of one disk, the copy that differs from the original holds the save and is used. The other copy stays in the folder with `.old-` and the date in its name.
+- When there are two copies of one disk, the copy that differs from the original holds the save and is used. The other copy stays in the folder with `.old-` and the date in its name. If it holds a save too, `--choose-saves` can bring it back.
 - When one set of disks became several titles, the title that has saves is used. The other folders stay as they are.
 - When more than one copy or title has saves, pc98run asks which one to use. If nobody can be asked, it starts nothing and names them.
+- When version 0.1.0 took two versions of one disk into one title, pc98run asks once for each version whether the saves belong to it. A title without saves goes to the version that is opened first.
 
 Nothing is deleted or mixed together. If you go back to version 0.1.0, it does not find the saves in folders that version 0.1.1 made, but they stay where they are.
 
 ### Neetan and hard disk images
 
-Neetan can change the layout of a hard disk image when it opens one, and another emulator may then not start it. This was read in its source code. So pc98run gives a hard disk image to Neetan only when you name it with `--engine neetan` or in the profile. It first keeps a copy with `.before-neetan-` and the date in its name, unless you chose `--saves original`.
+Neetan can change the layout of a hard disk image when it opens one, and another emulator may then not start it. This was read in its source code. So pc98run gives a hard disk image to Neetan only when you name it with `--engine neetan` or in the profile. If your private copy was used by another emulator before, pc98run first keeps a copy of it with `.before-neetan-` and the date in its name. A private copy that is new, or that only Neetan has used, is not copied again. With `--saves original` there is no such copy, only a warning.
 
 ## Changing disks
 
@@ -214,10 +219,11 @@ Version 0.1.1 was tested in these ways:
 
 - A test disk made for this purpose saved inside Neko kai, Neko and DOSBox-X with one disk open. All three found the save when the full set was opened.
 - Folders were made with the real version 0.1.0, both faults included, and opened with version 0.1.1. Every save was found and no copy was lost.
-- For three games, an original and a translated set that share disks were opened in both orders. They stayed two titles with two sets of saves.
+- For three games, an original and a translated set that share disks were opened in both orders. They stayed two titles with two sets of saves. This was done with each set in a folder of its own, and again with both in one folder and names such as `Quest_1.fdi` and `Quest_1_en.fdi`.
 - The three emulators were closed by their window, stopped and made to crash. Only the crash was reported as a failure.
+- The question window of PySide6 was opened on a virtual screen and answered with the keyboard.
 
-Not tested: saving inside a real game, the question window of PySide6, and Neetan.
+Not tested: saving inside a real game, and Neetan.
 
 ## Tests
 

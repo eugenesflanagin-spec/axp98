@@ -117,8 +117,8 @@ All tests in this table were run on 30 December 2026.
 | Showing what would be done, without doing it | Works | Tried by hand with small examples made for this guide. The plan was shown, nothing was started and no file was written. | [6.3](#63-what-would-happen) |
 | Starting games and programs in a window of their own | Works in some cases | 14 titles were tried with real emulators and 13 started. In 5 of them the game itself was seen running. The others got as far as a title picture, an introduction, a menu or a question. See the remarks below the table. | [6.7](#67-starting-a-title) |
 | Changing disks while a game runs | Works in some cases | One title went on correctly after a disk change in Neko Project II kai. More was not recorded. | [6.8](#68-changing-disks-while-a-game-runs) |
-| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 39 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
-| Finding your saves again, whichever disks of a title you open | Works | 51 tests with stand-ins, 0 wrong. A test disk made for the purpose also saved inside each of the three emulators and found its save again. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
+| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 45 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
+| Finding your saves again, whichever disks of a title you open | Works | 64 tests with stand-ins, 0 wrong. A test disk made for the purpose also saved inside each of the three emulators and found its save again. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Sound, game controllers, Japanese typing, copying text between windows | Not available yet (written, not tested) | No test. These things are the work of the emulators. | - |
 | Drawing with the graphics chip of your PC | Not available yet (written, not tested) | Tried only with a replacement that lets the processor draw, not with a real graphics card. | - |
 | The emulator Neetan | Not available yet (written, not tested) | `pc98run` was never tried with it. | - |
@@ -385,7 +385,7 @@ The full answer also contains folder names from your home folder and the name of
 
 ### 6.4 The emulators
 
-`pc98run` needs at least one of these. It tries them in the order of this table and takes the first one that is installed and can open the title. There is one exception: Neetan can change the inner order of a hard disk image, and another emulator may then not start it. So `pc98run` gives a hard disk image to Neetan only if you ask for it with `--engine neetan`, and keeps a copy first.
+`pc98run` needs at least one of these. It tries them in the order of this table and takes the first one that is installed and can open the title. There is one exception: Neetan can change the inner order of a hard disk image, and another emulator may then not start it. So `pc98run` gives a hard disk image to Neetan only if you ask for it with `--engine neetan`, and first keeps another copy of a private copy that a different emulator has used.
 
 | Emulator | Name for `--engine` | What it can open for `pc98run` | Tried with real titles? |
 |---------------|-----------|--------------------|---------------|
@@ -487,10 +487,10 @@ pc98run/bin/pc98run --dry-run --speed slow --sound 26k "Hello (Disk 1 of 2).fdi"
 | `--display` followed by `auto`, `x11` or `wayland` | Chooses the way to your screen, see [8.4](#84-pc-98-the-window-and-the-drawing). | The window does not open or behaves strangely. |
 | `--drawing` followed by `auto`, `gpu` or `software` | Chooses who draws the picture, see [8.4](#84-pc-98-the-window-and-the-drawing). | The picture is damaged, or drawing is slow. |
 | `--drives` followed by one or two numbers, such as `1,3` | Puts these disks of the title into the drives at the start. Without it, the first two. DOSBox-X uses only the first number. | A game needs other disks than the first two when it starts. |
-| `--no-siblings` | Uses only the disks that you named. "Siblings" are the other disks of the same title. | `pc98run` takes a disk that belongs to another game. |
+| `--no-siblings` | Uses only the disks that you named. "Siblings" are the other disks of the same title. | `pc98run` takes a disk that belongs to another game, or leaves out one that you need. |
 | `--remember` | Keeps the options of this start for the next time. | You have found the right options for a title. |
 | `--reset-saves` | Starts again from your originals. The old copy, with the saves in it, is kept under another name. | You want a fresh start, or the copy is damaged. |
-| `--choose-saves` | Asks which saves belong to these disks, also if you answered that before. See [9.2](#92-what-pc98run-writes-when-it-starts-a-title). | You gave the wrong answer, or a title shows the wrong saves. |
+| `--choose-saves` | Asks which saves belong to these disks, also if you answered that before. See [9.2](#92-what-pc98run-writes-when-it-starts-a-title). | You gave the wrong answer, or a title shows the wrong saves. It offers the saves that you did not choose, too. |
 | `--no-ask` | Never asks you something. It stops instead. If only the right saves are in question, the title starts with saves of its own. | You start `pc98run` from a **script**, a text file with commands that run one after the other. |
 
 ### 6.8 Changing disks while a game runs
@@ -697,9 +697,11 @@ Some people have moved these folders with the settings `XDG_CONFIG_HOME` and `XD
 
 **Which saves belong to which disks?** `pc98run` looks at all disks of a title and at what is on them. You can open the disks in any order, only some of them, or from another folder. An original and a translated version of a game are two titles, each with its own saves, even if some of their disks are the same.
 
-Sometimes this is not clear, for example when a file was changed or when only a part of the disks was moved. Then `pc98run` asks you once. For each possible title the question shows the name, how many disks hold saves, and the date of the last one. If you are not sure, choose "No": the title then starts from the beginning, and the earlier saves stay as they are. `--choose-saves` lets you choose again.
+Both versions can lie in one folder, for example `game_1.hdm`, `game_1_en.hdm` and a second disk `game_2.hdm` for both. `pc98run` then takes only the version of disk 1 that you open, and names the file that it left out. It knows the versions by their names. If the names are very different, put each version in a folder of its own.
 
-**If you used version 0.1.0:** it could happen that a save was gone when you opened more or fewer disks than before. The save was not lost, it was only in another file. Version 0.1.1 finds these saves. If there are two copies of a disk, it uses the one with the save and keeps the other one. The name of that one then ends with `.old-` and the date.
+Sometimes this is not clear, for example when a file was changed or when only a part of the disks was moved. Then `pc98run` asks you once. For each possible title the question shows the name, how many disks hold saves, and the date of the last one. If you are not sure, choose "No": the title then starts from the beginning, and the earlier saves stay as they are. `--choose-saves` lets you choose again. No answer deletes a save.
+
+**If you used version 0.1.0:** it could happen that a save was gone when you opened more or fewer disks than before. The save was not lost, it was only in another file. Version 0.1.1 finds these saves. If there are two copies of a disk, it uses the one with the save and keeps the other one. The name of that one then ends with `.old-` and the date. If both copies hold a save, it asks, and `--choose-saves` can bring the other one back.
 
 **The choices for `--saves`:**
 
@@ -742,9 +744,12 @@ axp98 has no uninstaller, because nothing is installed. Delete the project's fol
 | `stopped at once, with an error` or `stopped at once, in a crash` | The emulator failed in the first five seconds. | Try another one with `--engine`. |
 | `ended with an error`, `ended in a crash` or `ended because another program stopped it`, and a time | The emulator failed while the title was running. | Start the title again. What it had saved by then is kept. If it happens again, try another emulator with `--engine`. |
 | `Is this the title that you have started before?` or `is not the same file as before` | It is not clear which saves belong to these disks. | Choose the title with your saves, or "No" for a new start. Nothing is deleted. See [9.2](#92-what-pc98run-writes-when-it-starts-a-title). |
-| `These disks were started as more than one title` or `There are 2 private copies of one disk` | Version 0.1.0 made more than one copy, and each holds saves. | Choose the one with the right date. The others are kept. |
+| `These disks belong to more than one title` | You opened a disk that two titles share, for example the original and a translation, and both have saves. | Choose the title that you want to play. Or open the first disk of that title: then there is no question. |
+| `These disks were started as more than one title` or `There are 2 private copies of one disk` | There is more than one copy of the same disks, and each holds saves. Mostly version 0.1.0 made them. | Choose the one with the right date. The others are kept. |
+| `This title was started with two versions of one disk` | Version 0.1.0 took an original and a translated disk for one title. Now they are two. | Choose "Yes" if the saves were made with the version that you open now. Otherwise choose "No". |
+| `left out:` and the name of a file | It looks like another version of one of the disks, for example a translation. | Nothing, if you want the version that you opened. For the other one, open that file. |
 | `nobody could be asked` | There is a question about your saves, but no terminal and no window for it. | Start `pc98run` in a terminal with the same disks. It asks then. |
-| `the number means MHz` | The number after `--speed` or in `speed` is too large. | Use a number from 1 to 1000, see [8.3](#83-pc-98-speed-and-sound). |
+| `the number means MHz` | The number after `--speed` or in `speed` is too small or too large. | Use a number from 1 to 1000, see [8.3](#83-pc-98-speed-and-sound). |
 | `no window can be opened` | There is no X11 or Wayland desktop here, or the emulator cannot use it. | Start `pc98run` from a terminal on your desktop. If the message names Xwayland, install Xwayland. |
 | `does not exist`, or `No such file or directory:` and the name of your file | The name is wrong, or the file is in another folder. | Put a name with spaces in quotation marks. Pay attention to capital letters: for Linux, `Game.fdi` and `game.fdi` are two different files. |
 | `not a PC-98 disk image` | The contents fit none of the kinds in [6.6](#66-kinds-of-disk-images). | Check that you gave the right file, and that the ending of its name is right. A damaged or cut-off file can give this message too. |
@@ -1005,7 +1010,7 @@ python3 pc98run/tests/test_launcher.py
 python3 pc98run/tests/test_saves.py
 ```
 
-The results end with the lines `Ran 23 tests`, `Ran 39 tests` and `Ran 51 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
+The results end with the lines `Ran 23 tests`, `Ran 45 tests` and `Ran 64 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
 
 ### 11.8 Build this guide
 
