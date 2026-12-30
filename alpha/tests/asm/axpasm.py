@@ -75,6 +75,8 @@ OPR = {
 OPR1 = {'amask': (0x11, 0x61), 'sextb': (0x1C, 0x00), 'sextw': (0x1C, 0x01), 'ctpop': (0x1C, 0x30),
         'ctlz': (0x1C, 0x32), 'cttz': (0x1C, 0x33), 'unpkbw': (0x1C, 0x34), 'unpkbl': (0x1C, 0x35),
         'pkwb': (0x1C, 0x36), 'pklb': (0x1C, 0x37)}
+# these have no literal form in the manual, although the encoding has room for one
+NO_LITERAL = {'perr', 'ctpop', 'ctlz', 'cttz', 'unpkbw', 'unpkbl', 'pkwb', 'pklb'}
 FTOI = {'ftoit': 0x70, 'ftois': 0x78}
 ITOF = {'itofs': 0x004, 'itoff': 0x014, 'itoft': 0x024}
 
@@ -668,10 +670,14 @@ def _encode_line(word, args, pc, look, relocs):
     if word in OPR:
         _need(args, 3)
         rb, lit = rb_or_lit(args[1])
+        if lit and word in NO_LITERAL:
+            raise AsmError(word + ' has no literal form')
         return [enc_opr(*OPR[word], _reg(args[0]), rb, _reg(args[2]), lit)]
     if word in OPR1:
         _need(args, 2)
         rb, lit = rb_or_lit(args[0])
+        if lit and word in NO_LITERAL:
+            raise AsmError(word + ' has no literal form')
         return [enc_opr(*OPR1[word], 31, rb, _reg(args[1]), lit)]
     if word == 'implver':
         _need(args, 1)

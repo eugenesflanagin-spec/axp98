@@ -98,9 +98,13 @@ def table():
         op, fn = (int(x, 16) for x in code.split('.'))
         if name in axpasm.OPR1:
             yield '%s r9, r23' % name, op << 26 | 31 << 21 | 9 << 16 | fn << 5 | 23
+            if name in axpasm.NO_LITERAL:
+                continue
             yield '%s #0xA5, r23' % name, op << 26 | 31 << 21 | 0xA5 << 13 | 0x1000 | fn << 5 | 23
         else:
             yield '%s r5, r9, r23' % name, op << 26 | 5 << 21 | 9 << 16 | fn << 5 | 23
+            if name in axpasm.NO_LITERAL:
+                continue
             yield '%s r5, #0xA5, r23' % name, op << 26 | 5 << 21 | 0xA5 << 13 | 0x1000 | fn << 5 | 23
     yield 'implver r7', 0x11 << 26 | 31 << 21 | 1 << 13 | 0x1000 | 0x6C << 5 | 7
     yield 'ftois f9, r3', 0x1C << 26 | 9 << 21 | 31 << 16 | 0x78 << 5 | 3
