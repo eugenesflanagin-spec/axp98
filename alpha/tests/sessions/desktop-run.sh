@@ -60,15 +60,17 @@ fi
 # X11 programs share pictures with the X server through shared memory of the system, so that part stays common
 apart=(--unshare-user --unshare-pid --unshare-net --unshare-uts --unshare-cgroup-try)
 [ $driver = wayland ] && apart+=(--unshare-ipc)
-box=(bwrap "${apart[@]}" --die-with-parent "${opt[@]}")
-wine=$place/build/wine
-prepare=("$wine" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d "$driver" /f)
-[ -z "$only" ] && start=("${box[@]}" --bind "$(dirname "$program")" /program --chdir /program "$wine" "$(basename "$program")" "$@")
+# A core limit of 1 byte: a crash in the box is no matter for the crash reporter of the desktop
+box=(prlimit --core=1:1 bwrap "${apart[@]}" --die-with-parent "${opt[@]}")
+# The box ends with its first process. So this one waits until Wine's server has written the registry.
+wine=(/bin/sh -c '"$0/wine" "$@"; rc=$?; "$0/server/wineserver" -w; exit $rc' "$place/build")
+prepare=("${wine[@]}" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d "$driver" /f)
+[ -z "$only" ] && start=("${box[@]}" --bind "$(dirname "$program")" /program --chdir /program "${wine[@]}" "$(basename "$program")" "$@")
 
 echo "display driver:  $driver"
 echo "drawing:         $([ -n "$gpu" ] && echo "graphics card" || echo "processor only")"
 echo "sound:           $([ -n "$sound" ] && echo yes || echo no)"
-echo "Windows folder:  $work/run/desktop-prefix$([ -d "$work/run/desktop-prefix" ] || echo " (will be made, about a minute)")"
+echo "Windows folder:  $work/run/desktop-prefix$([ -s "$work/run/desktop-prefix/user.reg" ] || echo " (will be made, about a minute)")"
 [ -z "$only" ] && echo "program:         $program"
 if [ -z "$yes" ]; then
     echo "command:"; printf '  %q' "${start[@]:-${box[@]}}"; echo
@@ -77,6 +79,7 @@ if [ -z "$yes" ]; then
 fi
 # shellcheck disable=SC2206
 capped=($AXP98_CAPPED)
-[ -d "$work/run/desktop-prefix" ] || "${capped[@]}" "${box[@]}" "$wine" wineboot -i || exit 1
+# Wine writes user.reg at the very end, so a folder without it is not complete
+[ -s "$work/run/desktop-prefix/user.reg" ] || "${capped[@]}" "${box[@]}" "${wine[@]}" wineboot -i || exit 1
 "${capped[@]}" "${box[@]}" "${prepare[@]}" >/dev/null || exit 1
 [ -n "$only" ] || "${capped[@]}" "${start[@]}"
