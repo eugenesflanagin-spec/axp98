@@ -401,7 +401,7 @@ def run_v1(plan, work, only, launcher, wm, version=None):
                           "the program ended by itself, exit code %d" % code),
                pictures, begin)
         print(name, "ended with %s" % code if code is not None else "ran",
-              len(pictures), "pictures")
+              len(pictures), "pictures", flush=True)
 
 
 def join_script(title_script, target):
@@ -475,7 +475,7 @@ def run_neetan(plan, work, only, runner, speeds, limit, version=None):
                 ended=code, cause="" if code == 0 else "exit code %d" % code),
                 pictures, begin)
             print(name, speed, "exit", code, len(pictures), "pictures",
-                  "%.0f s" % (time.time() - begin))
+                  "%.0f s" % (time.time() - begin), flush=True)
 
 
 def _area(text):
