@@ -105,11 +105,14 @@ def add_log(end, path):
     if found and end.code == NO_FUNCTION:
         end.function = found[-1]
     if end.code == NO_LIBRARY:
-        for line in re.findall(r"^wine: .*libraries that are missing(.*)",
-                               log, re.M):
-            names = re.findall(r"[\w$~.-]+\.[a-zA-Z0-9]{3}",
-                               line.split("They are not part")[0].replace(
-                                   "\\n", " "))
+        # One name on each line: "    mfc42.dll (needed by program.exe)". Some
+        # versions of our Wine write it as one line with \\n in it.
+        found = re.search(r"^wine: [^\n]*libraries that are missing"
+                          r"(.*?)They are not part", log, re.M | re.S)
+        if found:
+            names = re.findall(r"^\s*(\S[^\n(]*?)\s*(?:\(|$)",
+                               found[1].lstrip(":").replace("\\n", "\n"),
+                               re.M)
             end.libraries = ", ".join(dict.fromkeys(names))
     return end
 

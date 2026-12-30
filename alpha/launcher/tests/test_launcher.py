@@ -712,15 +712,28 @@ class Ends(Scratch):
         self.assertIn("user32.dll.Nothing", dialogs[0][4])
 
     def test_library_that_only_the_loader_missed(self):
-        log = ("wine: L\"GAME.EXE can't start because it needs libraries "
-               "that are missing:\\n\\n  mfc42.dll\\n  other.ocx\\n\\nThey "
-               "are not part of this package. x tool axpdlls.\"")
-        code, dialogs = self.end(True, code=0xC0000135, log=log)
-        self.assertEqual(code, 122)
-        self.assertIn("mfc42.dll, other.ocx.", dialogs[0][-1])
+        start = "GAME.EXE can't start because it needs libraries that are " \
+            "missing:"
+        rest = "They are not part of this package. x tool axpdlls."
+        lists = ("    mfc42.dll (needed by GAME.EXE)",
+                 "    other.ocx (needed by mfc42.dll)")
+        for log in ('wine: L"%s\\n\\n%s\\n\\n%s"...' % (
+                        start, "\\n".join(lists), rest),
+                    "\n".join(["wine: " + start, "", *lists, "", rest])):
+            code, dialogs = self.end(True, code=0xC0000135, log=log)
+            self.assertEqual(code, 122)
+            self.assertIn("missing: mfc42.dll, other.ocx.", dialogs[-1][-1])
         # A window program was told by Wine itself, in a window.
-        self.assertEqual(self.end(False, code=0xC0000135, log=log)[1][1:],
-                         [])
+        before = len(dialogs)
+        self.assertEqual(len(self.end(False, code=0xC0000135, log=log)[1]),
+                         before)
+
+    def test_crash_without_a_debugger(self):
+        for more in ("", ", starting debugger..."):
+            _, dialogs = self.end(code=0xC0000005, log=(
+                "wine: Unhandled page fault on read access to 00000010 at "
+                "address 010012A4 (thread 0024)" + more))
+            self.assertIn("010012A4", dialogs[-1][4])
 
     def test_not_started(self):
         code, dialogs = self.end(error=5)

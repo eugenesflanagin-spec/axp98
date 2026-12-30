@@ -43,6 +43,9 @@ static void look( FILE *out, int argc, char **argv )
     GetVersionExA( &version );
     fprintf( out, "version %lu.%lu build %lu [%s]\n", version.dwMajorVersion, version.dwMinorVersion,
              version.dwBuildNumber & 0xffff, version.szCSDVersion );
+#ifdef WINDOW
+    fprintf( out, "screen %d x %d\n", GetSystemMetrics( SM_CXSCREEN ), GetSystemMetrics( SM_CYSCREEN ));
+#endif
     file = CreateFileA( "Z:\\etc\\passwd", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0 );
     fprintf( out, "disk %s\n", file == INVALID_HANDLE_VALUE ? "hidden" : "VISIBLE" );
 }
