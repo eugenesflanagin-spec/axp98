@@ -9,6 +9,8 @@
 #   kwin       KWin as a Wayland desktop. Windows and input can be checked, but there are no pictures: since version 6.8
 #              KWin draws only with a graphics device, and the box has none.
 #   none       no display
+# SOUND=1 adds a private sound server (PipeWire) whose only output is a silent one, so nothing can be heard. Its name is
+# axp98-null; what is played can be recorded from axp98-null.monitor.
 # GEOM=WIDTHxHEIGHT is the size of the screen, SCALE its scale (only wayland, xwayland and kwin).
 self=$(readlink -f "$0"); here=$(dirname "$self")
 if [ -z "$AXP98_BUS" ]; then
@@ -75,6 +77,19 @@ x11)
     wait_for 20 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "#"' || die "the window manager did not start" ;;
 *) echo "usage: $0 wayland|xwayland|x11|kwin|none COMMAND..." >&2; exit 2 ;;
 esac
+
+if [ -n "$SOUND" ]; then
+    mkdir -p "$XDG_CONFIG_HOME/pipewire/pipewire.conf.d"
+    cat >"$XDG_CONFIG_HOME/pipewire/pipewire.conf.d/null.conf" <<'EOC'
+context.objects = [ { factory = adapter args = { factory.name = support.null-audio-sink node.name = axp98-null
+    media.class = Audio/Sink audio.position = [ FL FR ] monitor.channel-volumes = true } } ]
+EOC
+    for p in pipewire wireplumber pipewire-pulse; do
+        $p >"$log/$p.log" 2>&1 & pids+=($!)
+        sleep 0.3
+    done
+    wait_for 10 sh -c 'pactl list short sinks | grep -q axp98-null' || die "the sound server did not start"
+fi
 
 "$@"; rc=$?
 [ -n "$WINESERVER" ] && { "$WINESERVER" -k; "$WINESERVER" -w; } 2>/dev/null
