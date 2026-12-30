@@ -16,3 +16,4 @@
 *.d88
 *.rom
 *.ROM
+__pycache__/

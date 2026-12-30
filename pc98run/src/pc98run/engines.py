@@ -64,6 +64,7 @@ class Plan:
     folder: str
     files: dict = field(default_factory=dict)     # name -> text
     links: dict = field(default_factory=dict)     # name -> target
+    fonts: dict = field(default_factory=dict)     # name -> bitmap font file
     folders: list = field(default_factory=list)
     environment: dict = field(default_factory=dict)
     notes: list = field(default_factory=list)
@@ -77,6 +78,13 @@ class Plan:
                 os.remove(path)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             os.symlink(target, path)
+        for name, source in self.fonts.items():
+            path = os.path.join(self.folder, name)
+            if not os.path.exists(path):
+                with open(source, "rb") as src:
+                    data = complete_bitmap(src.read())
+                with open(path, "wb") as out:
+                    out.write(data)
         for name, text in self.files.items():
             path = os.path.join(self.folder, name)
             with open(path, "w", encoding="utf-8",
@@ -87,6 +95,16 @@ class Plan:
         env = dict(os.environ)
         env.update(self.environment)
         return env
+
+
+def complete_bitmap(data):
+    """Fill in the picture size in a BMP header. DOSBox-X's free font leaves
+    it at 0, which is allowed, but Neko Project II then ignores the file."""
+    if data[:2] == b"BM" and data[34:38] == bytes(4):
+        start = int.from_bytes(data[10:14], "little")
+        data = data[:34] + (len(data) - start).to_bytes(4, "little") + \
+            data[38:]
+    return data
 
 
 def _first_file(paths):
@@ -172,11 +190,11 @@ class NekoProject(Engine):
         settings.update(job.extras)
         text = "[%s]\n%s" % (self.section, "".join(
             "%s=%s\n" % pair for pair in settings.items()))
-        links, notes = {}, []
+        links, fonts, notes = {}, {}, []
         bitmap = _first_file(FREE_FONTS)
         outline = _first_file(OUTLINE_FONTS) if self.outline_font else ""
         if bitmap:
-            links["font.bmp"] = bitmap
+            fonts["font.bmp"] = bitmap
         elif outline:
             links["default.ttf"] = outline
         else:
@@ -184,7 +202,7 @@ class NekoProject(Engine):
         return Plan(self.name, [self.command() or self.programs[0],
                                 "--config",
                                 os.path.join(job.folder, "np2rc")] + inserted,
-                    job.folder, {"np2rc": text}, links, notes=notes)
+                    job.folder, {"np2rc": text}, links, fonts, notes=notes)
 
     def disk_help(self, job):
         if len(job.floppies) < 2:

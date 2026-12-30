@@ -424,6 +424,8 @@ class Run:
             print("step:    " + text)
         for name, target in plan.links.items():
             print("link:    %s -> %s" % (name, target))
+        for name, source in plan.fonts.items():
+            print("font:    %s from %s" % (name, source))
         for key, value in plan.environment.items():
             print("setting: %s=%s" % (key, value))
         print("command: " + shlex.join(plan.command))
