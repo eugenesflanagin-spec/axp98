@@ -357,8 +357,10 @@ class FindProgram(Base):
     """show.sh takes the user's programs from any folder, but only those for Alpha"""
 
     def find(self, name, **env):
-        r = subprocess.run(["bash", "-c", '. "$0/wine-env.sh"; find_program "$1"', HERE, name], text=True, check=False,
-                           env={"PATH": os.environ["PATH"], "ORIG": self.tmp + "/orig", **env}, stdout=subprocess.PIPE)
+        # without a home folder and with a socket as input bash would read the user's settings, and these write files here
+        r = subprocess.run(["bash", "--norc", "-c", '. "$0/wine-env.sh"; find_program "$1"', HERE, name], text=True, check=False,
+                           env={"PATH": os.environ["PATH"], "HOME": self.tmp, "ORIG": self.tmp + "/orig", **env}, cwd=self.tmp,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         return r.returncode, r.stdout.strip().replace(self.tmp + "/orig/", "")
 
     def test_plain_folder(self):
@@ -403,6 +405,9 @@ class Parts(Base):
 
 
 class Texts(unittest.TestCase):
+    def test_nothing_is_left_behind(self):
+        self.assertEqual([n for n in os.listdir(HERE) if n.startswith(".") or n == "__pycache__"], [])
+
     def test_every_file_names_its_licence(self):
         line = "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later."
         files = [os.path.join(HERE, n) for n in os.listdir(HERE) if os.path.isfile(os.path.join(HERE, n))]
