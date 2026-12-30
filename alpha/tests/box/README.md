@@ -1,0 +1,11 @@
+# The closed box
+
+axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
+
+`box.sh --work DIR COMMAND` runs a command with bubblewrap where nothing private can be seen or changed:
+
+- no home folder, no network, no graphics card, no sound, no session bus, no processes of the PC;
+- the computer is called `axp98-test`, the user `axp98`. Wine writes both names into its registry, so they must not be yours;
+- `/work` is the only folder that can be written, `/orig` has your own programs and can only be read.
+
+`./test_box.sh` checks these promises. The options are explained at the top of `box.sh`.
