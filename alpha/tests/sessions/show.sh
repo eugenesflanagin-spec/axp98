@@ -7,6 +7,7 @@
 # Checks for each program: the right display driver is loaded; the process runs our engine; the desktop knows the window;
 # something is drawn in it; it obeys mouse and keyboard of the desktop; it ends with the expected code.
 here=$(dirname "$(readlink -f "$0")"); . "$here/wine-env.sh"
+scale=${SCALE:-1}  # places on the desktop are in its own units, pictures and Wine's windows in points of the screen
 out=$1; mkdir -p "$out"; orig=${ORIG:-/orig}; desk=$here/desk.py; fails=0
 winver=$(find "$orig" -iname winver.exe -path "*${ORIG_PART:-nt4srv/ALPHA}*" | head -1)
 winmine=$(find "$orig" -iname winmine.exe -path "*${ORIG_PART:-nt4srv/ALPHA}*" | head -1)
@@ -45,23 +46,26 @@ if start "$winver" "About"; then
     picture winver
     if [ "$AXP98_SESSION" != kwin ]; then
         # shellcheck disable=SC2046
-        n=$(colours "$out/$AXP98_SESSION-winver.png" $(field '" ".join(map(str, w["client"]))' <<<"$win"))
+        n=$(colours "$out/$AXP98_SESSION-winver.png" $(field "' '.join(str(int(v * $scale)) for v in w['frame'])" <<<"$win"))
         check "the window has $n colours" [ "$n" -gt 20 ]
     fi
     # the middle of the OK button, seen from the lower right corner of the window
-    "$desk" click $(field 'w["frame"][0] + w["frame"][2] - 73' <<<"$win") $(field 'w["frame"][1] + w["frame"][3] - 26' <<<"$win")
+    # shellcheck disable=SC2046
+    "$desk" click $(field "w['frame'][0] + w['frame'][2] - 73 / $scale, w['frame'][1] + w['frame'][3] - 26 / $scale" <<<"$win" | tr -d '(,)')
     finish 0 "a mouse click on OK closes it"
 fi
 
 echo "== winmine"
 if start "$winmine" "Minesweeper"; then
     picture winmine
-    read -r x y w h < <(field '" ".join(map(str, w["client"]))' <<<"$win")
+    # lower right corner of the window; on X11 the desktop's frame does not count
+    box=client; [ $driver = wayland ] && box=frame
+    read -r right low < <(field "(w['$box'][0] + w['$box'][2]) * $scale, (w['$box'][1] + w['$box'][3]) * $scale" <<<"$win" | tr -d '(,)')
     # The field ends 8 points before the right and lower edge and has cells of 16 points. The offset is that of the frame,
     # which Wine draws itself on Wayland.
     e=$([ $driver = wayland ] && echo "${FRAME:-3}" || echo 0)
-    cx=$((x + w - e - 8 - 5 * 16 + 8)) cy=$((y + h - e - 8 - 5 * 16 + 8))
-    "$desk" click $cx $cy; sleep 1; picture winmine-click
+    cx=$((${right%.*} - e - 8 - 5 * 16 + 8)) cy=$((${low%.*} - e - 8 - 5 * 16 + 8))
+    "$desk" click "$(python3 -c "print($cx / $scale)")" "$(python3 -c "print($cy / $scale)")"; sleep 1; picture winmine-click
     if [ "$AXP98_SESSION" != kwin ]; then
         a=$(colours "$out/$AXP98_SESSION-winmine.png" $((cx - 6)) $((cy - 6)) 13 13)
         b=$(colours "$out/$AXP98_SESSION-winmine-click.png" $((cx - 6)) $((cy - 6)) 13 13)

@@ -155,7 +155,7 @@ def wayfire_windows():
         frame, client = ([int(view[k][n]) for n in ("x", "y", "width", "height")] for k in ("geometry", "base-geometry"))
         result.append({"id": view["id"], "title": view["title"], "class": view["app-id"], "name": view["app-id"],
                        "pid": view["pid"], "active": view["activated"], "minimized": view["minimized"],
-                       "desktop_frame": frame != client, "frame": frame, "client": client})
+                       "desktop_frame": frame[3] > client[3], "frame": frame, "client": client})
     return result
 
 
