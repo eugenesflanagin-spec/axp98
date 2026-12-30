@@ -346,6 +346,56 @@ FN(GetFileAttributesA)
     return S_ISDIR(st.st_mode) ? 0x10 : 0x80;
 }
 
+/* Absolute form of a guest path: drive C, backslashes, "." and ".." resolved. 0 if it does not fit. */
+static uint32_t full_path(char *out, uint32_t size, const char *guest)
+{
+    char all[2100], cwd[1024];
+    uint32_t n = 2;
+    int drive = isalpha((unsigned char)guest[0]) && guest[1] == ':';
+
+    if (size < 4 || strlen(guest) > 1000 || !getcwd(cwd, sizeof(cwd))) return 0;
+    out[0] = drive ? guest[0] : 'C';
+    out[1] = ':';
+    if (drive) guest += 2;
+    snprintf(all, sizeof(all), "%s/%s", *guest == '\\' || *guest == '/' ? "" : cwd, guest);
+    for (char *p = strtok(all, "/\\"); p; p = strtok(NULL, "/\\")) {
+        size_t len = strlen(p);
+        if (!strcmp(p, ".")) continue;
+        if (!strcmp(p, "..")) {
+            while (n > 2 && out[--n] != '\\') ;
+            continue;
+        }
+        if (n + len + 2 > size) return 0;
+        out[n++] = '\\';
+        memcpy(out + n, p, len);
+        n += (uint32_t)len;
+    }
+    if (n == 2) out[n++] = '\\';
+    out[n] = 0;
+    return n;
+}
+FN(GetFullPathNameA)                                         /* (name, size, buffer, start of the last part) */
+{
+    char path[2100];
+    uint32_t n = full_path(path, sizeof(path), host_ptr(A(0)));
+
+    if (!n) return set_error(c, ERR_INVALID_PARAMETER);
+    if (n >= A(1)) return n + 1;
+    memcpy(host_ptr(A(2)), path, n + 1);
+    if (A(3)) put32(A(3), path[n - 1] == '\\' ? 0 : A(2) + (uint32_t)(strrchr(path, '\\') + 1 - path));
+    return n;
+}
+FN(GetCurrentDirectoryA)
+{
+    char path[2100];
+    uint32_t n = full_path(path, sizeof(path), ".");
+
+    if (!n) return set_error(c, ERR_INVALID_PARAMETER);
+    if (n >= A(0)) return n + 1;
+    memcpy(host_ptr(A(1)), path, n + 1);
+    return n;
+}
+
 /* Only a plain name, no wildcards: enough for programs that look every argument up first */
 FN(FindFirstFileA)
 {
@@ -487,7 +537,34 @@ FN(GetSystemTimeAsFileTime)                                  /* 100 ns units sin
     memcpy(host_ptr(A(0)), &t, 8);
     return 0;
 }
-FN(GetTimeZoneInformation) { memset(host_ptr(A(0)), 0, 172); return 0; }
+/* The host's offset from UTC as it is now, summer time included, as a zone without summer time: right for the present,
+ * one hour off for dates in the other half of the year. */
+FN(GetTimeZoneInformation)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+
+    localtime_r(&now, &tm);
+    memset(host_ptr(A(0)), 0, 172);
+    put32(A(0), (uint32_t)(-tm.tm_gmtoff / 60));
+    for (int i = 0; i < 31 && tm.tm_zone[i]; i++) ((uint16_t *)host_ptr(A(0) + 4))[i] = (uint8_t)tm.tm_zone[i];
+    return 0;                                                /* TIME_ZONE_ID_UNKNOWN: no summer time */
+}
+FN(GetTickCount)
+{
+    struct timespec now;
+    (void)c;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint32_t)((uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000);
+}
+FN(GlobalMemoryStatus)                                       /* a fixed, modest machine: 64 MB, half of it free */
+{
+    static const uint32_t v[8] = { 32, 50, 0x4000000, 0x2000000, 0x8000000, 0x4000000, 0x7ffe0000, 0x60000000 };
+    memcpy(host_ptr(A(0)), v, sizeof(v));
+    return 0;
+}
+FN(OutputDebugStringA) { fprintf(stderr, "debug: %s", (const char *)host_ptr(A(0))); (void)c; return 0; }
+FN(GetUserDefaultLCID) { (void)c; return 0x409; }
 
 static const struct host_function { const char *name; uint32_t (*fn)(const call *); } functions[] = {
 #define F(n) { #n, f_##n }
@@ -514,6 +591,9 @@ static const struct host_function { const char *name; uint32_t (*fn)(const call 
     ALIAS(FindClose, one), F(MultiByteToWideChar), F(WideCharToMultiByte), F(GetStringTypeW), F(GetStringTypeA),
     F(LCMapStringW), F(LCMapStringA), F(CompareStringA), F(CompareStringW), F(GetSystemTimeAsFileTime),
     ALIAS(SetFileApisToOEM, zero), F(GetSystemTime), F(GetLocalTime), F(GetTimeZoneInformation),
+    F(GetTickCount), F(GlobalMemoryStatus), F(OutputDebugStringA), F(GetUserDefaultLCID),
+    ALIAS(GetSystemDefaultLCID, GetUserDefaultLCID), ALIAS(GetUserDefaultLangID, GetUserDefaultLCID),
+    F(GetFullPathNameA), F(GetCurrentDirectoryA),
 };
 #define FUNCTION_COUNT (sizeof(functions) / sizeof(functions[0]))
 
