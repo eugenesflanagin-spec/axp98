@@ -22,13 +22,13 @@ Tested on 30 December 2026, on one PC with an AMD Ryzen processor:
 
 | Part | State |
 |---|---|
-| Alpha processor engine (integer and IEEE floating point) | Works in its tests. Not compared with a real Alpha computer. |
+| Alpha processor engine (integer and IEEE floating point) | Works in its tests. Whole-number results match those of QEMU, another Alpha emulator, in millions of random cases. Not compared with a real Alpha computer. |
 | Loader for 32-bit Alpha Windows programs and DLLs | Works in its tests, including real Windows NT 4 and Windows 2000 C libraries. |
 | Text programs, with the test tool `axprun` | `sleep`, `cat`, `wc` and `now` from the Windows NT 4 Resource Kit ran correctly. Many others stop with a message that names the Windows function they need. |
 | Programs with windows, sound or graphics | Not yet. This needs the Wine part. |
 | PC-98 programs and games | Not yet. |
 
-To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`.
+To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`.
 
 ## What this project will not include
 
