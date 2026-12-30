@@ -6,6 +6,7 @@ Run: python3 -m unittest discover alpha/launcher/tests
 Every test has its own home folder. Nothing of the user is read or changed.
 """
 
+import fcntl
 import glob
 import json
 import os
@@ -223,6 +224,20 @@ class Scratch(unittest.TestCase):
                 "stdin", subprocess.DEVNULL), capture_output=True, text=True,
             timeout=60, **options)
 
+    def in_terminal(self, *words):
+        """Start axp98 in a terminal: its exit code and what it wrote."""
+        child, terminal = pty.fork()
+        if not child:
+            os.execve(self.bin + "/axp98", ["axp98", *words], self.env)
+        text = b""
+        while select.select([terminal], [], [], 20)[0]:
+            try:
+                text += os.read(terminal, 4096)
+            except OSError:
+                break
+        os.close(terminal)
+        return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), text
+
     def lines(self, name):
         try:
             with open(name, encoding="utf-8") as file:
@@ -280,6 +295,19 @@ class Messages(Scratch):
 
     def test_missing_file(self):
         self.refused(self.games + "/NO.EXE", "not found")
+
+    def test_file_that_cannot_be_read(self):
+        path = self.program()
+        os.chmod(path, 0)
+        if os.access(path, os.R_OK):
+            self.skipTest("root can read everything")
+        self.refused(path, "GAME.EXE cannot be read")
+
+    def test_helper_is_missing(self):
+        os.unlink(self.launcher + "/axpcon/axpwin.exe")
+        done = self.start(self.program())
+        self.assertEqual(done.returncode, 121)
+        self.assertIn("axpwin.exe", self.shown()[-1][-1])
 
     def test_folder(self):
         self.refused(self.games, "folder")
@@ -521,17 +549,8 @@ class Running(Scratch):
     def test_console_program_in_a_terminal(self):
         path = self.program(subsystem=b.CONSOLE)
         self.play(code=7)
-        child, terminal = pty.fork()
-        if not child:
-            os.execve(self.bin + "/axp98", ["axp98", path], self.env)
-        text = b""
-        while select.select([terminal], [], [], 20)[0]:
-            try:
-                text += os.read(terminal, 4096)
-            except OSError:
-                break
-        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]),
-                         7, text)
+        code, text = self.in_terminal(path)
+        self.assertEqual(code, 7, text)
         self.assertTrue(self.words()[0].endswith("axpcon.exe"))
         self.assertIn(b"preparing", text)
         self.assertEqual(self.shown(), [])
@@ -649,6 +668,21 @@ class Letters(Scratch):
             time.sleep(0.1)
         self.assertEqual(self.drives(), ["c:"])
 
+    def test_no_letter_left(self):
+        path = self.program()
+        self.start(path)
+        folder = self.home + "/data/axp98/alpha/drives/"
+        self.write(folder + "letters.json", "{}")
+        held = []
+        for letter in "defghijklmnopqrstuvwxy":     # 22 running programs
+            held.append(open(folder + letter, "a", encoding="ascii"))
+            fcntl.flock(held[-1], fcntl.LOCK_SH)
+        self.assertEqual(self.start(path).returncode, 120)
+        self.assertIn("Too many", self.shown()[-1][-1])
+        for file in held:
+            file.close()
+        self.assertEqual(self.start(path).returncode, 0)
+
     def test_oldest_letter_is_used_again(self):
         self.start(self.program())
         table = {letter: "/gone/" + letter
@@ -750,6 +784,12 @@ class Ends(Scratch):
                 "address 010012A4 (thread 0024)" + more))
             self.assertIn("010012A4", dialogs[-1][4])
 
+    def test_library_that_does_not_fit(self):
+        for number in (0xC000007B, 0xC0000139, 0xC0000142):
+            code, dialogs = self.end(code=number)
+            self.assertEqual(code, 122)
+            self.assertIn("one of its libraries", dialogs[-1][4])
+
     def test_not_started(self):
         code, dialogs = self.end(error=5)
         self.assertEqual(code, 120)
@@ -806,6 +846,16 @@ class Libraries(Scratch):
         asked = len(self.shown())
         self.assertEqual(self.start(path).returncode, 0)
         self.assertEqual(len(self.shown()), asked, "asked only once")
+
+    def test_two_for_another_processor(self):
+        path = self.program(imports=("msvcrt.dll", "cards.dll"))
+        self.start(self.program("B.EXE"))
+        self.write(self.prefix + "/drive_c/windows/sysalpha/cards.dll", b"")
+        for name in ("MSVCRT.DLL", "CARDS.DLL"):
+            self.program(name, machine=b.I386, dll=True)
+        self.assertEqual(self.start(path).returncode, 120)
+        text = self.shown()[-1][4]
+        self.assertIn("msvcrt.dll, cards.dll beside GAME.EXE are for", text)
 
     def test_core_library_beside_the_program(self):
         """An old disc has its own user32 beside the programs."""
@@ -972,6 +1022,13 @@ class PassingOn(Scratch):
         self.assertEqual(prefix, "/the/users/own")
         self.assertEqual(len(mark), 32)
         self.assertEqual(self.calls(), [])
+
+    def test_a_terminal_is_told(self):
+        self.default("other.desktop")
+        code, text = self.in_terminal(self.program(machine=b.I386))
+        self.assertEqual(code, 0)
+        self.assertIn(b"It is opened with", text)
+        self.assertEqual(self.shown()[0][0], "otherwine")
 
     def test_never_to_ourselves(self):
         self.default("axp98.desktop", "other.desktop")
