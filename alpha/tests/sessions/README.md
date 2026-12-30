@@ -41,7 +41,7 @@ $box $s/session.sh x11 $s/wine-tests.sh run/tests gdi32:dib opengl32:opengl
 
 `ANSWER` is there because the NT 4 sound recorder asks a question and stays open until it has an answer.
 
-`wine-tests.sh` says `same`, `DIFF`, `TIME` (stopped by the time limit) or `NONE` (no test program, no complete result, or nothing tested) for each test. Only `same` counts as passed.
+`wine-tests.sh` says `same`, `DIFF`, `TIME` (stopped by the time limit) or `NONE` (no test program, no complete result, or nothing tested) for each test. Only `same` counts as passed. A test that was stopped or that broke off can leave the session damaged, so begin a new session after `TIME` or `NONE`.
 
 After a change of these scripts run `python3 -B alpha/tests/sessions/test_scripts.py`.
 
@@ -64,5 +64,6 @@ Everything else was tried only on private screens and never on a real desktop.
 - The Wayland desktop here is Wayfire. KWin takes part only without pictures: the version tried here (6.8.3) did not draw in the box, where it finds no graphics device.
 - Printers and game controllers do not exist in the box.
 - A result that Alpha and i386 share in `wine-tests.sh` can still be wrong in both. The comparison only finds faults of the Alpha part.
+- A `DIFF` is not always a fault. Some tests print numbers that change with every run, `winmm:mci` for example. Run such a test twice and compare each processor with itself.
 
 axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.

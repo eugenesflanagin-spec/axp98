@@ -37,11 +37,13 @@ for t in "$@"; do
         { result "$name-$arch.log"; echo "exit code $rc"; } >"$name-$arch.txt"
         "$WINESERVER" -k; "$WINESERVER" -w
         times+="${times:+, }$arch $((SECONDS - start)) s"
-        # the last line of a test tells how much was tested. Without it, or with "0 tests", equal texts would prove nothing
-        if ! grep -q 'tests executed' "$name-$arch.txt"; then
+        # The last line of a test tells how much was tested. Without it, or with "0 tests", equal texts would prove nothing.
+        # It must be the last line, because a child of the test prints such a line too.
+        end=$(tail -2 "$name-$arch.txt" | head -1)
+        if [[ $end != *"tests executed"* ]]; then
             short+="${short:+, }$arch: exit code $rc"
             [ $rc = 124 ] && late+="${late:+ }$arch"
-        elif ! grep -q '[1-9][0-9]* tests executed' "$name-$arch.txt"; then
+        elif [[ $end == *" 0 tests executed"* ]]; then
             short+="${short:+, }$arch: 0 tests"
         fi
     done

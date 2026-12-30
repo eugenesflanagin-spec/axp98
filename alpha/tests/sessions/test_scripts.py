@@ -279,6 +279,17 @@ class WineTests(Base):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertRegex(r.stdout, "^NONE x11 some:x: no complete result, alpha: exit code 1, i386: exit code 1; alpha")
 
+    def test_result_of_a_child_is_not_the_result_of_the_test(self):
+        """a test can start itself again; the child says "tests executed" too, long before its parent is ready"""
+        child = "0128:x: 19 tests executed (0 marked as todo, 0 failures), 0 skipped.\n0124:x.c:20:0.300 Test failed: no answer\n"
+        self.put("alpha", child, 1)
+        r = self.compare(self.put("i386", child, 1))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertRegex(r.stdout, "^NONE x11 some:x: no complete result, alpha: exit code 1, i386: exit code 1; alpha")
+        self.put("alpha", child, None)
+        r = self.compare(self.put("i386", child, None))
+        self.assertRegex(r.stdout, r"^TIME x11 some:x: stopped after 2 s \(alpha i386\); alpha")
+
     def test_nothing_was_tested(self):
         for arch in ("alpha", "i386"):
             t = self.put(arch, "0124:x: 0 tests executed (0 marked as todo, 0 failures), 0 skipped.\n", 0)
