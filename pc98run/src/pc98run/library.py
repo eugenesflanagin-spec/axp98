@@ -93,10 +93,14 @@ def _pair(disks, opened):
 
     match(lambda item, line: manifest.is_same(item, line) and
           manifest.is_at(item, line))
-    match(manifest.is_same)
+    match(lambda item, line: manifest.is_same(item, line) and
+          item.label == line.get("label"))
+    # Two blank disks are equal, but they are not one disk.
+    match(lambda item, line: manifest.is_same(item, line) and
+          item.counts and manifest.counts(line))
     match(lambda item, line: manifest.is_at(item, line) and (
-        line.get("in_place") or not item.counts or
-        not manifest.counts(line)))
+        line.get("in_place") or line.get("same_place") or
+        not item.counts or not manifest.counts(line)))
     return pairs, left
 
 
@@ -155,6 +159,15 @@ def _known_titles():
     return sorted(found)
 
 
+def _profile(title_id):
+    """None when the file is damaged. That is only told when the title is
+    started."""
+    try:
+        return profiles.Profile(title_id)
+    except configparser.Error:
+        return None
+
+
 def _titles(notes):
     for title_id in _known_titles():
         folder = profiles.title_folder(title_id)
@@ -162,61 +175,46 @@ def _titles(notes):
             found = manifest.load(title_id)
             if not found and not any(os.path.isdir(os.path.join(folder, name))
                                      for name in ("drive_c", "overlay")):
-                found = manifest.from_old_folder(title_id,
-                                                 profiles.Profile(title_id))
+                found = manifest.from_old_folder(title_id, _profile(title_id))
         except manifest.LaterVersion as error:
             notes.append("%s was written by a later version of pc98run and "
                          "is left alone. Saves in that folder are not used"
                          % error)
             continue
-        except (OSError, configparser.Error) as error:
+        except OSError as error:
             notes.append("%s could not be read: %s" % (folder, error))
             continue
         if found and found.disks:
             yield found
 
 
-def _name(title):
-    return profiles.Profile(title.title_id).get("name", section="title") or \
-        title.title_id
+def _date(seconds):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(seconds))
 
 
 def _describe(title):
-    changed = len(title.changed())
-    return '"%s": %s, last written %s (folder %s)' % (
-        _name(title), "%d disk%s with changes" % (
-            changed, "" if changed == 1 else "s") if changed else
-        "no changes", title.last_change(), title.title_id)
-
-
-def _drop_others(fits):
-    """Leave out titles that the user did not choose for these disks. The
-    same disks count more than a part of them, and a later choice more than
-    an earlier one."""
-    def beats(one, other):
-        mine = one.title.apart.get(other.title.title_id, "")
-        theirs = other.title.apart.get(one.title.title_id, "")
-        if not mine and not theirs:
-            return False
-        if one.rank != other.rank:
-            return one.rank > other.rank
-        return mine > theirs
-
-    return [fit for fit in fits if not any(
-        beats(other, fit) for other in fits if other is not fit)] or fits
+    changed, written = len(title.changed()), title.last_written()
+    profile = _profile(title.title_id)
+    return '"%s": %s%s (folder %s)' % (
+        profile and profile.get("name", section="title") or title.title_id,
+        "%d disk%s with changes" % (changed, "" if changed == 1 else "s")
+        if changed else "nothing saved",
+        ", last written " + _date(written) if written else "", title.title_id)
 
 
 def _ids(fits):
     return [fit.title.title_id for fit in fits]
 
 
-def _others(fits, chosen):
-    return [title_id for title_id in _ids(fits)
-            if title_id != chosen.title.title_id]
+def _set_of(opened):
+    """What is remembered when a title was chosen for these disks."""
+    return sorted(item.sectors for item in opened if item.counts) or \
+        sorted("%s %d" % (item.path, item.index) for item in opened)
 
 
-def _choose(fits, answers, choose_again, notes):
+def _choose(fits, disks, answers, choose_again, notes):
     """The Fit for these disks, NEW or UNASKED."""
+    fits = sorted(fits, key=lambda fit: -fit.title.last_written())
     sure = [fit for fit in fits if fit.rank > ASK]
     if choose_again:
         may_be_new = not any(fit.rank == SAME for fit in fits)
@@ -224,7 +222,9 @@ def _choose(fits, answers, choose_again, notes):
             return _ask(fits, answers, may_be_new,
                         "Which saves belong to these disks?")
         notes.append("there are no other saves for these disks")
-    sure = _drop_others(sure)
+    before = [fit for fit in sure if fit.title.chosen_for(disks)]
+    if before:
+        sure = [max(before, key=lambda fit: fit.title.chosen_for(disks))]
     if len(sure) > 1:
         # Version 0.1.0 could make several titles from one set of disks.
         saved = [fit for fit in sure if fit.title.changed()]
@@ -238,7 +238,6 @@ def _choose(fits, answers, choose_again, notes):
                      "The others are kept" % (
                          len(sure), chosen.title.title_id, "because only "
                          "this one has saves" if saved else "none has saves"))
-        chosen.title.prefer_to(_others(sure, chosen))
         return chosen
     if sure:
         chosen = sure[0]
@@ -277,10 +276,7 @@ def _ask(fits, answers, may_be_new, text, notes=None):
             "the earlier saves are kept: %s. Start pc98run in a terminal to "
             "choose" % "; ".join(_describe(fit.title) for fit in fits))
         return UNASKED
-    if answer >= len(fits):
-        return NEW
-    fits[answer].title.prefer_to(_others(fits, fits[answer]))
-    return fits[answer]
+    return fits[answer] if answer < len(fits) else NEW
 
 
 def _ask_later(chosen, fits, answers, notes):
@@ -289,34 +285,31 @@ def _ask_later(chosen, fits, answers, notes):
     if choice == UNASKED:
         return chosen
     chosen.title.data["not_asked"] = []
-    if choice == NEW:
-        chosen.title.prefer_to(_ids(fits))
-        return chosen
-    choice.title.prefer_to([chosen.title.title_id])
-    return choice
+    return chosen if choice == NEW else choice
 
 
 # ------------------------------------------------------------- the decision
 
-def find(name, opened, answers, choose_again=False):
-    """The title for these disks, with an entry for every one of them."""
-    notes = []
+def find(name, opened, answers, choose_again=False, fresh=False):
+    """The title for these disks, with an entry for every one of them.
+    `fresh`: its private copies are about to be made again."""
+    notes, disks = [], _set_of(opened)
     fits = [fit for fit in (compare(title, opened)
                             for title in _titles(notes)) if fit]
-    chosen = _choose(fits, answers, choose_again, notes)
+    chosen = _choose(fits, disks, answers, choose_again, notes)
     if chosen in (NEW, UNASKED):
         found = Found(manifest.Manifest(_new_id(name, opened)), True, notes)
         if chosen == UNASKED:
             found.title.data["not_asked"] = _ids(fits)
-        else:
-            found.title.prefer_to(_ids(fits))
         for item in opened:
             item.line = None
     else:
         found = Found(chosen.title, False, notes)
         _take(chosen, opened, notes)
+    if len(fits) > (chosen not in (NEW, UNASKED)) and chosen != UNASKED:
+        found.title.choose_for(disks)       # there was another possibility
     _settle_copies(found, answers)
-    found.title.enter(opened)
+    found.title.enter(opened, fresh)
     return found
 
 
@@ -335,16 +328,16 @@ def _take(fit, opened, notes):
     left = [line for line in title.disks
             if not any(line is other for other in pairs.values())]
     if fit.rank == ASK:
-        # The user said that this is the title, so the names decide now.
-        for test in (_may_be, lambda item, line: item.label ==
-                     line.get("label"), lambda item, line: len(left) == 1):
-            for number, item in enumerate(opened):
-                line = next((line for line in left if number not in pairs and
-                             item.counts and manifest.counts(line) and
-                             test(item, line)), None)
-                if line:
-                    pairs[number] = line
-                    left = [other for other in left if other is not line]
+        # The user said that this is the title, so these are its disks.
+        for number, item in enumerate(opened):
+            line = next((line for line in left if number not in pairs and
+                         item.counts and manifest.counts(line) and
+                         _may_be(item, line)), None)
+            if line:
+                if manifest.is_at(item, line):
+                    line["same_place"] = True      # do not ask every time
+                pairs[number] = line
+                left = [other for other in left if other is not line]
     for number, item in enumerate(opened):
         item.line = line = pairs.get(number)
         if line is None:
@@ -361,12 +354,12 @@ def _take(fit, opened, notes):
 
 
 def _tell_about_user_disk(title, item, left, notes):
-    old = next((line for line in left if not manifest.counts(line)
-                and not item.counts and line.get("label") == item.label), None)
-    if old:
-        notes.append("%s is another user disk than before. The earlier copy "
-                     "with its saves is kept: %s" % (
-                         item.path, title.path_of(old)))
+    kept = [title.path_of(line) for line in left if not item.counts and
+            not manifest.counts(line)]
+    if kept:
+        notes.append("%s is another user disk than before. The earlier one "
+                     "is kept with its saves: %s" % (
+                         item.path, ", ".join(kept)))
 
 
 def _settle_copies(found, answers):
@@ -390,9 +383,8 @@ def _settle_copies(found, answers):
                     key, "There are %d private copies of one disk, \"%s\", "
                     "and more than one holds saves. Which one is to be used? "
                     "The others are kept." % (len(names), line["label"]),
-                    ["%s, last written %s" % (name, time.strftime(
-                        "%Y-%m-%d %H:%M", time.localtime(os.stat(os.path.join(
-                            title.media, name)).st_mtime)))
+                    ["%s, last written %s" % (name, _date(os.stat(
+                        os.path.join(title.media, name)).st_mtime))
                      for name in saved])
             keep = saved[answers[key]]
         line["file"] = keep

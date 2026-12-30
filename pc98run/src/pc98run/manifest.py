@@ -198,15 +198,16 @@ class Manifest:
     def disks(self):
         return self.data["disks"]
 
-    @property
-    def apart(self):
-        """Titles that are not meant for these disks: {id: since when}."""
-        return self.data.setdefault("apart", {})
+    def choose_for(self, disks):
+        """Remember that this title was chosen for exactly these disks."""
+        self.data["chosen_for"] = [
+            one for one in self.data.get("chosen_for", [])
+            if one["disks"] != disks] + [{"disks": disks, "at": time.time()}]
 
-    def prefer_to(self, others):
-        """Remember that this title was chosen and the others were not."""
-        for other in others:
-            self.apart[other] = "%.6f" % time.time()
+    def chosen_for(self, disks):
+        """When that was, or 0. The latest choice counts."""
+        return max((one["at"] for one in self.data.get("chosen_for", [])
+                    if one["disks"] == disks), default=0)
 
     def path_of(self, line):
         return os.path.join(self.media, line["file"])
@@ -214,7 +215,7 @@ class Manifest:
     def save(self):
         """Only for the holder of the title's lock."""
         data = {key: value for key, value in self.data.items()
-                if value or key not in ("apart", "not_asked")}
+                if value or key not in ("chosen_for", "not_asked")}
         data["disks"] = [{key: value for key, value in line.items()
                           if not key.startswith("_")} for line in self.disks]
         os.makedirs(self.folder, exist_ok=True)
@@ -244,9 +245,10 @@ class Manifest:
                 return wanted
         raise workdir.WorkError("too many copies called %s" % name)
 
-    def enter(self, opened):
+    def enter(self, opened, fresh=False):
         """Enter the disks that are new here, and number all of them. The
-        number follows the present order unless it is part of a name."""
+        number follows the present order unless it is part of a name.
+        `fresh`: every private copy is about to be made again."""
         taken = {line["n"] for line in self.disks
                  if _NUMBERED.match(line["file"])}
 
@@ -277,9 +279,9 @@ class Manifest:
             elif not _NUMBERED.match(item.line["file"]):
                 item.line["n"] = number(place)
             line = item.line
-            if not line["file"].endswith(item.ending) and \
-                    not os.path.lexists(self.path_of(line)):
-                # There is no copy, and the new one is of another kind.
+            if not line["file"].endswith(item.ending) and (
+                    fresh or not os.path.lexists(self.path_of(line))):
+                # The copy is made now, and from another kind of image.
                 line["file"] = self._free_name(os.path.splitext(
                     line["file"])[0], item.ending)
         for line in self.disks:
@@ -297,12 +299,10 @@ class Manifest:
             for name in line.get("_copies") or [line["file"]]
             if os.path.isfile(os.path.join(self.media, name)))]
 
-    def last_change(self):
-        """When a private copy was last written, as text."""
-        times = [os.stat(os.path.join(self.media, name)).st_mtime
-                 for name in _copies(self.media)]
-        return time.strftime("%Y-%m-%d %H:%M", time.localtime(max(times))) \
-            if times else "never"
+    def last_written(self):
+        """When a private copy was last written, or 0."""
+        return max((os.stat(os.path.join(self.media, name)).st_mtime
+                    for name in _copies(self.media)), default=0)
 
 
 def _copies(media):
@@ -323,7 +323,10 @@ def _is_good(data):
                     for key, kind in kinds.items()) and
                 line["file"] == os.path.basename(line["file"]) != ""
                 for line in data["disks"]) \
-        and isinstance(data.get("apart", {}), dict)
+        and isinstance(data.get("chosen_for", []), list) \
+        and all(isinstance(one, dict) and "disks" in one and
+                isinstance(one.get("at"), (int, float))
+                for one in data.get("chosen_for", []))
 
 
 def load(title_id):
@@ -385,10 +388,11 @@ def _stamp(path):
 
 
 def from_old_folder(title_id, profile):
-    """The list of disks for a title without one, or None when it has none."""
+    """The list of disks for a title without one, or None when it has none.
+    `profile` is None when it cannot be read."""
     found = Manifest(title_id)
     record, copies = _record(found.folder), _copies(found.media)
-    source = profile.get("source", section="title")
+    source = profile.get("source", section="title") if profile else ""
     if not record and not copies:
         # Only the first disk of a title that saves into the originals is
         # known: from the profile.
@@ -426,7 +430,7 @@ def from_old_folder(title_id, profile):
                                 for path in paths[1:]]
             if not original:
                 line["unsure_sha256"] = sorted({sums[name] for name in own})
-            if profile.get("saves") == "original":
+            if profile and profile.get("saves") == "original":
                 line["in_place"] = True
             found.disks.append(line)
     _number_old(found, now)

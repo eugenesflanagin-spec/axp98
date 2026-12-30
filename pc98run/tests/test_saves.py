@@ -57,9 +57,14 @@ class Case(Home):
         self.assertEqual(found, code, err)
         return err
 
-    def answer(self, number, *arguments):
-        """Start and answer one question. Returns (text, choices)."""
-        with mock.patch.object(ask, "choose", return_value=number) as asked:
+    def answer(self, wanted, *arguments):
+        """Start and answer one question, with a number or with a word of
+        the wanted choice. Returns (text, choices)."""
+        def choose(_title, _text, choices):
+            return wanted if isinstance(wanted, int) else next(
+                n for n, choice in enumerate(choices) if wanted in choice)
+
+        with mock.patch.object(ask, "choose", side_effect=choose) as asked:
             code, _, err = self.run_cli(*arguments)
         self.assertEqual(code, 0, err)
         self.assertEqual(asked.call_count, 1, err)
@@ -195,6 +200,29 @@ class SameTitle(Case):
         self.assertEqual(read(copy), read(two))
         old, = glob.glob(self.titles + "/*/media.old-*/*saga_2*")
         self.assertSaved(old)
+
+    def test_reset_with_another_kind_of_image(self):
+        one, two, _ = self.set()
+        self.start(one)
+        other = self.set("other", form=b.d88, ending=".d88")
+        self.unasked(other[0])
+        self.assertTrue(self.copy(two, one).endswith(".hdm"))
+        self.start("--reset-saves", other[0])
+        copy = self.copy(two, other[0])
+        self.assertTrue(copy.endswith(".d88"))
+        self.assertEqual(read(copy), read(other[1]))
+
+    def test_a_second_blank_disk_for_saves(self):
+        game = self.file("a/quest.hdm", floppy("quest", True))
+        blank = [self.file("a/%s.hdm" % name, bytes(1261568))
+                 for name in ("mine", "yours")]
+        self.start(game, blank[0])
+        self.save(self.copy(blank[0], game, blank[0]))
+        self.start(game, blank[1])
+        self.assertEqual(read(self.copy(blank[1], game, blank[1])),
+                         read(blank[1]))
+        self.assertSaved(self.copy(blank[0], game, *blank))
+        self.assertEqual(len(self.folders()), 1)
 
     def test_settings_stay_with_the_title(self):
         one, two, _ = self.set()
@@ -369,30 +397,49 @@ class Asking(Case):
 
     def test_choosing_again(self):
         self.answer(1, self.there[0])
-        self.answer(0, "--choose-saves", self.there[0])
+        new = self.title(self.there[0])
+        for title in (self.old, new, self.old):
+            _, choices = self.answer("folder " + title, "--choose-saves",
+                                     self.there[0])
+            self.assertEqual(len(choices), 2)
+            self.unasked(self.there[0])
+            self.assertEqual(self.title(self.there[0]), title)
         self.assertSaved(self.copy(self.there[1], self.there[0]))
-        self.unasked(self.there[0])
-        text, choices = self.answer(1, "--choose-saves", self.there[0])
-        self.assertGreaterEqual(len(choices), 2)
-        self.assertEqual(read(self.copy(self.there[1], self.there[0])),
-                         read(self.there[1]))
+        # The other set was not part of the question.
+        self.unasked(self.here[0])
+        self.assertEqual(self.title(self.here[0]), self.old)
+
+    def test_choosing_without_a_choice(self):
+        self.assertIn("no other saves",
+                      self.unasked("--choose-saves", self.here[0]))
+        other = self.file("other/quest.hdm", floppy("quest", True))
+        self.assertIn("no other saves",
+                      self.unasked("--choose-saves", other))
 
     def test_file_that_was_replaced(self):
         """The same place, other contents: patched where it lies, or another
         game with the same file name."""
-        changed = bytearray(read(self.here[0]))
-        changed[200000:200007] = b"ENGLISH"
-        with open(self.here[0], "wb") as out:
-            out.write(changed)
-        self.answer(0, self.here[0])
-        self.assertSaved(self.copy(self.here[1], self.here[0]))
-        self.assertIn("changed", self.unasked(self.here[0]))
-        changed[200000:200007] = b"FRENCH "
-        with open(self.here[0], "wb") as out:
-            out.write(changed)
+        self.change(self.here[0], b"ENGLISH")
         self.answer(1, self.here[0])
-        self.assertEqual(read(self.copy(self.here[0])), bytes(changed))
+        self.assertEqual(read(self.copy(self.here[0])), read(self.here[0]))
+        self.unasked(self.here[0])
         self.assertEqual(len(self.folders()), 2)
+
+    def change(self, path, text):
+        with open(path, "r+b") as out:
+            out.seek(200000)
+            out.write(text)
+
+    def test_file_that_changes_again_and_again(self):
+        """Another emulator writes into the original: one question is
+        enough."""
+        self.change(self.here[0], b"ONE")
+        self.answer(0, self.here[0])
+        for text in (b"TWO", b"THREE"):
+            self.change(self.here[0], text)
+            self.assertIn("copy is still used", self.unasked(self.here[0]))
+            self.assertSaved(self.copy(self.here[1], self.here[0]))
+        self.assertEqual(self.folders(), [self.old])
 
 
 class Version010(Case):
@@ -537,6 +584,17 @@ class Version010(Case):
         self.unasked(disks[0])
         self.assertEqual(self.title(disks[0]), alone)
         self.assertSaved(self.copy(disks[1], disks[0]))
+
+    def test_choice_between_a_part_and_the_whole_stays(self):
+        """The save is with the larger set. The smaller one fits better, but
+        it must not come back at the next start."""
+        disks = self.set()
+        part = self.full(disks[1:], name="part")
+        whole = self.full(disks, saved=2)
+        for _ in range(3):
+            self.unasked("--no-siblings", *disks[1:])
+            self.assertEqual(self.title("--no-siblings", *disks[1:]), whole)
+        self.assertEqual(self.folders(), sorted((part, whole)))
 
     def test_patched_set_with_the_same_first_disk(self):
         disks = self.set()
