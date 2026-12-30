@@ -197,6 +197,10 @@ def locked():
                mem={0: 0xFFFFFFFE12345678}, want={'r1': -2, 'r2': 1}, want_mem={0: 0xFFFFFFFF12345678})
     yield Test('second stq_c fails', 'ldq_l r1, 0(r16)|mov 5, r2|stq_c r2, 0(r16)|mov 6, r3|stq_c r3, 0(r16)',
                mem={0: 7}, want={'r1': 7, 'r2': 1, 'r3': 0}, want_mem={0: 5})
+    yield Test('second stq_c fails, memory as before', 'ldq_l r1, 0(r16)|mov 7, r2|stq_c r2, 0(r16)|mov 7, r3|'
+               'stq_c r3, 0(r16)', mem={0: 7}, want={'r1': 7, 'r2': 1, 'r3': 0}, want_mem={0: 7})
+    yield Test('stq_c in another block of equal contents', 'ldq_l r1, 0(r16)|mov 9, r2|stq_c r2, 32(r16)',
+               mem={0: 7, 32: 7}, want={'r1': 7, 'r2': 0}, want_mem={0: 7, 32: 7}, only='axp')
     # allowed by 4.2.5: any address inside the same aligned 16-byte block
     yield Test('ldl_l, stl_c 4 bytes further', 'ldl_l r1, 0(r16)|mov 9, r2|stl_c r2, 4(r16)', mem={0: 7},
                want={'r1': 7, 'r2': 1}, want_mem={0: 0x900000007}, only='axp')
