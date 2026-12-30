@@ -6,7 +6,8 @@
  * Rules kept throughout this file:
  *  - cpu->pc names the current instruction until it has completed. All guest accesses go through the accessors
  *    below, whose compiler barriers make sure that pc and the registers are in memory when the host faults.
- *  - A destination register is written only after everything that can fault or trap.
+ *  - A destination register is written only after everything that can fault. An arithmetic trap is taken after the
+ *    write, as on a real processor.
  *  - r[31] and f[31] are zero in memory, so sources need no special case; they are zeroed again after a write.
  *  - No locks and no shared mutable state: guest threads are host threads, each with its own axp_cpu.
  */
@@ -18,10 +19,8 @@
 #error "axp98 needs a little-endian host"
 #endif
 
-#define EXC_IOV      (1u << 6)              /* arithmetic trap summary: integer overflow */
 #define NO_LOCK      1u
-#define FPCR_DEFAULT ((2ull << 58) |        /* dynamic rounding = nearest */ \
-                      (1ull << 49) | (1ull << 50) | (1ull << 51) | (1ull << 61) | (1ull << 62)) /* traps off */
+#define FPCR_DEFAULT (2ull << 58)           /* dynamic rounding = nearest */
 
 /* ---- guest memory --------------------------------------------------------------------------------------- */
 
@@ -75,6 +74,26 @@ GUEST_ACCESS int cas64(uint64_t ea, uint64_t expected, uint64_t v)
     return ok;
 }
 
+/* 16 aligned bytes at once; the function attribute is needed because baseline x86-64 lacks the instruction, although
+ * every processor since about 2006 has it. */
+#if defined(__x86_64__)
+#define CAS128_TARGET __attribute__((target("cx16")))
+#else
+#define CAS128_TARGET
+#endif
+__extension__ typedef unsigned __int128 u128;
+
+static CAS128_TARGET __attribute__((noinline, no_sanitize("address", "undefined")))
+int cas128(uint64_t ea, const uint64_t expected[2], const uint64_t v[2])
+{
+    typedef u128 __attribute__((may_alias)) block;
+    BARRIER();
+    int ok = __sync_bool_compare_and_swap((block *)(uintptr_t)ea, (u128)expected[1] << 64 | expected[0],
+                                          (u128)v[1] << 64 | v[0]);
+    BARRIER();
+    return ok;
+}
+
 /* ---- small helpers -------------------------------------------------------------------------------------- */
 
 static inline uint64_t sext8(uint64_t v)  { return (uint64_t)(int64_t)(int8_t)v; }
@@ -97,28 +116,35 @@ static inline uint64_t shift_right_wide(uint64_t v, unsigned bits)   /* v >> (64
 
 /* ---- load locked / store conditional (4.2.4, 4.2.5) ------------------------------------------------------ */
 
-/* The reservation is the value seen by LDx_L and the store is a compare-and-swap against it, so it also works
- * against host code that uses interlocked operations. Load and store may name different parts of one block; that
- * is supported inside one aligned quadword. A wider distance always fails. */
+/* The rules are described in axp.h. */
+static uint64_t load_locked(axp_cpu *cpu, uint64_t ea, uint32_t size)
+{
+    uint64_t block = ea & ~15ull, seen[2];
+    unsigned i = ea >> 3 & 1;
+
+    /* The half that is asked for comes last: whatever happens to the other half after this is then noticed */
+    seen[!i] = load64(block + 8 * !i);
+    seen[i] = load64(block + 8 * i);
+    cpu->lock_block[0] = seen[0];
+    cpu->lock_block[1] = seen[1];
+    cpu->lock_addr = ea;
+    cpu->lock_size = size;
+    return size == 8 ? seen[i] : sext32(seen[i] >> (ea & 4) * 8);
+}
+
 static int store_conditional(const axp_cpu *cpu, uint64_t ea, uint32_t size, uint64_t v)
 {
-    uint64_t lock = cpu->lock_addr;
+    uint64_t seen = cpu->lock_block[ea >> 3 & 1], next[2];
+    unsigned shift = (unsigned)(ea & 4) * 8;
 
-    if (lock & 3) return 0;
-    if (lock == ea && cpu->lock_size == size)
-        return size == 8 ? cas64(ea, cpu->lock_value, v)
-                         : cas32(ea, (uint32_t)cpu->lock_value, (uint32_t)v);
-    if ((lock ^ ea) & ~7ull) return 0;
+    if (cpu->lock_addr & 3 || (cpu->lock_addr ^ ea) & ~15ull) return 0;
+    if (cpu->lock_addr == ea && cpu->lock_size == size)
+        return size == 8 ? cas64(ea, seen, v) : cas32(ea, (uint32_t)(seen >> shift), (uint32_t)v);
 
-    uint64_t quad = ea & ~7ull;
-    unsigned lock_shift = (unsigned)(lock & 7) * 8, shift = (unsigned)(ea & 7) * 8;
-    uint64_t lock_mask = cpu->lock_size == 8 ? ~0ull : 0xffffffffull << lock_shift;
-    uint64_t mask      = size == 8           ? ~0ull : 0xffffffffull << shift;
-    for (;;) {
-        uint64_t old = load64(quad);
-        if ((old ^ (cpu->lock_value << lock_shift)) & lock_mask) return 0;
-        if (cas64(quad, old, (old & ~mask) | (v << shift & mask))) return 1;
-    }
+    next[0] = cpu->lock_block[0];
+    next[1] = cpu->lock_block[1];
+    next[ea >> 3 & 1] = size == 8 ? v : (seen & ~(0xffffffffull << shift)) | (v & 0xffffffff) << shift;
+    return cas128(ea & ~15ull, cpu->lock_block, next);
 }
 
 /* ---- operate instructions -------------------------------------------------------------------------------- */
@@ -129,6 +155,7 @@ static inline int op_10(unsigned fn, uint64_t a, uint64_t b, uint64_t *c)   /* I
 {
     int64_t q;
     int32_t l;
+    int overflow = 0;
 
     switch (fn) {
     case 0x00: *c = sext32(a + b); break;                        /* ADDL */
@@ -154,26 +181,26 @@ static inline int op_10(unsigned fn, uint64_t a, uint64_t b, uint64_t *c)   /* I
     case 0x3b: *c = a * 8 - b; break;                            /* S8SUBQ */
     case 0x3d: *c = a <= b; break;                               /* CMPULE */
     case 0x40:                                                   /* ADDL/V */
-        if (__builtin_add_overflow((int32_t)a, (int32_t)b, &l)) return OP_OVERFLOW;
-        *c = (uint64_t)(int64_t)l;
+        overflow = __builtin_add_overflow((int32_t)a, (int32_t)b, &l);
+        *c = (uint64_t)(int64_t)l;                           /* truncated */
         break;
     case 0x49:                                                   /* SUBL/V */
-        if (__builtin_sub_overflow((int32_t)a, (int32_t)b, &l)) return OP_OVERFLOW;
-        *c = (uint64_t)(int64_t)l;
+        overflow = __builtin_sub_overflow((int32_t)a, (int32_t)b, &l);
+        *c = (uint64_t)(int64_t)l;                           /* truncated */
         break;
     case 0x4d: *c = (int64_t)a < (int64_t)b; break;              /* CMPLT */
     case 0x60:                                                   /* ADDQ/V */
-        if (__builtin_add_overflow((int64_t)a, (int64_t)b, &q)) return OP_OVERFLOW;
-        *c = (uint64_t)q;
+        overflow = __builtin_add_overflow((int64_t)a, (int64_t)b, &q);
+        *c = (uint64_t)q;                           /* truncated */
         break;
     case 0x69:                                                   /* SUBQ/V */
-        if (__builtin_sub_overflow((int64_t)a, (int64_t)b, &q)) return OP_OVERFLOW;
-        *c = (uint64_t)q;
+        overflow = __builtin_sub_overflow((int64_t)a, (int64_t)b, &q);
+        *c = (uint64_t)q;                           /* truncated */
         break;
     case 0x6d: *c = (int64_t)a <= (int64_t)b; break;             /* CMPLE */
     default: return OP_ILLEGAL;
     }
-    return OP_OK;
+    return overflow ? OP_OVERFLOW : OP_OK;
 }
 
 static inline int op_11(const axp_cpu *cpu, unsigned fn, uint64_t a, uint64_t b, uint64_t *c) /* INTL: logical */
@@ -236,22 +263,23 @@ static inline int op_13(unsigned fn, uint64_t a, uint64_t b, uint64_t *c)   /* I
 {
     int64_t q;
     int32_t l;
+    int overflow = 0;
 
     switch (fn) {
     case 0x00: *c = sext32(a * b); break;                        /* MULL */
     case 0x20: *c = a * b; break;                                /* MULQ */
     case 0x30: *c = (uint64_t)((unsigned __int128)a * b >> 64); break;  /* UMULH */
     case 0x40:                                                   /* MULL/V */
-        if (__builtin_mul_overflow((int32_t)a, (int32_t)b, &l)) return OP_OVERFLOW;
-        *c = (uint64_t)(int64_t)l;
+        overflow = __builtin_mul_overflow((int32_t)a, (int32_t)b, &l);
+        *c = (uint64_t)(int64_t)l;                           /* truncated */
         break;
     case 0x60:                                                   /* MULQ/V */
-        if (__builtin_mul_overflow((int64_t)a, (int64_t)b, &q)) return OP_OVERFLOW;
-        *c = (uint64_t)q;
+        overflow = __builtin_mul_overflow((int64_t)a, (int64_t)b, &q);
+        *c = (uint64_t)q;                           /* truncated */
         break;
     default: return OP_ILLEGAL;
     }
-    return OP_OK;
+    return overflow ? OP_OVERFLOW : OP_OK;
 }
 
 static uint64_t minmax(unsigned fn, uint64_t a, uint64_t b)      /* 4.13.1; fn 0x38 to 0x3f */
@@ -328,13 +356,32 @@ void axp_flush(axp_cpu *cpu, uint64_t start, size_t size)
     (void)cpu; (void)start; (void)size;      /* every instruction is fetched from memory each time */
 }
 
+int axp_nt_trap_wanted(uint32_t exc_summary, uint32_t soft_fpcr)
+{
+    uint32_t exceptions = exc_summary & 0x3e;
+
+    if (!(exc_summary & AXP_EXC_SWC)) return 1;
+    if (exc_summary & AXP_EXC_IOV) exceptions |= AXP_EXC_INV;
+    return (exceptions & soft_fpcr) != 0;
+}
+
+void axp_trap_registers(uint32_t insn, uint32_t *int_mask, uint32_t *fp_mask)
+{
+    uint32_t op = insn >> 26, bit = 1u << (insn & 31) & 0x7fffffff;
+
+    *int_mask = (op >= 0x10 && op <= 0x13) || op == 0x1c ? bit : 0;
+    *fp_mask = op >= 0x14 && op <= 0x17 ? bit : 0;
+}
+
+#define CHECK_ALIGNED(n) do { if (flags & AXP_RUN_ALIGN_TRAPS && ea & ((n) - 1)) goto unaligned; } while (0)
+
 axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
 {
     uint64_t *const r = cpu->r, *const f = cpu->f;
     uint64_t stop_lo = params ? params->stop_lo : 0;
     uint64_t stop_len = params && params->stop_hi > stop_lo ? params->stop_hi - stop_lo : 0;
     uint64_t left = params && params->max_insns ? params->max_insns : UINT64_MAX;
-    uint32_t insn = 0, out = 0;
+    uint32_t flags = params ? params->flags : 0, insn = 0, out = 0;
     axp_stop why;
 
     r[31] = 0;
@@ -378,16 +425,35 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
             break;
         case 0x0c:                                               /* LDWU */
             if (!(cpu->features & AXP_FEAT_BWX)) goto illegal;
-            if (ra != 31) r[ra] = load16(ea);
+            if (ra == 31) break;
+            CHECK_ALIGNED(2);
+            r[ra] = load16(ea);
             break;
         case 0x0b: if (ra != 31) r[ra] = load64(ea & ~7ull); break;       /* LDQ_U */
-        case 0x28: if (ra != 31) r[ra] = sext32(load32(ea)); break;       /* LDL */
-        case 0x29: if (ra != 31) r[ra] = load64(ea); break;               /* LDQ */
-        case 0x22: if (ra != 31) f[ra] = axp_s_to_reg(load32(ea)); break; /* LDS */
-        case 0x23: if (ra != 31) f[ra] = load64(ea); break;               /* LDT */
+        case 0x28:                                               /* LDL */
+            if (ra == 31) break;
+            CHECK_ALIGNED(4);
+            r[ra] = sext32(load32(ea));
+            break;
+        case 0x29:                                               /* LDQ */
+            if (ra == 31) break;
+            CHECK_ALIGNED(8);
+            r[ra] = load64(ea);
+            break;
+        case 0x22:                                               /* LDS */
+            if (ra == 31) break;
+            CHECK_ALIGNED(4);
+            f[ra] = axp_s_to_reg(load32(ea));
+            break;
+        case 0x23:                                               /* LDT */
+            if (ra == 31) break;
+            CHECK_ALIGNED(8);
+            f[ra] = load64(ea);
+            break;
 
         case 0x0d:                                               /* STW */
             if (!(cpu->features & AXP_FEAT_BWX)) goto illegal;
+            CHECK_ALIGNED(2);
             store16(ea, (uint16_t)r[ra]);
             break;
         case 0x0e:                                               /* STB */
@@ -395,24 +461,20 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
             store8(ea, (uint8_t)r[ra]);
             break;
         case 0x0f: store64(ea & ~7ull, r[ra]); break;            /* STQ_U */
-        case 0x2c: store32(ea, (uint32_t)r[ra]); break;          /* STL */
-        case 0x2d: store64(ea, r[ra]); break;                    /* STQ */
-        case 0x26: store32(ea, axp_reg_to_s(f[ra])); break;      /* STS */
-        case 0x27: store64(ea, f[ra]); break;                    /* STT */
+        case 0x2c: CHECK_ALIGNED(4); store32(ea, (uint32_t)r[ra]); break;         /* STL */
+        case 0x2d: CHECK_ALIGNED(8); store64(ea, r[ra]); break;  /* STQ */
+        case 0x26: CHECK_ALIGNED(4); store32(ea, axp_reg_to_s(f[ra])); break;     /* STS */
+        case 0x27: CHECK_ALIGNED(8); store64(ea, f[ra]); break;  /* STT */
 
         case 0x2a: case 0x2b: {                                  /* LDL_L, LDQ_L */
             uint32_t size = insn >> 26 & 1 ? 8 : 4;
-            if (ea & (size - 1)) goto illegal;                   /* misaligned: never completed in software */
-            uint64_t v = size == 8 ? load64(ea) : load32(ea);
-            cpu->lock_addr = ea;
-            cpu->lock_value = v;
-            cpu->lock_size = size;
-            r[ra] = size == 8 ? v : sext32(v);
+            if (ea & (size - 1)) goto unaligned;
+            r[ra] = load_locked(cpu, ea, size);
             break;
         }
         case 0x2e: case 0x2f: {                                  /* STL_C, STQ_C */
             uint32_t size = insn >> 26 & 1 ? 8 : 4;
-            if (ea & (size - 1)) goto illegal;
+            if (ea & (size - 1)) goto unaligned;
             uint64_t ok = (uint64_t)store_conditional(cpu, ea, size, r[ra]);
             cpu->lock_addr = NO_LOCK;
             r[ra] = ok;
@@ -432,12 +494,13 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
             default:   res = op_1c(cpu, insn, fn, a, b, &c); break;
             }
             if (res == OP_ILLEGAL) goto illegal;
+            if (rc != 31) r[rc] = c;
             if (res == OP_OVERFLOW) {
-                cpu->exc_summary = EXC_IOV;
+                cpu->exc_summary = AXP_EXC_IOV;
+                out = insn;
                 why = AXP_STOP_ARITH;
                 goto trapped;
             }
-            r[rc] = c;
             break;
         }
 
@@ -450,6 +513,7 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
             if (exc & AXP_FP_ILLEGAL) goto illegal;
             if (exc) {
                 cpu->exc_summary = exc;
+                out = insn;
                 why = AXP_STOP_ARITH;
                 goto trapped;
             }
@@ -462,7 +526,9 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
             case 0x8000: case 0xa000:                            /* FETCH, FETCH_M */
             case 0xe800: case 0xf800: case 0xfc00:               /* ECB, WH64, WH64EN */
                 break;
-            case 0x4000: atomic_thread_fence(memory_order_seq_cst); break;  /* MB */
+            case 0x4000: case 0x4800: case 0x4c00:               /* MB and two reserved forms that act as MB */
+                atomic_thread_fence(memory_order_seq_cst);
+                break;
             case 0x4400: atomic_thread_fence(memory_order_release); break;  /* WMB */
             case 0xc000: r[ra] = cpu->icount & 0xffffffff; break;           /* RPCC: one cycle each */
             case 0xe000: case 0xf000: r[ra] = 0; break;          /* RC, RS: as if just interrupted */
@@ -505,6 +571,10 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
         cpu->icount++;
     }
 
+unaligned:
+    out = insn;
+    why = AXP_STOP_UNALIGNED;
+    goto trapped;
 illegal:
     out = insn;
     why = AXP_STOP_ILLEGAL;
