@@ -63,8 +63,10 @@ class ScanTest(unittest.TestCase):
 
     def found(self, rule, data, name='file.txt', **kw):
         self.repo.put(name, data)
-        rules = self.scan(expect=1, **kw)
-        self.assertIn(rule, rules, self.text)
+        self.scan(expect=1, **kw)
+        with open(self.tmp + '/result.json') as f:
+            hits = [x['rule'] for x in json.load(f)['findings'] if x['path'] == name or '[...]' in x['path']]
+        self.assertIn(rule, hits, self.text)          # in this file, not only in one from before
 
     def clean(self, data, name='file.txt'):
         self.repo.put(name, data)
@@ -121,6 +123,7 @@ class ScanTest(unittest.TestCase):
     def test_other_makers(self):
         self.found('maker', j('Copyright (C) 1996 Micro', 'soft Corporation\n'))
         self.found('maker', j('Copyright (C) 1983 by N', 'EC Corporation\n'), 'b')
+        self.found('maker', j('// FM sound, Copyright (C) cis', 'c 1998\n'), 'c')
 
     def test_utf16_and_shift_jis(self):
         self.found('home-folder', j('x ', HOME, 'alice\n').encode('utf-16'), 'a')
@@ -135,6 +138,7 @@ class ScanTest(unittest.TestCase):
 
     def test_file_name(self):
         self.found('word', 'x\n', 'dir/X7E.log')
+        self.assertNotIn('x7e', self.text.lower())
 
     def test_commit_message(self):
         self.repo.put('a', 'x\n', j('seen on x7e\n\nCo-Auth', 'ored-By: Some Tool <a', '@example.com>'))
@@ -172,7 +176,7 @@ class ScanTest(unittest.TestCase):
     # --- things that are not text
     def test_program_and_disk(self):
         self.found('program', b'MZ' + bytes(58) + struct.pack('<I', 64) + b'PE\0\0\x84\x01' + bytes(100), 'a.bin')
-        self.found('program', bytes(0x1a) + b'\0\x20' + struct.pack('<I', 0x2b0 + 1024) + bytes(0x2b0 - 0x20 + 1024), 'b.d88')
+        self.found('program', bytes(0x1a) + b'\0\x20' + struct.pack('<I', 0x2b0 + 1024) + bytes(0x2b0 - 0x20 + 1024), 'b.dat')
         self.found('program', b'\0\1\0\0\0\x0c\0\x80\0\3\0\x40' + bytes(200), 'c.ttf')
 
     def test_known_original_by_checksum(self):
@@ -188,7 +192,7 @@ class ScanTest(unittest.TestCase):
 
     def test_archives(self):
         z = io.BytesIO()
-        with zipfile.ZipFile(z, 'w') as f:
+        with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as f:
             f.writestr('inner.txt', j(HOME, 'alice\n'))
         self.found('home-folder', z.getvalue(), 'a.zip')
         self.found('home-folder', gzip.compress(j(HOME, 'alice\n').encode()), 'b.gz')
