@@ -3,7 +3,7 @@
 # axp98 is Copyright (C) 2026 by Eugene Flanagin.
 """Check docs/GUIDE.md, README.md and docs/axp98-Guide.pdf.
 
-usage: python3 docs/check_guide.py [--pc98run PATH]
+usage: [PRIVATE_WORDS="WORD,WORD"] python3 docs/check_guide.py [--pc98run PATH]
 
 1. Every link inside the project leads somewhere, a chapter number in a link text is that of its target, and the
    list of contents matches the headings.
@@ -11,7 +11,11 @@ usage: python3 docs/check_guide.py [--pc98run PATH]
 3. Every command and option shown for pc98run is accepted by its --help, and every option of --help is in the
    guide. This runs `pc98run --help` and nothing else. It is left out while pc98run/bin/pc98run is not in the tree;
    --pc98run names a copy in another place.
-4. No private details: names of computers, home folders, network addresses, serial numbers, other people's e-mail.
+4. No private details: home folders, network addresses, serial numbers, other people's e-mail, and the names of this
+   PC and its user. This also looks at CHANGELOG.md, CREDITS.md, the scripts, the drawings and the properties of the
+   PDF (needs pdfinfo). A name that is an everyday word or shorter than 3 letters cannot be looked for, and the
+   script says so. PRIVATE_WORDS names more words that must not appear, in any mix of capital and small letters.
+   Commit messages are not checked.
 5. Every heading is in the PDF, so the PDF is not an old one. Needs pdftotext.
 
 The exit code is 0 when nothing was found.
@@ -33,6 +37,7 @@ import build_guide as build  # noqa: E402
 GUIDE = os.path.join(HERE, "GUIDE.md")
 README = os.path.join(ROOT, "README.md")
 CREDITS = os.path.join(ROOT, "CREDITS.md")
+CHANGELOG = os.path.join(ROOT, "CHANGELOG.md")
 MAIL = "eflanagin@pm.me"
 FENCE = re.compile(r"^```.*?^```\n", re.MULTILINE | re.DOTALL)
 LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
@@ -191,31 +196,49 @@ PRIVATE = (
 )
 
 
-def check_private(path, text):
+EVERYDAY = ("user", "root", "admin", "guest", "linux", "localhost", "home", "test")
+
+
+def private_names():
+    """Patterns for the names that must not be in the text. Tells about each name that cannot be looked for."""
+    found = [(r"(?i)(?<!\w)%s(?!\w)" % re.escape(word.strip()), "a word from PRIVATE_WORDS")
+             for word in os.environ.get("PRIVATE_WORDS", "").split(",") if word.strip()]
+    for name, what in ((socket.gethostname().split(".")[0], "the name of this PC"),
+                       (getpass.getuser(), "the name of the user of this PC")):
+        if name.lower() in EVERYDAY:
+            print("%s was not looked for: it is an everyday word" % what)
+        elif len(name) < 3:
+            print("%s was not looked for: it is too short" % what)
+        else:
+            # A short name is easily part of ordinary text, so its capital letters have to match
+            found.append((r"%s\b%s\b" % ("" if len(name) == 3 else "(?i)", re.escape(name)), what))
+    return found
+
+
+def check_private(path, text, names):
     for pattern, what in PRIVATE:
         for match in re.finditer(pattern, text):
             problem(path, "%s: %s" % (what, match.group()))
     for address in re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]*\w", text):
         if address != MAIL:
             problem(path, "an e-mail address other than the author's: %s" % address)
-    # The names of this PC and its user must not be in the text. Everyday words, such as "user", cannot be told apart.
-    for name in {socket.gethostname().split(".")[0], getpass.getuser()}:
-        if len(name) > 3 and name.lower() not in ("user", "root", "admin", "guest", "linux", "localhost"):
-            if re.search(r"\b%s\b" % re.escape(name), text, re.IGNORECASE):
-                problem(path, "the name of this PC or of its user")
+    for pattern, what in names:
+        if re.search(pattern, text):
+            problem(path, what)
 
 
 # ------------------------------------------------------------------- 5 PDF
 
-def pdf_text():
+def pdf_text(tool):
+    """What pdftotext or pdfinfo says about the PDF."""
     if not os.path.exists(build.PDF):
         problem(build.PDF, "does not exist; run build_guide.py")
         return ""
     try:
-        return subprocess.run(["pdftotext", "-layout", build.PDF, "-"], capture_output=True, text=True, check=True,
-                              timeout=60).stdout
+        return subprocess.run([tool, build.PDF] + ["-"] * (tool == "pdftotext"), capture_output=True, text=True,
+                              check=True, timeout=60).stdout
     except FileNotFoundError:
-        print("pdftotext is not installed: the PDF was not checked")
+        print("%s is not installed: that part of the PDF was not checked" % tool)
         return ""
 
 
@@ -244,13 +267,15 @@ def main():
         sys.exit("%s does not exist" % program)
     else:
         print("pc98run is not in the tree: its commands were not checked")
-    images = os.path.join(HERE, "images")
-    for path in [GUIDE, README, CREDITS] + [os.path.join(images, name) for name in sorted(os.listdir(images))
-                                            if name.endswith((".svg", ".md"))]:
-        check_private(path, read(path))
-    pdf = pdf_text()
+    names, images = private_names(), os.path.join(HERE, "images")
+    paths = [GUIDE, README, CREDITS, CHANGELOG] + [
+        os.path.join(folder, name) for folder in (HERE, images) for name in sorted(os.listdir(folder))
+        if name.endswith((".svg", ".py"))]
+    for path in paths:
+        check_private(path, read(path), names)
+    pdf = pdf_text("pdftotext")
     if pdf:
-        check_private(build.PDF, pdf)
+        check_private(build.PDF, pdf + pdf_text("pdfinfo"), names)
         check_pdf(pdf, guide)
     for text in problems:
         print(text)

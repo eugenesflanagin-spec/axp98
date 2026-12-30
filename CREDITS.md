@@ -73,3 +73,12 @@ pc98run is a launcher. The emulation is entirely the work of these projects. The
 ## File formats
 
 The disk image formats were created by the authors of the programs they come from: D88 (the D88 emulators), FDI and HDI (Anex86), NFD and NHD (T98-Next), and VFDD (Virtual98). DCP, FIM and DIP come from disk copying programs of the time; the names of their authors are not known here, and corrections are welcome.
+
+## The guide (`docs/`)
+
+The text, the drawings and the two scripts are our own. Two free programs turn the text into the PDF. They are not included:
+
+- **[pandoc](https://pandoc.org/)** by John MacFarlane and its contributors, GPL-2.0-or-later.
+- **[WeasyPrint](https://weasyprint.org/)** by its developers, BSD-3-Clause.
+
+The PDF contains the shapes of the letters that it uses. They are from the **[DejaVu fonts](https://dejavu-fonts.github.io/)**, which are based on Bitstream Vera: fonts (c) Bitstream, Inc.; glyphs imported from Arev fonts (c) Tavmjong Bah; the changes made by DejaVu are in the public domain. The [licence text](https://dejavu-fonts.github.io/License.html) allows everyone to use, copy and pass on the fonts.
