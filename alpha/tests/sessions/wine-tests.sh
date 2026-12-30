@@ -4,7 +4,7 @@
 #
 # Runs in box.sh, inside session.sh. Example: wine-tests.sh run/tests gdi32:dib opengl32:opengl
 # A failure that both have comes from Wine or from the box (fonts, no real screen) and not from the Alpha part. LIMIT is the
-# time for each run in seconds, REFERENCE another processor to compare with. Exit code 1 if a result differs.
+# time for each run in seconds, REFERENCE another processor to compare with. Exit code 1 if a result differs or is missing.
 . "$(dirname "$(readlink -f "$0")")/wine-env.sh"
 out=$(realpath -m "$1"); shift; mkdir -p "$out"; reference=${REFERENCE:-i386}; bad=0
 export WINEDEBUG=-all
@@ -32,6 +32,9 @@ for t in "$@"; do
     times="alpha ${time_alpha} s, $reference $(eval "echo \$time_$reference") s"
     if grep -q '^exit code 124' "$out/$name-alpha.txt" "$out/$name-$reference.txt"; then
         echo "TIME $AXP98_SESSION $t: stopped after ${LIMIT:-240} s ($(grep -l '^exit code 124' "$out/$name-alpha.txt" "$out/$name-$reference.txt" | sed 's/.*-//;s/\.txt//' | paste -sd' ')); $times"; bad=1
+    elif ! grep -q 'tests executed' "$out/$name-alpha.txt" || ! grep -q 'tests executed' "$out/$name-$reference.txt"; then
+        # no such test, or it ended before its end: equal texts would prove nothing
+        echo "NONE $AXP98_SESSION $t: no complete result, alpha: $(tail -1 "$out/$name-alpha.txt"), $reference: $(tail -1 "$out/$name-$reference.txt"); $times"; bad=1
     elif cmp -s "$out/$name-alpha.txt" "$out/$name-$reference.txt"; then
         echo "same $AXP98_SESSION $t: $summary; $times"
     else
