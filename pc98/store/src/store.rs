@@ -112,6 +112,9 @@ pub struct Store {
     /// Files whose last save ended with an error at the very end. Nobody knows what is on the disk. It can be the
     /// former file, so that one stays open, or FAT would give its blocks to others.
     doubtful: HashMap<PathBuf, Vec<Hold>>,
+    /// New folders that may not be on the disk, after an error. They are made again, because the system tells such an
+    /// error only once.
+    unsure: HashSet<PathBuf>,
     originals: HashMap<PathBuf, Lock>,
     launcher: Option<Lock>,
     _lock: Lock,
@@ -139,6 +142,7 @@ impl Store {
             current: None,
             known: HashMap::new(),
             doubtful: HashMap::new(),
+            unsure: HashSet::new(),
             originals: HashMap::new(),
             launcher: None,
             _lock: lock,
@@ -372,18 +376,26 @@ impl Store {
         file.finish(lock)
     }
 
-    fn make_folders(&self, below: &Path, inside: &Path) -> io::Result<()> {
-        let mut path = below.to_owned();
-        for part in inside {
+    /// Makes a folder in the title, and those above it. Other places are left as they are.
+    fn make_folders(&mut self, folder: &Path) -> io::Result<()> {
+        let mut path = self.title.clone();
+        for part in folder.strip_prefix(&self.title).unwrap_or(Path::new("")) {
             let above = path.clone();
             path.push(part);
+            if self.unsure.contains(&path) {
+                match self.files.remove_folder(&path) {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    // Someone uses it already, so it cannot be made again.
+                    Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => self.files.sync_folder(&above)?,
+                    done => done?,
+                }
+                self.unsure.remove(&path);
+            }
             match self.files.make_folder(&path) {
                 Ok(()) => {
-                    if let Err(error) = self.files.sync_folder(&above) {
-                        // Next time it is made again, because the system tells such an error only once.
-                        _ = self.files.remove_folder(&path);
-                        return Err(error);
-                    }
+                    self.unsure.insert(path.clone());
+                    self.files.sync_folder(&above)?;
+                    self.unsure.remove(&path);
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
@@ -413,10 +425,8 @@ impl Store {
         }
         self.lock_original(&target)?;
         let folder = target.parent().unwrap_or(Path::new("/")).to_owned();
-        if let Ok(inside) = folder.strip_prefix(&self.title) {
-            // Someone may have removed media.
-            self.make_folders(&self.title, inside)?;
-        }
+        // Someone may have removed media.
+        self.make_folders(&folder)?;
         let before = self.may_replace(&target)?;
         let is_known = |now: &Stat| self.known.get(&target).is_none_or(|known| now.is_unchanged(known));
         let changed_outside = before.as_ref().is_some_and(|now| !is_known(now));
@@ -524,7 +534,7 @@ impl Store {
         let (name, folder) = (session.name.clone(), session.folder.clone());
         let copy = folder.join(&place);
         let above = copy.parent().unwrap_or(&folder).to_owned();
-        self.make_folders(&folder, place.parent().unwrap_or(Path::new("")))?;
+        self.make_folders(&above)?;
         if before.what == What::File {
             // Another program may have written it a moment ago without waiting for the disk.
             self.files.sync_file(target)?;
@@ -545,8 +555,8 @@ impl Store {
 
     fn session(&mut self, why: Why) -> Result<&Current> {
         if self.current.is_none() {
-            self.make_folders(&self.title, history::FOLDER.as_ref())?;
             let history = self.title.join(history::FOLDER);
+            self.make_folders(&history)?;
             let last = history::all(&*self.files, &self.title)?.last().map_or(0, |session| session.number);
             let now = self.files.now();
             let name = history::name(last.saturating_add(1), now, self.options.utc_offset);
@@ -574,8 +584,9 @@ impl Store {
     ///
     /// When it cannot be written. Then there is no new file.
     pub fn add(&mut self, name: &OsStr, bytes: &[u8]) -> Result<PathBuf> {
-        self.make_folders(&self.title, history::PLACES[0].as_ref())?;
-        let (path, stat) = self.add_in(&self.title.join(history::PLACES[0]), name, bytes)?;
+        let media = self.title.join(history::PLACES[0]);
+        self.make_folders(&media)?;
+        let (path, stat) = self.add_in(&media, name, bytes)?;
         self.known.insert(path.clone(), stat);
         Ok(path)
     }
@@ -687,9 +698,7 @@ impl Store {
 
     /// Like [`check`](Self::check), but the folder of a private file may be missing.
     fn check_place(&mut self, file: &Path) -> Result<()> {
-        if let Some(Ok(inside)) = file.parent().map(|folder| folder.strip_prefix(&self.title)) {
-            self.make_folders(&self.title, inside)?;
-        }
+        self.make_folders(file.parent().unwrap_or(Path::new("/")))?;
         self.check(file)
     }
 

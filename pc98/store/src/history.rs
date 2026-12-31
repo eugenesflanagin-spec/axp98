@@ -208,15 +208,14 @@ pub(crate) fn mark(name: &OsStr) -> OsString {
     [name, OsStr::new(".part")].into_iter().collect()
 }
 
-/// Copies the state of a file into the history. When this returns without an error, the copy is on the disk itself.
+/// Copies the state of a file into the history. The copy is complete and its content is on the disk itself, but its
+/// name only after the next `sync_folder`.
 pub(crate) fn copy(files: &dyn Files, from: &Path, to: &Path) -> io::Result<()> {
     let (folder, mark) = beside(to);
     let done = files.create(&mark, None).and_then(|file| file.finish(false)).and_then(|_| {
         files.sync_folder(folder)?;
         files.copy(from, to)?;
-        files.sync_folder(folder)?;
-        files.remove(&mark)?;
-        files.sync_folder(folder)
+        files.remove(&mark)
     });
     if done.is_err() {
         _ = forget_copy(files, to);

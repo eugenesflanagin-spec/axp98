@@ -673,8 +673,8 @@ fn a_leftover_that_looks_like_the_disk() {
     for fat in [false, true] {
         let model = title();
         model.plan(Plan { fat, ..Plan::default() });
-        drop(open(&model));
-        let content = model.get(A).unwrap();
+        let content = b"no other disk has this".to_vec();
+        model.put(A, &content);
         let mut store = open(&model);
         let leftover = "/t/media/.axp98-0123456789abcdef.part";
         model.put(leftover, &content);
@@ -701,4 +701,34 @@ fn the_order_at_the_end_of_a_save() {
     let rename = steps.iter().position(|step| step.starts_with("rename /t/media/")).unwrap();
     assert_eq!(steps[rename - 1], format!("open {A}"));
     assert_eq!(steps[rename + 1..rename + 3], ["sync folder /t/media".to_owned(), format!("sync {A}")]);
+}
+
+/// Everything fails from some step on, also the tidying up. As long as the title runs, no power failure can make it
+/// worse, half a copy is never shown as an earlier state, and the next save works as if nothing had been.
+#[test]
+fn a_failure_with_all_that_follows() {
+    for (fat, fails_on) in [(false, false), (false, true), (true, false), (true, true)] {
+        for step in 0..60 {
+            let model = title();
+            let old = model.get(A).unwrap();
+            let mut store = open(&model);
+            model.plan(Plan { fail_at: Some((step, 5)), fails_on, fat, ..Plan::default() });
+            let first = store.save(Path::new(A), b"one");
+            for disk in model.after_power_failure() {
+                let now = disk.get(A).unwrap();
+                assert!(now == old || now == b"one", "{now:?} after an error at {step}, fat {fat}");
+            }
+            model.mend();
+            for copy in store.sessions().unwrap().iter().flat_map(|session| &session.copies) {
+                assert_eq!(model.get(copy.at.to_str().unwrap()).unwrap(), old, "error at {step}, fat {fat}");
+            }
+            if first.is_err() && model.get(A).unwrap() == old {
+                let second = store.save(Path::new(A), b"two").unwrap();
+                assert!(second.not_kept.is_none(), "{second:?} after {step}, fat {fat}");
+                let copy = store.sessions().unwrap()[0].copies[0].at.clone();
+                let kept = model.certain(copy.to_str().unwrap());
+                assert_eq!(kept, Some(old), "error at {step}, fat {fat}, {fails_on} {:#?}", model.steps());
+            }
+        }
+    }
 }
