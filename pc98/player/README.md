@@ -107,7 +107,7 @@ more: the reason goes to the terminal, and the code is 1. The file on the drive 
 3. Remove the folder `src/stand_in`.
 4. In `src/engines.rs`, name the real engine.
 
-Steps 1 to 3 were tried on 30 December 2026 with the three crates as they were that day. Nothing else had to be
+Steps 1 to 3 were tried on 31 December 2026 with the three crates as they were that day. Nothing else had to be
 changed, and the tests of the control socket, the sound and the desktop passed.
 
 ## Tests
