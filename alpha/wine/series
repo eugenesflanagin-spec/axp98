@@ -18,3 +18,4 @@ W2-winnls.patch
 W3-disk-label.patch
 W4-drawdib-colours.patch
 W5-program-end.patch
+W6-wow64-selectors.patch

@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 12:33:18 -0500
+Subject: [PATCH] wow64cpu: Note the selectors of 32-bit code when it makes a
+ system call.
+
+Only with AXP98_PC98=1. A signal during the call can make Wine load all registers from the thread's context when it returns.
+After 16-bit code was running, the context still had the stack selector of the 16-bit program, and the program crashed. It
+happened at random, most often with floppy disks and on a busy PC.
+---
+ dlls/wow64cpu/cpu.c | 37 +++++++++++++++++++++++++++++++++++--
+ 1 file changed, 35 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/wow64cpu/cpu.c b/dlls/wow64cpu/cpu.c
+index b6e098b..ff38d96 100644
+--- a/dlls/wow64cpu/cpu.c
++++ b/dlls/wow64cpu/cpu.c
+@@ -273,6 +273,38 @@ __ASM_GLOBAL_FUNC( unix_call_32to64,
+                    "ljmp *(%r14)" )
+ 
+ 
++/**********************************************************************
++ *           syscall_32to64_flat
++ *           unix_call_32to64_flat
++ *
++ * The entries for programs that were started with AXP98_PC98=1. A signal during the call can make us load all registers
++ * from the context when we return. After 16-bit code was running, the context still has the selectors of the 16-bit
++ * program, but 32-bit code that makes a call always uses flat ones.
++ */
++extern void WINAPI syscall_32to64_flat(void);
++extern void WINAPI unix_call_32to64_flat(void);
++#define SET_FLAT_SELECTORS \
++                   "movl ss32_sel(%rip),%edx\n\t" \
++                   "movl %edx,0x94(%r13)\n\t"   /* context->SegEs */ \
++                   "movl %edx,0x98(%r13)\n\t"   /* context->SegDs */ \
++                   "movl %edx,0xc8(%r13)\n\t"   /* context->SegSs */
++__ASM_GLOBAL_FUNC( syscall_32to64_flat,
++                   SET_FLAT_SELECTORS
++                   "jmp " __ASM_NAME("syscall_32to64") )
++__ASM_GLOBAL_FUNC( unix_call_32to64_flat,
++                   SET_FLAT_SELECTORS
++                   "jmp " __ASM_NAME("unix_call_32to64") )
++
++/* the same switch as in wine/pc98.h, which needs kernel32 */
++static BOOL is_pc98_mode(void)
++{
++    WCHAR buffer[4];
++    UNICODE_STRING name = RTL_CONSTANT_STRING( L"AXP98_PC98" ), value = { 0, sizeof(buffer), buffer };
++
++    return !RtlQueryEnvironmentVariable_U( NULL, &name, &value ) && value.Length == sizeof(WCHAR) && buffer[0] == '1';
++}
++
++
+ /**********************************************************************
+  *           BTCpuSimulate  (wow64cpu.@)
+  */
+@@ -312,6 +344,7 @@ NTSTATUS WINAPI BTCpuProcessInit(void)
+     UNICODE_STRING str = RTL_CONSTANT_STRING( L"ntdll.dll" );
+     void **p__wine_unix_call_dispatcher;
+     WOW64INFO *wow64info = NtCurrentTeb()->TlsSlots[WOW64_TLS_WOW64INFO];
++    BOOL pc98 = is_pc98_mode();
+ 
+     if ((ULONG_PTR)syscall_32to64 >> 32)
+     {
+@@ -338,13 +371,13 @@ NTSTATUS WINAPI BTCpuProcessInit(void)
+     thunk->syscall_thunk.ljmp  = 0xff;
+     thunk->syscall_thunk.modrm = 0x2d;
+     thunk->syscall_thunk.op    = PtrToUlong( &thunk->syscall_thunk.addr );
+-    thunk->syscall_thunk.addr  = PtrToUlong( syscall_32to64 );
++    thunk->syscall_thunk.addr  = PtrToUlong( pc98 ? syscall_32to64_flat : syscall_32to64 );
+     thunk->syscall_thunk.cs    = cs64_sel;
+ 
+     thunk->unix_thunk.ljmp  = 0xff;
+     thunk->unix_thunk.modrm = 0x2d;
+     thunk->unix_thunk.op    = PtrToUlong( &thunk->unix_thunk.addr );
+-    thunk->unix_thunk.addr  = PtrToUlong( unix_call_32to64 );
++    thunk->unix_thunk.addr  = PtrToUlong( pc98 ? unix_call_32to64_flat : unix_call_32to64 );
+     thunk->unix_thunk.cs    = cs64_sel;
+ 
+     NtProtectVirtualMemory( GetCurrentProcess(), (void **)&thunk, &size, PAGE_EXECUTE_READ, &old_prot );
