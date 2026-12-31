@@ -17,9 +17,12 @@ PART    the difference measured against the drawing itself: how far the
 
 PART was set with the pictures of Stop 0 and of our own disks. The same screen
 in two emulators had at most 0.21, a title whose menu had opened 0.25, a wrong
-or half faded screen at least 0.35, another title at least 0.55. A title of
-which one line is still missing can have 0.2; where that matters, the area has
-to be chosen around this line.
+or half faded screen at least 0.35, another title at least 0.55.
+
+Only the brightness of the cells counts, not the shapes in them. So one line
+that is missing, new, or has other words can have 0.07 to 0.2 on a whole screen,
+and mirrored characters have 0. Where words decide, the area has to be chosen
+around them; other words then have 0.5 and more.
 """
 
 from dataclasses import dataclass

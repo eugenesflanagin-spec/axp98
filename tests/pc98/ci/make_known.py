@@ -96,6 +96,9 @@ def main():
     font = read(root, "utils/bios/fonts/font.rom")
     drums = read(root, "utils/rhythm/rhythm.bin")
     json.dump({
+        "$comment": "axp98 is Copyright (C) 2026 by Eugene Flanagin. "
+                    "Licensed under LGPL-2.1-or-later. The checksums and "
+                    "pieces in this list were taken from the source below.",
         "format": 1,
         "source": "Neetan, Copyright (c) Nils Hasenbanck, BSD-3-Clause, "
                   "https://github.com/neetandev/neetan, commit " + COMMIT,

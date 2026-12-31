@@ -1,5 +1,7 @@
 # Tests of the PC-98 half
 
+<!-- axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later. -->
+
 One command checks a milestone and prints **passed**, **failed** or **not
 judged** for every line:
 
@@ -85,6 +87,8 @@ last second at which the picture may appear. A box is left, top, right, bottom.
 
 **2. Ask.** `judge.py page proposals.json page.html` makes one page with all
 pictures. Open it in a browser, answer, press the button, keep `answers.json`.
+It warns when a later screen looks so much like the title screen that the judge
+could not tell them apart: such a picture needs an `area` around the difference.
 
 **3. Take over.** `judge.py approve proposals.json answers.json` asks once more
 in the terminal. It refuses answers for a page whose pictures were changed.
@@ -100,8 +104,8 @@ both can show: a picture, the title screen, the second screen.
 | Level | Passed when | Our engine | Other emulators |
 |---|---|---|---|
 | L0 | no crash, no stopped processor, no reset loop | yes | the process lives |
-| L1 | at least 3 colours, 2 % of the points drawn, for two seconds | yes | yes |
-| L2 | no failure text (`judge/phrases.txt`), no DOS prompt | yes | not judged |
+| L1 | at least 3 colours, 2 % of the points drawn, for two seconds; or an approved picture for two seconds | yes | yes |
+| L2 | no failure text (`judge/phrases.txt`), no DOS prompt on the last text screen that was read | yes | not judged |
 | L3 | an approved title screen appears | yes | yes |
 | L4 | a twin run without the key gives another picture | yes | a second approved picture |
 | L5 | a note, and something to hear, within 30 seconds | yes | not judged |
@@ -109,8 +113,24 @@ both can show: a picture, the title screen, the second screen.
 | L7 | the approved picture after save, stop, start, load; originals unchanged | yes | yes |
 
 `level` in a result line is the highest passed level without a failed one below
-it. Nothing above L3 counts before the title screen itself has passed. `state`
-compares with the `goal`.
+it. `state` compares with the `goal`. Nothing above L3 counts before the title
+screen itself has passed: with a goal of L4 to L7 the state is then "not judged"
+at best.
+
+Some rules behind the table:
+
+- **L1.** Some screens are right and show only a few lines of text, 0.6 to 1.4 %
+  of the points; most of our own test disks are like that. A machine cannot tell
+  them from a failure, a person can. So a picture that a person approved counts as
+  drawn. Before that, such a screen fails at L1.
+- **L2.** Many programs show a harmless message while they start. So only the last
+  text screen decides. The reason names an earlier failure text, and a program that
+  wiped its message off the screen still has to reach the title screen.
+- **L4 in other emulators, and L7.** The approved later picture must not look like
+  the title screen, or it would be "found" there already. If it does, the level is
+  not judged.
+- **L6.** The picture has to appear after the disk change. When it was there just
+  before, something else has to come between, or the level is not judged.
 
 ### Two limits
 
@@ -129,10 +149,21 @@ same cells, but hardly one point is the same.
 The quarter comes from measured pictures. The same screen in two emulators had
 at most 0.21, a title whose menu had opened 0.25, a wrong or half faded screen
 at least 0.35, another title at least 0.55. These pictures and the first 60
-pairs of the test below overlap, so that test is no independent proof. Two things are not seen: a few
-characters that differ, and a title of which one line is still missing. Where
-that matters, choose an `area` around it. In our own engine the text is also
-read as characters.
+pairs of the test below overlap, so that test is no independent proof.
+
+**What the judge does not see.** It compares how bright each cell is, not what is
+written in it. On the picture of a whole screen it takes for the same screen:
+
+- one line with quite other words. "Bad command or file name" in the place of
+  "Press the space key" was only 0.07 away;
+- a line that is missing or that was added, when the rest of the screen is full;
+- characters that are mirrored, upside down or only grey fields.
+
+In our own engine L2 reads the text as characters and finds a failure text. In
+other emulators nothing does. So where words decide, choose an `area` around
+their line: the same other words are then 0.5 to 0.66 away. A stricter limit for
+every line was tried and not taken: moving skies, blinking frames and waving
+headlines of right title screens differ just as much.
 
 ### The judge is judged first
 
@@ -191,9 +222,18 @@ from it. `ci/make_known.py` writes it anew from a checkout of Neetan. A finding
 that a person has looked at goes into `ci/allowed.json` with a reason; original
 ROMs, font shapes and drums can never be allowed.
 
+It has limits. A ROM is only found as a whole file, or at a multiple of 16 KiB in
+a file of at most 1 MiB, because only checksums of the ROMs are known. Tables that
+were packed or changed, and texts that are put together from pieces, are not
+found. A licence is found by its usual words, and the file that a crate names as
+its licence by its own text. `run` reads the files here and every version of them
+in all commits.
+
 The check for private things (names, folders, addresses) is the one of the Alpha
 half, `alpha/tests/accept/privacy_scan.py`. If it lies elsewhere, name it in
 `AXP98_PRIVACY_SCAN`. Further options for it go into `AXP98_PRIVACY_OPTIONS`.
+`run` lets it read the whole branch (`--all`), also what is on a server already.
+A scan that read no file is not judged.
 
 ## The result line
 
