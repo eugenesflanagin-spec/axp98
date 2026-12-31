@@ -15,12 +15,30 @@ axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later
 
 The list has path, kind, size, times (changed, status changed), rights and target of links. The status time cannot be set
 by a program, so a file that was changed and got its old time back is found too. A folder that is itself a link, as ~/.wine
-often is, is followed; links inside are not. No file is opened, except the small settings files for file types.
+often is, is followed; links inside are not. No file is opened, except the small settings files for file types, and the settings of
+Steam, CrossOver, Heroic, Lutris and Bottles that say on which disk their Windows folders are.
 
 Programs of yours that run at the same time (Steam, a game) change their own files. Close them, or look at the details.
-Exit code: 0 equal, 1 changed or the command failed, 2 wrong use.
+Exit code: 0 equal, 1 changed or the command failed, 2 wrong use, 77 equal, but not everything was checked: the command
+itself ended with 77 (it skipped parts, as the milestone scripts do), or a folder could not be watched.
 """
-import argparse, collections, datetime, hashlib, json, os, re, stat, subprocess, sys, tempfile, time
+import argparse, collections, datetime, glob, hashlib, json, os, re, stat, subprocess, sys, tempfile, time
+
+
+def named_in(pattern, form):
+    """folders that settings files name; ${NAME}, $NAME and ~ are filled in"""
+    out = []
+    for name in sorted(glob.glob(pattern)):
+        try:
+            with open(name, encoding='utf-8', errors='replace') as f:
+                text = f.read()
+        except OSError:
+            continue
+        for value in re.findall(form, text, re.M):
+            value = os.path.expanduser(os.path.expandvars(value.strip().strip('"\'')))
+            if value.startswith('/'):
+                out.append(value)
+    return out
 
 
 def places(extra=()):
@@ -45,9 +63,30 @@ def places(extra=()):
             ('Bottles', data + '/bottles', False), ('Bottles', home + '/.var/app/com.usebottles.bottles', False),
             ('Heroic', conf + '/heroic', False), ('Heroic', home + '/Games/Heroic', False), ('Heroic', home + '/.var/app/com.heroicgameslauncher.hgl', False),
             ('CrossOver', home + '/.cxoffice', False), ('CrossOver', home + '/.cxgames', False)]
+    # the Windows folders of these programs can be on any disk; their settings say where
+    flat = home + '/.var/app/'
+    bottles = (os.environ.get('CX_BOTTLE_PATH') or '').split(':') + (os.environ.get('CX_MANAGED_BOTTLE_PATH') or '').split(':')
+    for name in (home + '/.cxoffice/*.conf', '/opt/cxoffice/etc/*.conf'):
+        for value in named_in(name, r'^\s*"BottlePath"\s*=\s*"([^"]+)"'):
+            bottles += value.split(':')
+    out += [('CrossOver', p, False) for p in bottles if p]
+    for base in (conf + '/heroic', flat + 'com.heroicgameslauncher.hgl/config/heroic'):
+        for name in ('/config.json', '/GamesConfig/*.json'):
+            out += [('Heroic', p, False) for p in named_in(base + name, r'"(?:defaultWinePrefixDir|defaultWinePrefix|winePrefix)"\s*:\s*"([^"]+)"')]
+    for base in (data + '/lutris', conf + '/lutris', flat + 'net.lutris.Lutris/data/lutris', flat + 'net.lutris.Lutris/config/lutris'):
+        out += [('Lutris', p, False) for p in [base] + named_in(base + '/games/*.yml', r'^\s*prefix:\s*(\S.*)$')]
+    for base in (data + '/bottles', flat + 'com.usebottles.bottles/data/bottles'):
+        out += [('Bottles', p, False) for p in named_in(base + '/data.yml', r'^custom_bottles_path:\s*(\S.*)$')]
     out += [('file types and menu', p, True) for p in (conf + '/mimeapps.list', data + '/applications', data + '/mime', conf + '/menus', data + '/desktop-directories',
             '/etc/binfmt.d', '/usr/lib/binfmt.d', '/proc/sys/fs/binfmt_misc', '/usr/share/mime/packages')]
-    return out + [('named folder', w, False) for w in extra]
+    return list(dict.fromkeys(out + [('named folder', w, False) for w in extra]))
+
+
+def split_places(all_places):
+    """(places to list, number of places that are left out: / or a folder with the home folder in it would never end)"""
+    home = os.path.realpath(os.path.expanduser('~')) + '/'
+    good = [p for p in all_places if not home.startswith(os.path.realpath(p[1]).rstrip('/') + '/')]
+    return good, len(all_places) - len(good)
 
 
 def entry(path, content):
@@ -66,7 +105,7 @@ def entry(path, content):
     return '%o %d %d %d %s' % (s.st_mode, s.st_size, *times, extra)
 
 
-def write_list(path, watch=()):
+def write_list(path, spots):
     """one line for each entry: place, path, state; sorted, so that two lists can be compared without much memory"""
     count = collections.Counter()
     seen = set()
@@ -79,12 +118,12 @@ def write_list(path, watch=()):
                 state = 'not readable: %s' % type(e).__name__
             f.write('%s\t%s\t%s\n' % (place, p.replace('\\', '\\\\').replace('\n', '\\n').replace('\t', '\\t'), state.replace('\n', '\\n').replace('\t', '\\t')))
             count[place] += 1
-        for place, top, content in places(watch):
+        for place, top, content in spots:
             if not os.path.lexists(top):
                 f.write('%s\t%s\tdoes not exist\n' % (place, top))
                 continue
             real = os.path.realpath(top)
-            if real in seen:
+            if any((real + '/').startswith(s + '/') for s in seen):
                 continue
             seen.add(real)
             if os.path.islink(top):
@@ -150,8 +189,12 @@ def main():
     a = ap.parse_intermixed_args(argv)
     if {'run': 0, 'list': 1, 'compare': 2}[a.what] != len(a.files) or (a.what == 'run') != bool(command):
         ap.error('wrong number of files, or no command after --')
+    # asked once: a command that changes a setting must not change what is compared
+    spots, unwatched = split_places(places(a.watch))
+    if unwatched:
+        print('separation: %d folders are not watched: they have the home folder in them' % unwatched, file=sys.stderr)
     if a.what == 'list':
-        print('%d entries' % sum(write_list(a.files[0], a.watch).values()))
+        print('%d entries' % sum(write_list(a.files[0], spots).values()))
         return 0
     data = {'check': 'separation', 'started': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
     left = 0
@@ -161,23 +204,23 @@ def main():
     else:
         with tempfile.TemporaryDirectory(prefix='separation-') as t:
             start = time.monotonic()
-            count = write_list(t + '/before', a.watch)
+            count = write_list(t + '/before', spots)
             data['seconds_for_one_list'] = round(time.monotonic() - start, 1)
             if a.read_only:
                 box = ['bwrap', '--dev-bind', '/', '/']
-                for _, p, _ in places(a.watch):
+                for _, p, _ in spots:
                     if os.path.exists(p) and not p.startswith('/proc/'):
                         box += ['--ro-bind', os.path.realpath(p), os.path.realpath(p)]
                 command = box + command
             code = subprocess.call(command)
             left = running_from(a.programs) if a.programs else 0
-            write_list(t + '/after', a.watch)
+            write_list(t + '/after', spots)
             diff, details = compare(t + '/before', t + '/after')
-        data.update(command_exit=code, read_only=a.read_only, left_over_processes=left)
-    names = list(dict.fromkeys([p for p, _, _ in places(a.watch)] + list(diff)))
+        data.update(command_exit=code, read_only=a.read_only, left_over_processes=left, places_not_watched=unwatched)
+    names = list(dict.fromkeys([p for p, _, _ in spots] + list(diff)))
     data['places'] = [{'place': p, 'entries': count.get(p, 0), **{k: diff.get(p, {}).get(k, 0) for k in ('changed', 'new', 'gone')}} for p in names]
-    bad = bool(details) or code != 0 or left
-    data['result'] = 'failed' if bad else 'passed'
+    bad = bool(details) or code not in (0, 77) or left
+    data['result'] = 'failed' if bad else 'skipped' if code == 77 or a.what == 'run' and unwatched else 'passed'
     if a.details:
         with open(a.details, 'w', encoding='utf-8', errors='surrogateescape') as f:
             f.write('\n'.join(details) + '\n')
@@ -187,9 +230,9 @@ def main():
         with open(a.json, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=1)
             f.write('\n')
-    print('%s: %s; command %s; %d processes left' % ('CHANGED' if details else 'EQUAL', ', '.join('%s %d entries, %d differ' % (
-        x['place'], x['entries'], x['changed'] + x['new'] + x['gone']) for x in data['places'] if x['entries'] or x['changed'] + x['new'] + x['gone']), code, left))
-    return 1 if bad else 0
+    print('%s: %s; command %s%s; %d processes left' % ('CHANGED' if details else 'EQUAL', ', '.join('%s %d entries, %d differ' % (
+        x['place'], x['entries'], x['changed'] + x['new'] + x['gone']) for x in data['places'] if x['entries'] or x['changed'] + x['new'] + x['gone']), code, ' (parts skipped)' if code == 77 else '', left))
+    return {'failed': 1, 'skipped': 77, 'passed': 0}[data['result']]
 
 
 if __name__ == '__main__':
