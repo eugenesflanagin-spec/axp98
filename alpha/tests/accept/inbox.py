@@ -1014,7 +1014,7 @@ def m09():
         check('m09.' + name, text, rc == 0 and got == (want, want), 'exit code %s, %s of %s passed' % (rc, *(got or ('?', '?'))), ms)
     T = '/work/run/bin/'
     counted('fault', "memory faults, the builder's 38 tests", T + 'fault.exe', 38)
-    counted('rules', "unwinding, exception blocks, setjmp, registers, the builder's 364 tests", T + 'rules.exe', 364)
+    counted('rules', "unwinding, exception blocks, setjmp, registers, the builder's 375 tests", T + 'rules.exe', 375)
     counted('cxxeh', "C++ exceptions with our msvcrt, the builder's 46 tests", T + 'cxxeh.exe', 46)
     own = '/tmp/own'
     if have('m09.cxxeh-own', "C++ exceptions with the user's msvcrt", T + 'cxxeh.exe', CORE + '/msvcrt.dll'):
