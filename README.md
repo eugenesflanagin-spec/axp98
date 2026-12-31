@@ -2,7 +2,7 @@
 
 Run Windows programs made for **DEC Alpha** and programs and games made for the **NEC PC-98** on an ordinary x86-64 Linux PC, each in its own window, without setting up an emulated computer first.
 
-> **Status: early development (December 2026). There are no packages to install yet.** The PC-98 side has a first working part, [pc98run](pc98run/README.md), which opens PC-98 disk images and programs in a window with an emulator that you have installed. On the Alpha side, [a changed version of Wine](alpha/wine/README.md) runs the first programs with windows, such as Notepad and Solitaire of Windows NT 4 for Alpha. **You have to build this Wine yourself, together with a special compiler for Alpha.** It was tested almost only in a closed test box on one PC, and it has no simple way yet to open a program on your own desktop.
+> **Status: early development (December 2026). There are no packages to install yet.** The PC-98 side has a first working part, [pc98run](pc98run/README.md), which opens PC-98 disk images and programs in a window with an emulator that you have installed. On the Alpha side, [a changed version of Wine](alpha/wine/README.md) runs the first programs with windows, such as Notepad and Solitaire of Windows NT 4 for Alpha. The command `axp98 PROGRAM.EXE` starts them. **You have to build this Wine yourself, together with a special compiler for Alpha.** It was tested almost only in a closed test box on one PC, and the command has not been tried on a real desktop yet.
 
 ## The goal
 
@@ -25,13 +25,15 @@ Tested on 30 and 31 December 2026, on one PC with an AMD Ryzen processor:
 | Alpha processor engine (integer and IEEE floating point) | Works in its tests. Whole-number results match those of QEMU, another Alpha emulator, in millions of random cases. Not compared with a real Alpha computer. |
 | Loader for 32-bit Alpha Windows programs and DLLs | Works in its tests, including real Windows NT 4 and Windows 2000 C libraries. |
 | Alpha text programs, with the test tool `axprun` | `sleep`, `cat`, `wc` and `now` from the Windows NT 4 Resource Kit ran correctly. Many others stop with a message that names the Windows function they need. |
+| The command [`axp98`](alpha/docs/settings.md), which starts an Alpha program | First version. On private test screens with X11, Wayland and Xwayland it made its Windows folder, passed on exit codes, explained errors, kept settings, and opened Minesweeper, Notepad and Calculator of Windows NT 4. Not tried on a real desktop. |
 | Alpha programs with windows, under [Wine with our patches](alpha/wine/README.md) | First version, to be built by yourself. Minesweeper, Solitaire, Calculator, Notepad, Pinball, Paint and WordPad of Windows NT 4 started on a private test screen and looked right. Typing, menus, saving and the clipboard passed their tests with some of them. Nine text programs of Windows NT 4 and its Resource Kit gave the right results. |
-| The same on a real desktop | Seen once: Minesweeper ran in its own window on one KDE desktop with Wayland, drawn by the processor. That was an earlier build, made with scripts that are not in this repository yet. |
-| Sound, printing, 3D graphics and a real graphics card for Alpha programs | Not tested. The build that we describe leaves them out. |
+| The same on a real desktop | Seen once: Minesweeper ran in its own window on one KDE desktop with Wayland, drawn by the processor. That was an earlier build, started without the command `axp98`. |
+| Sound of Alpha programs | The sound recorder of Windows NT 4 played a tone that arrived at a silent test device. More was not tried. |
+| Printing, 3D graphics, a real graphics card and a real sound device for Alpha programs | Not tested. The build contains them. |
 | PC-98 disk images and programs, with [pc98run](pc98run/README.md) | First version. 14 titles were tried and 13 started, in a window on a test screen. It needs an installed emulator (Neko Project II kai, Neko Project II or DOSBox-X). Sound, game controllers and double click have not been tested. |
 | Our own PC-98 player (`pc98/`) | Not usable yet. The window, disk images, saves and settings panel each pass their tests, but they are not connected and the engine that runs PC-98 programs is not in the repository yet. |
 
-To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`. How to build Wine for Alpha programs is in two short texts: [the patches](alpha/wine/README.md) and [the build and its tests](alpha/tests/wine/README.md).
+To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`. **To run Alpha programs with windows,** follow the six steps in [alpha/wine/README.md](alpha/wine/README.md), from the source code to `axp98 PROGRAM.EXE`.
 
 ## Guide
 

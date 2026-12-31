@@ -20,6 +20,9 @@ build and install that is in [../wine/README.md](../wine/README.md). Every setti
 Options of axp98 stand before the program and are written in full. Everything after the program is given to the program. If
 the name of a program begins with `-`, put `--` before it: `axp98 --cores 1 -- -GAME.EXE`.
 
+Quotation marks that are part of an argument reach the program with a backslash before them. Tools that want quotation marks,
+such as `find` of Windows NT, do not understand that. There is no way around it yet.
+
 Messages appear in the terminal. Without a terminal, for example in a script that runs in the background, they appear in a
 window of `kdialog` or `zenity`, and axp98 waits until you close it.
 

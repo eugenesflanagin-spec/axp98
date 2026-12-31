@@ -34,6 +34,8 @@ CPU = "dlls/wow64axp/x86_64-windows"
 NEEDED = ("server/wineserver", "tools/install", "tools/winebuild/winebuild", "loader/wine.inf",
           "dlls/ntdll/ntdll.so", "dlls/ntdll/x86_64-windows/ntdll.dll", "dlls/ntdll/alpha-windows/ntdll.dll",
           "dlls/kernel32/alpha-windows/kernel32.dll", "dlls/user32/alpha-windows/user32.dll")
+# These cannot be built for Alpha at present, see README.md. If more is missing, something went wrong.
+KNOWN = ("hal", "icu", "ntoskrnl", "vcomp", "vcomp100", "vcomp110", "vcomp120", "vcomp140", "winedbg", "winsqlite3")
 
 
 class Problem(Exception):
@@ -170,6 +172,10 @@ def install(build, folder):
         os.rename(place + ".new", place)
     if missing:
         print("not there, because Wine could not build them for Alpha: " + ", ".join(missing))
+    more = [name for name in missing if os.path.splitext(name)[0] not in KNOWN]
+    if more:
+        print("WARNING: this is more than expected: %s. Programs that need it will not start. Run make -k again, look at its "
+              "first error, and then run this script again." % ", ".join(more))
     print("axp98 is in %s\nStart a program with\n  %s PROGRAM.EXE" % (
         folder, shlex.quote(os.path.join(folder, "launcher", "bin", "axp98"))))
 

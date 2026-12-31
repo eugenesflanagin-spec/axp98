@@ -124,9 +124,10 @@ A file can be in more than one patch.
 
 ## What does not work
 
-- These parts of Wine do not build for Alpha: `winedbg`, `icu`, `vcomp` and its versions, `hal`, `ntoskrnl` and `winsqlite3`. Wine's own test programs were not built for Alpha in the version tested here.
+- These parts of Wine do not build for Alpha: `winedbg`, `icu`, `vcomp` and its versions, `hal`, `ntoskrnl` and `winsqlite3`. Wine's own test programs are left out too (`--disable-tests`).
 - `__rsqrtf`, a function of the C library, is missing. Two of the program files that we looked at ask for it.
-- Not tested: sound, printing, 3D graphics, drawing with a real graphics card, game controllers, installers, programs that use the network.
+- On a real desktop only Minesweeper was seen, once, with an earlier build.
+- Not tested: a real sound device, printing, 3D graphics, drawing with a real graphics card, game controllers, installers, programs that use the network. In a closed box, the sound recorder of Windows NT 4 played a tone that arrived at a silent sound server.
 - Two kinds of calls between programs are probably wrong and were not tested with old programs: asynchronous remote procedure calls (`NdrAsyncClientCall`), and calls of COM objects in another program with numbers of the type `float` as arguments.
 - A program that calls the memory functions of the Alpha compiler with a negative length can overwrite its own memory. Correct programs do not do that.
 - No test has run on a real Alpha computer.

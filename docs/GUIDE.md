@@ -6,7 +6,7 @@ Project page: <https://github.com/eugenesflanagin-spec/axp98>
 
 axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU Lesser General Public License, version 2.1 or later.
 
-> **Read this first:** axp98 is at its very beginning. There is nothing to install yet, and you type commands to use it. The PC-98 half can already start games and programs for the PC-98, if you have a PC-98 emulator on your PC: 14 were tried and 13 started. On the Alpha side, a first version runs some programs with windows, such as Notepad and Solitaire of Windows NT 4.0. **But this needs a special version of Wine that you must build yourself.** So far it was tested almost only in a closed test box ([7.2](#72-build-wine-for-alpha-programs)). [Chapter 2](#2-what-works-today) says exactly what works. Everything else is marked **Not available yet** in this guide.
+> **Read this first:** axp98 is at its very beginning. There is no package to install yet, and you type commands to use it. The PC-98 half can already start games and programs for the PC-98, if you have a PC-98 emulator on your PC: 14 were tried and 13 started. On the Alpha side, a first version runs some programs with windows, such as Notepad and Solitaire of Windows NT 4.0. The command `axp98` starts them. **But this needs a special version of Wine that you must build yourself.** [Section 7.2](#72-build-wine-for-alpha-programs) shows the way. So far it was tested almost only in a closed test box and not on a real desktop. [Chapter 2](#2-what-works-today) says exactly what works. Everything else is marked **Not available yet** in this guide.
 
 <!-- contents: start (build_guide.py makes its own list, with page numbers, for the PDF) -->
 ## Contents
@@ -48,7 +48,7 @@ This guide only says that something works if it was tested. Chapter 2 names the 
 
 ## 1. In plain words: what this is and what it is not
 
-**In plain words:** some old programs were made for computers that hardly anyone has today. axp98 is a project whose aim is to open such programs on an ordinary **Linux** PC, each in its own window, like any other program. You should not have to set up an imitation of the whole old computer first. That is the goal. For PC-98 programs a first part of it works. For Alpha programs the first windows open, but the way to them is still long and only for people who like to build software.
+**In plain words:** some old programs were made for computers that hardly anyone has today. axp98 is a project whose aim is to open such programs on an ordinary **Linux** PC, each in its own window, like any other program. You should not have to set up an imitation of the whole old computer first. That is the goal. For PC-98 programs a first part of it works. For Alpha programs the first windows open too, but you have to build a part of it yourself first.
 
 axp98 has two halves:
 
@@ -74,7 +74,7 @@ It is for people who enjoy old computers and want to know what axp98 can do. You
 
 ## 2. What works today
 
-**In plain words:** on the PC-98 side, the command `pc98run` tells you what a file is, finds the other disks of the same game and starts it with an emulator that you have installed. 13 of 14 titles started in the first tests. Sound was not tested. On the Alpha side, the part that carries out Alpha instructions is called the **engine**. It exists and passes all its tests. Together with a version of Wine that you must build yourself, it runs the first programs with windows. Seven of them from Windows NT 4.0 were tried, and all seven started. Without Wine it runs three tiny test programs and some small tools that only print text.
+**In plain words:** on the PC-98 side, the command `pc98run` tells you what a file is, finds the other disks of the same game and starts it with an emulator that you have installed. 13 of 14 titles started in the first tests. Sound was not tested. On the Alpha side, the part that carries out Alpha instructions is called the **engine**. It exists and passes all its tests. Together with a version of Wine that you must build yourself, it runs the first programs with windows. Seven of them from Windows NT 4.0 were tried, and all seven started. The command `axp98` starts such a program and explains errors. It was tested on private test screens, but not yet on a real desktop. Without Wine it runs three tiny test programs and some small tools that only print text.
 
 The words in the column "State" have a fixed meaning:
 
@@ -83,16 +83,17 @@ The words in the column "State" have a fixed meaning:
 - **Works as a part:** the part does its own job correctly in tests. It is not enough to run a program of yours.
 - **Not available yet:** do not rely on it. "Planned" means that nothing is finished and work may not have begun. "Written, not tested" means that the code is there, but no test shows that it works. "Nothing decided" means that there is no plan either way.
 
-Everything that works is in the main version on the project page, so you can try it. The last column says where this guide shows how. The three lines with Wine need the most work: you have to build a compiler and Wine first.
+Everything that works is in the main version on the project page, so you can try it. The last column says where this guide shows how. The lines with Wine need the most work: you have to build a compiler and Wine first.
 
 **How to read the numbers:** a check compares one result with the right answer. One test can contain many checks. A random case is a calculation with numbers chosen by chance. "0 wrong" means that every answer was right.
 
 ### 2.1 Alpha: what works
 
-All tests in this table were run on 30 December 2026. Those with Wine were run again on the next day, see the remarks below the table. Lines that begin with "With Wine" need the version of Wine from [7.2](#72-build-wine-for-alpha-programs).
+The tests in this table were run on 30 and 31 December 2026. See also the remarks below the table. Lines that begin with "With Wine" need the version of Wine from [7.2](#72-build-wine-for-alpha-programs).
 
 | Feature | State | How it was tested | Try it |
 |---------------|------------|-----------------------|-------|
+| With Wine: the command `axp98`, which starts an Alpha program | Works in some cases | 63 checks each on private screens with X11, Wayland and Xwayland: the first start, **exit codes** (the number with which a program says how it ended), messages, settings, what a program can see, and Minesweeper, Notepad and Calculator of Windows NT 4.0 opened, used with the keyboard and closed. 0 wrong. 108 more tests with a stand-in for Wine, 0 wrong. | [7.3](#73-start-a-program) |
 | With Wine: programs with windows and menus | Works in some cases | 7 programs of Windows NT 4.0 for Alpha were started on a private test screen: Minesweeper, Solitaire, Calculator, Notepad, Pinball, Paint and WordPad. All 7 started and looked right in pictures of that screen. 7 checks of typing, menus, saving, moving windows and copying text, and 6 checks with WordPad and Paint: 0 wrong. Minesweeper also ran once on a real desktop, see the remarks below the table. | [7.3](#73-start-a-program) |
 | With Wine: programs that only print text | Works in some cases | 9 programs of Windows NT 4.0 and its Resource Kit gave the right results: `cat`, `wc`, `sleep`, `robocopy`, `find`, `fc`, `comp`, `attrib` and `tree`. | [7.3](#73-start-a-program) |
 | With Wine: programs that use several threads | Works as a part | Test programs made for the purpose: 15 checks with up to 32 threads at once, and 460,037 checks with a thread that another thread stops. 0 wrong. | [7.2](#72-build-wine-for-alpha-programs) |
@@ -105,17 +106,20 @@ All tests in this table were run on 30 December 2026. Those with Wine were run a
 | Two **threads** (lines of work inside one program) at once, calls from Alpha code to a function on your PC and back, stopping cleanly at an error | Works as a part | 3,509 checks, 0 wrong. | [11.5](#115-the-larger-alpha-test) |
 | Code made by a **compiler**, a tool that turns a programmer's text into a program | Works as a part | One test program was built in 4 ways, for Alpha and for the PC. Both had to print the same. 4 runs, 0 wrong. | [11.5](#115-the-larger-alpha-test) |
 | Showing instructions as readable text, for developers | Works as a part | 663 ways to write an instruction and 8,832 instruction numbers, 0 wrong. | [11.5](#115-the-larger-alpha-test) |
-| An easy way to open an Alpha program on your own desktop | Not available yet (planned) | No test. The scripts for Wine work in a closed box with a private screen. | - |
-| Alpha programs with sound, printing, 3D graphics or a real graphics card | Not available yet (written, not tested) | No test. These things are the work of Wine. | - |
+| With Wine: sound | Works as a part | The sound recorder of Windows NT 4.0 for Alpha played a tone of 3 seconds, once with Wayland and once with X11. The tone arrived at a sound server, the program that passes sound on, which had no loudspeaker. 2 runs, 0 wrong. No other program with sound was tried. | - |
+| Alpha programs on a real desktop with `axp98` | Not available yet (written, not tested) | Nobody has run the command on a real desktop. An earlier version of the same work showed Minesweeper there once, see below. | [7.3](#73-start-a-program) |
+| Alpha programs with a real graphics card or a real sound device, printing, 3D graphics | Not available yet (written, not tested) | The complete Wine has the parts for all of this. No program was tried with them. | - |
+| A package to install, menu entries, and opening an Alpha program with a double-click | Not available yet (planned) | No test | - |
 | Faster running with a **JIT**, a translator that works while the program runs ([4.1](#41-the-alpha-half)) | Not available yet (planned) | No test | - |
 | Programs for the **64-bit** test version of Windows ([3.1](#31-dec-alpha-computers)) | Not available yet (nothing decided) | A file marked as this kind is refused with a message. | - |
 
 **About the programs with Wine:**
 
-- **On a real desktop:** Minesweeper ran in a window of its own on one KDE desktop with Wayland. It was drawn by the processor and had no sound. That was an earlier version of the same work, built with other options and started by a script that is not in the project yet. No other Alpha program was tried on a real desktop.
+- **On a real desktop:** Minesweeper ran in a window of its own on one KDE desktop with Wayland. It was drawn by the processor and had no sound. That was an earlier version of the same work, built with other options, and it was started without `axp98`. No other Alpha program was tried on a real desktop.
 - **Nobody has worked with these programs for long.** They were started, looked at and closed again, and a few actions were tried.
 - **Minesweeper draws two lines a little too long.** This comes from the program itself, not from axp98.
 - **Run again on 31 December 2026:** a few parts of this version of Wine had been changed after the first tests. So it was built again from the final patches, and the tests with Wine were repeated. All 7 programs with windows started again, and all checks gave the right result. At first the checks of typing failed, because their script did not wait long enough for the first window. The script was corrected.
+- **Two builds of Wine:** the tests of `axp98` used the complete Wine that [7.2](#72-build-wine-for-alpha-programs) describes, built on 31 December 2026 from the public patches. The other tests used a smaller build without Wayland, sound and 3D graphics.
 
 ### 2.2 PC-98: what works
 
@@ -142,7 +146,7 @@ All tests in this table were run on 30 December 2026.
 
 All tests except those with the 14 titles were run for this guide on one x86-64 Linux PC. Those without Wine used the main version of the project with the short code `70594b3`, except for the first test in [11.3](#113-build-and-test-the-alpha-engine), which was run again later and has more checks now. By such a code, **Git** names one exact version of all files. Git is the program that keeps the project's files and their history. The tests of `pc98run` in [11.7](#117-test-pc98run) were run again with version 0.1.1 on the same PC. The 14 titles were tried with version 0.1.0.
 
-The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. Python is a programming language. `pc98run` and the test scripts are written in it. The test with code from a compiler needs a special compiler for Alpha, which hardly anyone has. Without it that one test is left out. The tests with Wine used Wine 12.0-rc3 with the patches of this project. They ran on the same PC, in a closed box without network, sound and graphics card.
+The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. Python is a programming language. `pc98run` and the test scripts are written in it. The test with code from a compiler needs a special compiler for Alpha, which hardly anyone has. Without it that one test is left out. The tests with Wine used Wine 12.0-rc3 with the patches of this project. They ran on the same PC, in a closed box without network, sound card and graphics card.
 
 ### 2.4 What these tests do not show
 
@@ -151,7 +155,7 @@ The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. 
 - **Without Wine, only two threads were tested at a time.**
 - **The Alpha engine was not compared with a real Alpha computer.** No test ran on a real Windows NT either.
 - **Alpha programs that you must install first were not tried.** Game controllers and programs that use a network were not tried either.
-- **Speed was not measured.** The only exception is the start of one small window ([7.3](#73-start-a-program)).
+- **Speed was not measured.** The only exceptions: the first start of `axp98` took about 30 seconds, and the windows of three small programs then came after about 4 seconds. A program that looks at every font of the PC, such as the character map of Windows NT 4.0, needed more than two minutes on a PC with thousands of fonts.
 - **Only one PC was used.** Other Linux systems and other processors have not been tried.
 
 ## 3. The two old computers
@@ -211,7 +215,7 @@ The processors in PC-98 computers belong to the **x86** family, the same family 
 3. Sooner or later the program asks Windows for something, such as "open a window" or "save this file". Windows has thousands of such **functions**, small jobs that a program can ask for by name. The engine passes them to **Wine**, a separate free project that provides the functions of Windows on Linux. Wine does not know Alpha programs by itself. axp98 has **patches**, files with changes to its source code, that teach it to. *This works in some cases, with a version of Wine that you build yourself.*
 4. The window appears. *This works in some cases on a private test screen. On a real desktop it was seen once.*
 
-The command `axp98` does the work around these steps. It looks at the file, prepares the Windows folder, starts Wine with the right settings, and explains errors ([chapter 7](#7-using-it-alpha-programs)).
+The command `axp98` does the work around these steps. A program like that is called a **launcher**. It looks at the file, prepares the Windows folder, starts Wine with the right settings, and explains errors ([chapter 7](#7-using-it-alpha-programs)).
 
 Most of Wine's own code for Alpha programs is Alpha code too. It was made with a compiler for Alpha, and the engine carries it out just like the program. Only the lowest part of Wine, which talks to Linux, runs directly on your processor.
 
@@ -577,7 +581,7 @@ Put your program in a folder of its own, together with the files that belong to 
 axp98 ~/Games/alpha/winmine/winmine.exe
 ```
 
-If the answer is `axp98: command not found`, the link from step 6 of the page is missing. You can type the full name instead: `~/.local/lib/axp98/launcher/bin/axp98`.
+If the answer is `axp98: command not found`, the link from step 6 of the page is missing. This link is a second name for the command, in a folder where the terminal looks for commands. You can type the full name instead: `~/.local/lib/axp98/launcher/bin/axp98`.
 
 - **The first start:** it takes longer, because axp98 makes a Windows folder for all your Alpha programs. That took about half a minute in our tests. In the language of Wine, such a folder is a **prefix**.
 - **A program with windows:** it opens like any other program of your desktop.
@@ -607,6 +611,7 @@ Options stand before the name of the program. What you type after the name goes 
 | Option | What it does | When you would use it |
 |-------------|------------------------|-------------------|
 | `--cores` and a number | The program sees and uses only so many processor cores. `all` takes a smaller number back. | An old program stops or behaves strangely ([8.2](#82-what-axp98-does-instead)). |
+| `--remember` | Keeps the options of this start for this program. | An option helped, and you do not want to type it again. |
 | `--windows` and `win2000`, `nt40`, `nt351` or `wine` | Says which version of Windows the program is told. Without it, Windows 2000. | The program says that it needs another version. |
 | `--display` and `auto`, `wayland` or `x11` | Chooses the system that draws the windows. Without it, that of your desktop. | A window looks or behaves wrongly. |
 | `--share` and a folder | The program also sees this folder. You can use it more than once. | You want to open or save a file that is not in the folder of the program. |
@@ -614,7 +619,6 @@ Options stand before the name of the program. What you type after the name goes 
 | `--console` and `auto`, `terminal` or `window` | Says where a text program writes. | The choice of axp98 does not suit you. |
 | `--debug` and a word | Shows messages of Wine. | A programmer asks you for it. |
 | `--jit` and `on`, `off`, `verify` or `guard` | Nothing yet. It is meant for the JIT ([4.1](#41-the-alpha-half)). | Not today. |
-| `--remember` | Keeps the options of this start for this program. | An option helped, and you do not want to type it again. |
 
 An example: `axp98 --cores 1 --remember PROGRAM.EXE` starts the program with one core, now and every time after this.
 
@@ -872,7 +876,7 @@ Sometimes this is not clear, for example when a file was changed or when only a 
 
 Close all Alpha programs before you delete something here. In our tests a new Windows folder had a size of about 840 MB, because Wine copies its libraries into it. The reports hold no names of files, folders or persons. The files in `logs/` can hold such names, so read them before you give them to somebody.
 
-axp98 never uses `~/.wine`, your Proton or their settings. Our tests looked for that with a stand-in for Wine and in a closed box.
+axp98 never uses `~/.wine`, your Proton or their settings. Tests check this, with a stand-in for Wine and with the real one in a closed box.
 
 ### 9.4 Removing everything
 
@@ -1007,7 +1011,7 @@ WINEPREFIX=~/.local/share/axp98/alpha/prefix ~/.local/lib/axp98/wine/bin/wineser
 
 **What can I use for Alpha programs today?** axp98, if you are ready to build Wine yourself ([chapter 7](#7-using-it-alpha-programs)). There are also other projects. They were not tested for this guide, and you have to set them up yourself. [QEMU](https://www.qemu.org/), ES40 and AXPbox imitate whole Alpha computers. This guide did not check whether Windows NT runs in them. The author of [ntrun](https://github.com/tenox7/ntrun) says that it runs Alpha programs without windows on Linux.
 
-**Will it be fast enough?** Unknown. Only the start of one small window was measured, and it was slow ([7.3](#73-start-a-program)). The programs were made for computers that were many times slower than a modern PC, which helps.
+**Will it be fast enough?** Unknown. Small programs opened after about 4 seconds in our tests, and one that looks at all fonts needed minutes ([2.4](#24-what-these-tests-do-not-show)). The programs were made for computers that were many times slower than a modern PC, which helps.
 
 **Will it work on a Mac, on Windows or on a Raspberry Pi?** The goal is Linux on an x86-64 PC. Nothing has been decided about other systems.
 
@@ -1017,7 +1021,7 @@ WINEPREFIX=~/.local/share/axp98/alpha/prefix ~/.local/lib/axp98/wine/bin/wineser
 
 ## 11. Building it from source and running the tests
 
-**In plain words:** `pc98run` works without building. The Alpha engine has to be built. You can do that yourself and watch the tests pass. It takes a few minutes. Wine for Alpha programs is much more work and is not part of this chapter, see [7.2](#72-build-wine-for-alpha-programs). Nothing of axp98 is installed on your system. You type the commands in a terminal, and you press Enter after every line.
+**In plain words:** `pc98run` works without building. The Alpha engine has to be built. You can do that yourself and watch the tests pass. It takes a few minutes. Wine for Alpha programs is much more work. How to build it is in [7.2](#72-build-wine-for-alpha-programs), and [11.8](#118-tests-with-wine) names its tests. The tests install nothing on your system. You type the commands in a terminal, and you press Enter after every line.
 
 ### 11.1 Get the tools
 
@@ -1057,7 +1061,7 @@ cd axp98
 
 Git makes a new folder `axp98` in the folder where your terminal is. After the first line that is your home folder, so the project is now in `~/axp98`. You only do this once. The next time, `cd ~/axp98` is enough.
 
-**To get the newest version later:** type this in the project's folder. If you use the Alpha engine, build it again afterwards ([11.3](#113-build-and-test-the-alpha-engine)). This does not change a Wine that you have built.
+**To get the newest version later:** type this in the project's folder. If you use the Alpha engine, build it again afterwards ([11.3](#113-build-and-test-the-alpha-engine)). This does not change a Wine that you have built. How to bring that up to date is at the end of [alpha/wine/README.md](../alpha/wine/README.md).
 
 ```sh
 git pull
@@ -1221,7 +1225,20 @@ python3 pc98run/tests/test_saves.py
 
 The results end with the lines `Ran 23 tests`, `Ran 45 tests` and `Ran 64 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
 
-### 11.8 Build this guide
+### 11.8 Tests with Wine
+
+These tests are for people who change axp98. You do not need them to use it. Each folder has a page that explains it.
+
+| What you type, in the project's folder | What it tests | What it needs |
+|-------------|------------------------|-------------------|
+| `python3 -B -m unittest discover alpha/launcher/tests` | The command `axp98`, and the scripts that patch and install Wine. They use stand-ins, so no program is started. Half a minute. | Python 3 and the tools of [7.2](#72-build-wine-for-alpha-programs) |
+| `alpha/launcher/tests/real.sh` in a test session, see [alpha/launcher/README.md](../alpha/launcher/README.md) | The command `axp98` with the real Wine, on a private screen. About two minutes. | The finished build, and a desktop for the private screen |
+| `alpha/tests/wine/all.sh`, see [alpha/tests/wine/README.md](../alpha/tests/wine/README.md) | Threads, errors, the C library, typing and menus | A smaller build of Wine |
+| `show.sh`, `sound.sh` and others, see [alpha/tests/sessions/README.md](../alpha/tests/sessions/README.md) | Windows on X11 and Wayland, sound, and Wine's own tests | A build for these sessions |
+| `m00.sh` to `m09.sh`, see [alpha/tests/accept/README.md](../alpha/tests/accept/README.md) | Each milestone of the Alpha half, from a fresh build. The windows of old programs are compared with those of the same programs for normal PCs, point by point. | A few hours, and your own discs of Windows NT 4.0 |
+| `alpha/tests/accept/privacy_scan.py main` | Whether private details or files of other people have got into the project | Python 3 and Git |
+
+### 11.9 Build this guide
 
 You need pandoc and WeasyPrint, two free programs that turn text into a PDF (Portable Document Format). For the check you also need `pdftotext` and `pdfinfo`, which are part of Poppler.
 
@@ -1230,9 +1247,9 @@ python3 docs/build_guide.py
 python3 docs/check_guide.py
 ```
 
-The first command writes `docs/axp98-Guide.pdf`. The second checks the links, the glossary and the commands for `pc98run` in the guide. It also looks for private details, such as home folders and network addresses. It cannot find everything: it says so when it did not look for the name of your PC or your user name.
+The first command writes `docs/axp98-Guide.pdf`. The second checks the links, the glossary and the commands for `pc98run` and `axp98` in the guide. It also looks for private details, such as home folders and network addresses. It cannot find everything: it says so when it did not look for the name of your PC or your user name.
 
-### 11.9 For programmers: two choices inside the Alpha engine
+### 11.10 For programmers: two choices inside the Alpha engine
 
 These are not settings for users. A programmer who builds the engine into another program passes two values when it starts, `implver` and `features`. They are described in the file `alpha/include/axp.h`. They decide which model of Alpha processor the old program believes it is running on.
 
@@ -1255,14 +1272,16 @@ These are not settings for users. A programmer who builds the engine into anothe
 3. The version. In the project's folder, type `git log -1`. Copy the line that begins with `commit`.
 4. Your Linux system and its version, and the processor of your PC.
 5. For `pc98run`: what `pc98run/bin/pc98run --version` says, the emulator and its version, and what `--info` says about the file.
-6. For a failed test: the line with `FAILED` and the number after `seed`.
-7. For an old program or disk: its name, version, maker and language. Do not send the program.
+6. For `axp98`: the file that `axp98 --save-report` writes. It holds no names of files, folders or persons. If nothing starts at all, also what `axp98 --info` says without a file.
+7. For a failed test: the line with `FAILED` and the number after `seed`.
+8. For an old program or disk: its name, version, maker and language. Do not send the program.
 
-**Before you send it:** remove private details. Folder names such as `/home/yourname` contain your user name, and many system reports contain the name of your computer. Replace them, for example with `/home/you` and `MYPC`. The full answers of `--dry-run` and of `--info` without files also contain the name of your graphics card.
+**Before you send it:** remove private details. `axp98 --info` and `axp98 --dry-run` show names of folders. Folder names such as `/home/yourname` contain your user name, and many system reports contain the name of your computer. Replace them, for example with `/home/you` and `MYPC`. The full answers of `--dry-run` and of `--info` without files also contain the name of your graphics card.
 
 ### 12.2 How you can help
 
 - Tell us how your own titles run with `pc98run`: which emulator, which options, and how far you got.
+- Tell us how your own Alpha programs run with `axp98`, above all on a real desktop. Nobody has tried that yet.
 - Tell us when `pc98run --info` is wrong about one of your own disks or programs.
 - Tell us about mistakes in this guide, and about sentences that are hard to understand.
 - Share what you know about Windows NT on Alpha, about the inner workings of Wine, or about PC-98 hardware.
@@ -1297,6 +1316,7 @@ These are not settings for users. A programmer who builds the engine into anothe
 | **Emulator** | A program that imitates another computer or a part of it, so that software for that computer can run. |
 | **Engine** | 1. In the text of this guide: the part of axp98 that carries out Alpha instructions. 2. In the options and messages of `pc98run`: the PC-98 emulator that is used. |
 | **EV4, EV5, EV6** | DEC's names for three generations of the Alpha processor, from old to new. |
+| **Exit code** | A number that a program hands back when it ends. 0 nearly always means that all went well. |
 | **Floating point** | The way in which computers store numbers with fractions, such as 3.14, and very large numbers. |
 | **Floppy disk drive** | The part of a computer that reads floppy disks. FDD for short. |
 | **FM sound** | Frequency modulation sound. A way to make musical tones with a simple chip. It is typical of PC-98 games. |
@@ -1311,6 +1331,7 @@ These are not settings for users. A programmer who builds the engine into anothe
 | **Issue** | A public message about a problem or a wish on a project page. |
 | **JIT** | "Just in time" translator. It translates pieces of a program while the program runs, and keeps the translation for the next time. It is faster than an interpreter. |
 | **Kanji** | The Chinese characters used in Japanese writing. |
+| **Launcher** | A program that prepares and starts another program. `pc98run` and `axp98` are launchers. |
 | **LGPL** | GNU Lesser General Public License, the licence of axp98. See [chapter 14](#14-credits-and-licence). |
 | **Library** | A collection of functions for other programs. |
 | **Linux** | A free operating system, the counterpart of Windows on many PCs. |
@@ -1382,6 +1403,8 @@ A few facts about Windows NT that no document gives were first found in the orig
 **Alpha programs with windows:** nearly all of the work is done by [Wine](https://www.winehq.org/), made by the Wine authors (LGPL-2.1-or-later). Wine itself is not included. The patches in `alpha/wine` contain parts of its files. Some new files are based on work by Alexandre Julliard, Vincent Béron, André Hentschel and others. CREDITS.md names them all. The Wine project has not checked our changes and is not responsible for them. Wine's libraries for Alpha are built with the compiler of nt31toolchain. The most important document was the *Windows NT for Alpha Systems Calling Standard* (Microsoft and Digital).
 
 Some rules that Alpha programs follow are in no public document. They were first found by reading machine code, and the code for them was then written again. The page [How the Alpha rules were found](../docs/how-the-alpha-rules-were-found.md) tells the whole story and says what is not proven.
+
+**The command axp98:** this is the project's own code. It needs Python and Wine. If [kdialog](https://apps.kde.org/kdialog/) or zenity is installed, it shows its messages in a window. Neither is included.
 
 **The command pc98run:** this is the project's own code too. It was written with the help of the source files or documentation of these projects:
 

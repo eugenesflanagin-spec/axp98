@@ -31,7 +31,7 @@ libdir = ${exec_prefix}/lib
 datadir = ${prefix}/share
 srcdir = %s
 FLAGS =
-dlls/hal/alpha-windows/hal.dll:
+dlls/hal/alpha-windows/hal.dll dlls/a/alpha-windows/a.dll:
 \tfalse a command that fails
 install install-lib:: dlls/a/alpha-windows/a.dll dlls/hal/alpha-windows/hal.dll
 \ttools/install -m 644 --strip-program="tools/winebuild/winebuild --builtin --strip-cmd=none" $(FLAGS) \\
@@ -132,6 +132,7 @@ class Install(unittest.TestCase):
         self.assertFalse([name for name in found if ".new" in name or
                           "__pycache__" in name or "winedbg" in name])
         self.assertIn("hal.dll, icu.dll, winedbg.man", said)
+        self.assertNotIn("WARNING", said)
         self.assertIn(self.out + "/launcher/bin/axp98 PROGRAM.EXE", said)
         self.assertEqual(self.built[0][1:], [
             self.base, self.build, self.build + "/" + install.CPU])
@@ -174,6 +175,11 @@ class Install(unittest.TestCase):
         self.assertRaisesRegex(install.Problem, "not complete.*a.dll",
                                self.do)
         self.assertNotIn("wine/bin/wineserver", self.files())
+
+    def test_more_missing_for_alpha_than_expected(self):
+        os.unlink(self.build + "/dlls/a/alpha-windows/a.dll")
+        self.assertIn("WARNING: this is more than expected: a.dll.",
+                      self.do())
 
     def test_a_part_that_every_program_needs(self):
         os.unlink(self.build + "/dlls/ntdll/alpha-windows/ntdll.dll")

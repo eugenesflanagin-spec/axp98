@@ -23,5 +23,5 @@ for a in ALPHA I386; do
   done
   rm -rf "$raw"
 done
-(cd "$out" && find . -type f | sort | xargs sha256sum) >| "$out/SHA256SUMS"
+(cd "$out" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | xargs sha256sum) >| "$out/SHA256SUMS"
 echo "$(wc -l < "$out/SHA256SUMS") files in $out"
