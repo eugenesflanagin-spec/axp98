@@ -12,6 +12,8 @@ use pc98_contract::{
 };
 use pc98_present::sdl3::text::debug_letters;
 
+use crate::system;
+
 /// A font with the letters of SDL, which are simple and free, until our own font is there. Japanese letters are empty.
 fn plain_font() -> Vec<u8> {
     let mut font = vec![0; FONT_SIZE];
@@ -27,7 +29,7 @@ fn plain_font() -> Vec<u8> {
 /// The files of the job, and our own parts for those that it does not name. The error has no path.
 pub fn load(files: &RomFiles) -> Result<RomSet, String> {
     let mut roms = RomSet { font: plain_font(), ..RomSet::blank() };
-    let read = |path: &Path| std::fs::read(path).map_err(|error| format!("{}: {error}", name(path)));
+    let read = |path: &Path| std::fs::read(path).map_err(|error| format!("{}: {}", name(path), system::words(error)));
     if let Some(path) = &files.font {
         roms.font = read(path)?;
     }

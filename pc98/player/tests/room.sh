@@ -12,7 +12,8 @@
 # It needs bubblewrap, Xvfb, dbus, xdotool, xprop, xclip and ImageMagick, for x11 a window manager (openbox, metacity
 # or marco), for wayland wayfire and wl-clipboard,
 # and for the test of all ways of drawing the software drivers of Mesa (llvmpipe and lavapipe).
-# Environment: CARGO (default: cargo), ROOM_OUT (a folder that can be written; default: none).
+# Environment: CARGO (default: cargo), ROOM_OUT (a folder that can be written; default: none), ROOM_TESTS (only tests
+# with this in their name).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -64,7 +65,7 @@ INI
     else
         for test in "$@"; do
             # Tests of a person need the whole screen for themselves.
-            "$test" --include-ignored --test-threads=1 || status=$?
+            "$test" --include-ignored --test-threads=1 ${ROOM_TESTS-} || status=$?
         done
     fi
     exit "$status"
@@ -124,5 +125,5 @@ bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /run/user --tmpfs /tmp --dir
     --setenv PATH /usr/bin:/bin --setenv HOME /home/test --setenv XDG_RUNTIME_DIR /run/user/1000 \
     --setenv LANG C.UTF-8 --setenv LC_ALL C.UTF-8 \
     --setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv VK_DRIVER_FILES "${lavapipe:-/nonexistent}" \
-    --setenv SDL_AUDIO_DRIVER "${ROOM_SOUND-dummy}" --setenv AXP98_TEST_SOUND 1 \
+    --setenv SDL_AUDIO_DRIVER "${ROOM_SOUND-dummy}" --setenv AXP98_TEST_SOUND 1 --setenv ROOM_TESTS "${ROOM_TESTS-}" \
     --chdir /home/test dbus-run-session --config-file="$setup/bus.conf" -- "$here/room.sh" --inside "$kind" "$@"

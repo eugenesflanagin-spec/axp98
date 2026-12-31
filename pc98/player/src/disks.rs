@@ -21,6 +21,7 @@ use crate::{
     media::Image,
     panel::{DiskFact, Inside, Trouble},
     store::{Options, SaveError, Store},
+    system,
 };
 
 /// So long after the last write a disk is saved, in seconds of the machine.
@@ -120,8 +121,8 @@ pub struct Contents {
 }
 
 /// The kind of a problem that came from a file and not from the engine.
-pub fn file_trouble(name: &str, error: impl ToString) -> Trouble {
-    Trouble::new("file").because(format!("{name}: {}", error.to_string()))
+pub fn file_trouble(name: &str, error: impl std::fmt::Display) -> Trouble {
+    Trouble::new("file").because(format!("{name}: {}", system::words(error)))
 }
 
 /// Reads an image for a drive.
@@ -336,7 +337,7 @@ impl Disks {
     pub fn by_file(&mut self, file: &Path) -> Result<Entry, Trouble> {
         let label = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let trouble = |error: String| file_trouble(&label, error);
-        let real = file.canonicalize().map_err(|error| trouble(error.to_string()))?;
+        let real = file.canonicalize().map_err(|error| trouble(system::words(error)))?;
         if let Some(entry) = self.list.iter().find(|entry| entry.file.canonicalize().is_ok_and(|known| known == real)) {
             return Ok(entry.clone());
         }
@@ -350,7 +351,7 @@ impl Disks {
         }
         // Only what can be used is copied.
         read(Drive::Fdd1, &entry)?;
-        let bytes = std::fs::read(&real).map_err(|error| trouble(error.to_string()))?;
+        let bytes = std::fs::read(&real).map_err(|error| trouble(system::words(error)))?;
         let name = file.file_name().unwrap_or_default();
         entry.file = self.store().add(name, &bytes).map_err(|error| trouble(error.reason))?;
         self.copies.push((real, entry.file.clone()));

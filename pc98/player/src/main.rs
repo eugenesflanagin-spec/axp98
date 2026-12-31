@@ -59,9 +59,9 @@ const LARGEST: u64 = 16 << 20;
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let file = std::fs::File::open(path).map_err(system::words)?;
     let mut bytes = Vec::new();
-    file.take(LARGEST + 1).read_to_end(&mut bytes).map_err(|error| error.to_string())?;
+    file.take(LARGEST + 1).read_to_end(&mut bytes).map_err(system::words)?;
     if bytes.len() as u64 > LARGEST { Err("the file is too large".into()) } else { Ok(bytes) }
 }
 

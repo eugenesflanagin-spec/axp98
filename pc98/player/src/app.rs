@@ -132,7 +132,7 @@ pub fn play(job: Job) -> u8 {
     // Before the window opens, and before other threads run.
     let control = match job.control.as_ref().map(|control| Control::open(&control.socket, &teller, &outbox)) {
         Some(Err(error)) => {
-            eprintln!("pc98play: The control socket cannot be made: {error}");
+            eprintln!("pc98play: The control socket cannot be made: {}", system::words(error));
             return exit::FAILED;
         }
         control => control.and_then(Result::ok),
@@ -377,11 +377,15 @@ impl App {
                 if self.ask(ask) {
                     return;
                 }
-                if let Command::Quit { .. } = command {
-                    self.answered(command, token, Answer::Ended);
-                    return;
+                match command {
+                    Command::Quit { .. } => {
+                        self.answered(command, token, Answer::Ended);
+                        return;
+                    }
+                    // A message about the start can be read and closed without a machine.
+                    Command::Panel { .. } => Ok(Told::Done),
+                    _ => refuse("The machine does not run."),
                 }
-                refuse("The machine does not run.")
             }
         };
         self.settle(command, token, result);
@@ -1192,10 +1196,10 @@ fn words(trouble: &Trouble) -> String {
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Trouble> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(|error| {
         let there = error.kind() == std::io::ErrorKind::AlreadyExists;
-        Trouble::plain(if there { "There is already a file with this name.".into() } else { error.to_string() })
+        Trouble::plain(if there { "There is already a file with this name.".into() } else { system::words(error) })
     })?;
     file.write_all(bytes).map_err(|error| {
         _ = fs::remove_file(path);
-        Trouble::plain(error.to_string())
+        Trouble::plain(system::words(error))
     })
 }

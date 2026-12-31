@@ -509,6 +509,42 @@ fn questions_and_messages() {
     assert_eq!(ask("--message", "", &press_the_close_button), (0, String::new()));
 }
 
+/// The window says why, and closes when that was read.
+#[test]
+#[ignore = "needs tests/room.sh"]
+fn a_start_that_fails() {
+    for (act, code) in [("key Return", 1), ("key Escape", 1), ("close", 1), ("key Return", 4)] {
+        let folder = Folder::new("start");
+        let mut job = job(&folder);
+        job.control = None;
+        if code == 4 {
+            job.folder = Some(folder.path("title"));
+        } else {
+            fs::remove_file(&job.floppies[1].file).unwrap();
+        }
+        let file = folder.path("job.json");
+        fs::write(&file, job.to_json().unwrap().pretty()).unwrap();
+        hands("mousemove 1590 990");
+        let mut child = program().arg("--job").arg(&file).stderr(Stdio::piped()).spawn().unwrap();
+        wait(900);
+        assert_eq!(child.try_wait().unwrap(), None);
+        if !is_wayland() {
+            hands(&format!("windowfocus {}", window()));
+        }
+        if act == "close" {
+            press_the_close_button()
+        } else {
+            drop(hands(act))
+        }
+        wait(500);
+        let ended = child.try_wait().unwrap();
+        _ = child.kill();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(ended.and_then(|status| status.code()), Some(code), "{act}");
+        assert_eq!(String::from_utf8(output.stderr).unwrap().lines().count(), 1);
+    }
+}
+
 /// A display that does not exist: one sentence and an end code, no crash.
 #[test]
 #[ignore = "needs tests/room.sh"]

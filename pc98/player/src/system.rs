@@ -97,6 +97,13 @@ fn first(allowed: Processors, number: u32) -> Processors {
     })
 }
 
+/// The words of an error of the system for a person: without the number that Rust adds.
+pub fn words(error: impl std::fmt::Display) -> String {
+    let text = error.to_string();
+    let end = text.rfind(" (os error ").filter(|_| text.ends_with(')'));
+    text[..end.unwrap_or(text.len())].to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +131,13 @@ mod tests {
         assert!(!is_closed(&ours));
         drop(theirs);
         assert!(is_closed(&ours));
+    }
+
+    #[test]
+    fn errors_have_no_numbers() {
+        let error = std::io::Error::from_raw_os_error(2);
+        assert_eq!(words(&error), "No such file or directory");
+        assert_eq!(words("the image is empty (sector 3)"), "the image is empty (sector 3)");
+        assert_eq!(words(""), "");
     }
 }
