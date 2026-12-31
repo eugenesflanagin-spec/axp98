@@ -24,14 +24,16 @@ start() { # PROGRAM FILE SECONDS: runs it until FILE is there, at most SECONDS
 }
 finish() { $WINESERVER -k; $WINESERVER -w; }
 
-for mode in ${*:-off on}; do
+[ $# -gt 0 ] || set -- off on
+for mode in "$@"; do
   case $mode in off) unset AXP98_PC98;; on) export AXP98_PC98=1;; *) echo "on or off?" >&2; exit 2;; esac
   finish
 
   start regs REGS.BIN 60
   same "regs: INT 21h leaves DS and ES alone" "0000 0000" "$(words "$C/REGS.BIN")"
 
-  start label LABEL.BIN 60
+  # without the switch the fault of "many" can hit this program too, so it gets five tries
+  for _ in 1 2 3 4 5; do start label LABEL.BIN 30; [ -s "$C/LABEL.BIN" ] || [ $mode = on ] && break; finish; done
   # a word (0 = found, 12h = no more files) and the name of the disk
   name=$'0000 GAMEDISK.2'; none='0012 '
   found=$(for i in 0 1 2; do
@@ -43,6 +45,11 @@ for mode in ${*:-off on}; do
   start ime IME.BIN 20
   if [ $mode = on ]; then same "ime: 'no input method' as the answer" "0000 0000 0002 0000 0000 0002" "$(words "$C/IME.BIN")"
   else same "ime: the program is ended" "no file" "$(words "$C/IME.BIN")"; fi
+  finish
+
+  start many MANY.BIN 60
+  if [ $mode = on ]; then same "many: name of the disk, 500 times" 01f4 "$(words "$C/MANY.BIN")"
+  else same "many: the program crashes on the way" "no file" "$(words "$C/MANY.BIN")"; fi
   finish
 
   rm -f "$C/STARTER.BIN"; start starter SECOND.BIN 20
