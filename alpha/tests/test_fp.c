@@ -97,7 +97,7 @@ enum { SWC = 1, INV = 2, DZE = 4, OVF = 8, UNF = 16, INE = 32, IOV = 64 };
 #define F_DNZ    (UINT64_C(1) << 48)
 #define F_DNOD   (UINT64_C(1) << 47)
 #define ALL_OFF  (F_INED | F_UNFD | F_OVFD | F_DZED | F_INVD | DYN_N) /* every trap disabled, IEEE denormals */
-#define NT_RESET UINT64_C(0x1801000000000000)                        /* what the NT C library's _fpreset sets */
+#define SOMEFPCR (F_INED | F_UNDZ | F_DNZ | DYN_N)                   /* some traps disabled, some not */
 
 #define X(h) UINT64_C(0x##h)
 #define P0   X(0000000000000000)
@@ -202,8 +202,8 @@ static const hand hands[] = {
 { 0x16, MULT + SU, TMIN, X(3ca0000000000001), ALL_OFF, TDEN, UNF | INE, 0, "just above that tie" },
 { 0x16, ADDS + SU, SMIN, X(b810000020000000), ALL_OFF, X(8000000020000000), UNF, 0,
   "S: MIN - (MIN + 2^-149) = -2^-149, exact; stored with exponent field 0" },
-{ 0x16, MULT, TMIN, X(3fe0000000000000), NT_RESET, P0, UNF | INE, 0, "FPCR of the NT library, code without /S" },
-{ 0x16, MULT + SU, TMIN, X(3fe0000000000000), NT_RESET, P0, UNF | INE, UNF | SWC, "the same with /SU: +0" },
+{ 0x16, MULT, TMIN, X(3fe0000000000000), SOMEFPCR, P0, UNF | INE, 0, "some traps disabled, code without /S" },
+{ 0x16, MULT + SU, TMIN, X(3fe0000000000000), SOMEFPCR, P0, UNF | INE, UNF | SWC, "the same with /SU: +0" },
 /* overflow results by rounding mode, 754 section 7.3 */
 { 0x16, ADDT + SU, TMAX, TMAX, ALL_OFF, PINF, OVF | INE, 0, "nearest: infinity" },
 { 0x16, ADDT + SU + C, TMAX, TMAX, ALL_OFF, TMAX, OVF | INE, 0, "chopped: MAX" },
@@ -215,12 +215,12 @@ static const hand hands[] = {
 { 0x16, ADDT + SU, TMAX, X(7c90000000000000), ALL_OFF, PINF, OVF | INE, 0, "MAX + 1/2 LSB is a tie: overflow (4.7.5)" },
 { 0x16, ADDT + SU, TMAX, X(7c8fffffffffffff), ALL_OFF, TMAX, INE, 0, "just less than 1/2 LSB more: MAX" },
 { 0x16, ADDT + SU + C, TMAX, X(7c90000000000000), ALL_OFF, TMAX, INE, 0, "chopped below MAX + 1 LSB: no overflow" },
-{ 0x16, ADDT + SU, TMAX, TMAX, NT_RESET, PINF, OVF | INE, OVF | SWC, "OVFD clear: reported, result in place" },
+{ 0x16, ADDT + SU, TMAX, TMAX, SOMEFPCR, PINF, OVF | INE, OVF | SWC, "OVFD clear: reported, result in place" },
 { 0x16, CVTTS + SU, P0, TMAX, ALL_OFF, PINF, OVF | INE, 0, "T MAX does not fit in S" },
 { 0x16, CVTTS + SU + C, P0, TMAX, ALL_OFF, SMAX, OVF | INE, 0, "chopped: S MAX" },
 { 0x16, MULS + SU, SMAX, TWO, ALL_OFF, PINF, OVF | INE, 0, "S overflows at 2^128" },
 /* /S: infinities, invalid operations, NaNs */
-{ 0x16, ADDT + SU, PINF, ONE, NT_RESET, PINF, 0, 0, "infinity is a valid operand with /S" },
+{ 0x16, ADDT + SU, PINF, ONE, SOMEFPCR, PINF, 0, 0, "infinity is a valid operand with /S" },
 { 0x16, ADDT + SU, PINF, NINF, ALL_OFF, CQN, INV, 0, "inf - inf: canonical NaN, sign set" },
 { 0x16, SUBT + SU, PINF, PINF, ALL_OFF, CQN, INV, 0, "inf - inf by SUBT" },
 { 0x16, SUBT + SU, PINF, NINF, ALL_OFF, PINF, 0, 0, "inf - -inf" },
@@ -235,7 +235,7 @@ static const hand hands[] = {
 { 0x16, DIVT + SU, ONE, TDEN, ALL_OFF | F_DNZ, PINF, DZE, 0, "DNZ: dividing by a denormal is dividing by zero" },
 { 0x16, DIVT + SU, TDEN, TDEN, ALL_OFF, ONE, 0, 0, "equal denormals" },
 { 0x16, DIVT + SU, TDEN, TDEN, ALL_OFF | F_DNZ, CQN, INV, 0, "DNZ: 0/0" },
-{ 0x16, DIVT + SU, ONE, P0, NT_RESET, PINF, DZE, DZE | SWC, "DZED clear: reported, infinity in place" },
+{ 0x16, DIVT + SU, ONE, P0, SOMEFPCR, PINF, DZE, DZE | SWC, "DZED clear: reported, infinity in place" },
 { 0x16, ADDT + SU, QN1, QN2, ALL_OFF, QN2, 0, 0, "two quiet NaNs: Fb (4.7.10.4)" },
 { 0x16, ADDT + SU, QN1, ONE, ALL_OFF, QN1, 0, 0, "one quiet NaN" },
 { 0x16, ADDT + SU, SN1, ONE, ALL_OFF, QN1, INV, 0, "signaling Fa is made quiet" },
@@ -263,7 +263,7 @@ static const hand hands[] = {
 { 0x16, CMPTUN + SU, ONE, PINF, ALL_OFF, P0, 0, 0, "ordered" },
 { 0x16, CMPTEQ + SU, QN1, QN1, ALL_OFF, P0, 0, 0, "NaN is not equal to itself, silent" },
 { 0x16, CMPTLT + SU, QN1, ONE, ALL_OFF, P0, INV, 0, "LT with a quiet NaN is invalid" },
-{ 0x16, CMPTLE + SU, ONE, QN1, NT_RESET, P0, INV, INV | SWC, "LE too; INVD clear" },
+{ 0x16, CMPTLE + SU, ONE, QN1, SOMEFPCR, P0, INV, INV | SWC, "LE too; INVD clear" },
 { 0x16, CMPTLT + SU, P0, TDEN, ALL_OFF, TWO, 0, 0, "0 < denormal" },
 { 0x16, CMPTLT + SU, P0, TDEN, ALL_OFF | F_DNZ, P0, 0, 0, "DNZ: 0 < 0" },
 { 0x16, CMPTEQ + SU, TDEN, X(8000000000000005), ALL_OFF | F_DNZ, TWO, 0, 0, "DNZ: +0 = -0" },
@@ -281,13 +281,13 @@ static const hand hands[] = {
 { 0x16, CVTTQ, P0, X(43e0000000000000), DYN_N, X(8000000000000000), IOV | INE, 0, "2^63: low bits, silent without /V" },
 { 0x16, CVTTQ + V, P0, X(43e0000000000000), ALL_OFF, X(8000000000000000), IOV | INE, IOV, "/V traps" },
 { 0x16, CVTTQ + SV, P0, X(43e0000000000000), ALL_OFF, X(8000000000000000), IOV | INE, 0, "/SV: INVD masks it" },
-{ 0x16, CVTTQ + SV, P0, X(43e0000000000000), NT_RESET, X(8000000000000000), IOV | INE, IOV | SWC, "INVD clear" },
+{ 0x16, CVTTQ + SV, P0, X(43e0000000000000), SOMEFPCR, X(8000000000000000), IOV | INE, IOV | SWC, "INVD clear" },
 { 0x16, CVTTQ, P0, X(c3f8000000000001), DYN_N, X(7ffffffffffff000), IOV | INE, 0,
   "-(1.5*2^64 + 2^12) modulo 2^64 = 2^63 - 2^12" },
 { 0x16, CVTTQ, P0, X(4430000000000001), DYN_N, X(0000000000010000), IOV | INE, 0, "2^68 + 2^16: low 64 bits" },
 { 0x16, CVTTQ, P0, X(7fe0000000000001), DYN_N, 0, IOV | INE, 0, "far too large: low bits are 0" },
 { 0x16, CVTTQ + SV, P0, QN1, ALL_OFF, 0, INV, 0, "NaN to integer is 0 and invalid (4.7.7.4)" },
-{ 0x16, CVTTQ + SV, P0, NINF, NT_RESET, 0, INV, INV | SWC, "infinity to integer" },
+{ 0x16, CVTTQ + SV, P0, NINF, SOMEFPCR, 0, INV, INV | SWC, "infinity to integer" },
 { 0x16, CVTTQ + SVI, P0, TDEN, ALL_OFF & ~F_INED, 0, INE, INE | SWC, "denormal rounds to 0, inexact" },
 { 0x16, CVTTQ + SVI, P0, TDEN, (ALL_OFF & ~F_INED) | F_DNZ, 0, 0, 0, "DNZ: 0 is exact" },
 /* integer to floating */
@@ -340,7 +340,7 @@ static const hand hands[] = {
 { 0x17, 0x030, P0, X(ffffffffffffffff), DYN_N, X(c7ffffffe0000000), 0, 0, "CVTQL -1" },
 { 0x17, 0x130, P0, X(0000000080000000), DYN_N, X(8000000000000000), IOV | INE, IOV, "CVTQL/V 2^31" },
 { 0x17, 0x130, P0, X(ffffffff80000000), DYN_N, X(8000000000000000), 0, 0, "CVTQL/V -2^31 fits" },
-{ 0x17, 0x530, P0, X(ffffffff7fffffff), NT_RESET, X(47ffffffe0000000), IOV | INE, IOV | SWC, "CVTQL/SV -2^31-1" },
+{ 0x17, 0x530, P0, X(ffffffff7fffffff), SOMEFPCR, X(47ffffffe0000000), IOV | INE, IOV | SWC, "CVTQL/SV -2^31-1" },
 { 0x17, 0x530, P0, X(0000000080000000), ALL_OFF, X(8000000000000000), IOV | INE, 0, "CVTQL/SV with INVD" },
 };
 
@@ -817,7 +817,7 @@ static void test_random(unsigned long count)
         fpcr = rnd64() & X(7c0f800000000000); /* disable bits and rounding at random, status clear */
         if (!rnd(4)) fpcr = ALL_OFF;
         if (!rnd(4)) fpcr |= F_UNDZ;
-        if (!rnd(8)) fpcr = NT_RESET;
+        if (!rnd(8)) fpcr = SOMEFPCR;
         want = ref_execute(insn, a, b, fpcr, &status, &summary);
         want_fpcr = with_status(fpcr, status);
 

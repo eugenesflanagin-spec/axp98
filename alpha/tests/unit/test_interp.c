@@ -238,7 +238,7 @@ static void test_extensions(void)
 static void test_memory(void)
 {
     uint64_t v = 0x8899aabbccddeeff;
-    uint32_t w, info;
+    uint64_t w; uint32_t info;
 
     axp_init(&cpu, 2, ALL);
     memset(data, 0x11, 64);
@@ -270,10 +270,23 @@ static void test_memory(void)
     step(mem(0x22, 7, 0, 2), 0, NULL); EQUAL(cpu.f[7], 0xbff8000000000000);        /* LDS */
     step(op3(0x1c, 0x78, 7, 31, 3), 0, NULL); EQUAL(cpu.r[3], 0xffffffffbfc00000); /* FTOIS */
     step(op3(0x1c, 0x70, 7, 31, 3), 0, NULL); EQUAL(cpu.r[3], 0xbff8000000000000); /* FTOIT */
-    EQUAL(step(mem(0x20, 1, 0, 2), 0, NULL), AXP_STOP_ILLEGAL);            /* the VAX formats are refused */
-    EQUAL(step(mem(0x21, 1, 0, 2), 0, NULL), AXP_STOP_ILLEGAL);
-    EQUAL(step(mem(0x24, 1, 0, 2), 0, NULL), AXP_STOP_ILLEGAL);
-    EQUAL(step(mem(0x25, 1, 0, 2), 0, NULL), AXP_STOP_ILLEGAL);
+    /* VAX formats: only the moves exist. G_floating has its words reversed; F_floating 1.0 is 0x00004080 */
+    cpu.r[2] = G(data); w = 0x1122334455667788; memcpy(data, &w, 8);
+    EQUAL(step(mem(0x21, 8, 0, 2), 0, NULL), AXP_STOP_LIMIT); EQUAL(cpu.f[8], 0x7788556633441122);     /* LDG */
+    memset(data, 0, 8);
+    EQUAL(step(mem(0x25, 8, 0, 2), 0, NULL), AXP_STOP_LIMIT);                                          /* STG */
+    memcpy(&w, data, 8); EQUAL(w, 0x1122334455667788);
+    static const struct { uint32_t memory; uint64_t reg; } vax_f[] = {
+        { 0x00004080, 0x4010000000000000 }, { 0x0000c080, 0xc010000000000000 }, { 0x00000000, 0 },
+        { 0x00003f80, 0x3ff0000000000000 }, { 0xffff7fff, 0x47ffffffe0000000 }, { 0x00000080, 0x3810000000000000 },
+        { 0x12344049, 0x4009224680000000 } };
+    for (size_t i = 0; i < sizeof(vax_f) / sizeof(vax_f[0]); i++) {
+        memcpy(data, &vax_f[i].memory, 4);
+        EQUAL(step(mem(0x20, 8, 0, 2), 0, NULL), AXP_STOP_LIMIT); EQUAL(cpu.f[8], vax_f[i].reg);       /* LDF */
+        memset(data, 0x55, 4);
+        EQUAL(step(mem(0x24, 8, 0, 2), 0, NULL), AXP_STOP_LIMIT);                                      /* STF */
+        w = 0; memcpy(&w, data, 4); EQUAL(w, vax_f[i].memory);
+    }
 
     /* Alignment stops on request; LDQ_U and prefetches never stop, locked accesses always do */
     static const struct { uint8_t op, ra, disp, flags, stops; } al[] = {
@@ -285,6 +298,39 @@ static void test_memory(void)
         cpu.r[1] = 0x4242;
         EQUAL(step(insn, al[i].flags, &info), al[i].stops ? AXP_STOP_UNALIGNED : AXP_STOP_LIMIT);
         if (al[i].stops) { EQUAL(info, insn); EQUAL(cpu.pc, G(code)); EQUAL(cpu.r[1], 0x4242); }
+    }
+}
+
+/* The first forbidden address stops every access with nothing done, the last permitted one works */
+static void test_address_limit(void)
+{
+    static const uint8_t ops[] = { 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
+                                   0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f };
+    const uint64_t limit = G(data) + 0x100;
+    axp_run_params p = { .max_insns = 1, .addr_limit = limit > G(code) ? limit : G(code) + 0x1000 };
+    uint64_t bad[] = { p.addr_limit, p.addr_limit + 0x12340, 0x8000000000000000, UINT64_MAX - 7 };
+    uint32_t info;
+
+    for (size_t i = 0; i < sizeof(ops); i++)
+        for (size_t k = 0; k < sizeof(bad) / sizeof(bad[0]); k++) {
+            axp_init(&cpu, 1, ALL);
+            cpu.r[1] = 0x4242; cpu.f[1] = 0x4343; cpu.r[2] = bad[k];
+            code[0] = mem(ops[i], 1, 0, 2); cpu.pc = G(code);
+            EQUAL(axp_run(&cpu, &p, &info), AXP_STOP_FAULT);
+            EQUAL(info, code[0]); EQUAL(cpu.pc, G(code)); EQUAL(cpu.r[1], 0x4242); EQUAL(cpu.f[1], 0x4343);
+        }
+    /* prefetches are not accesses; a jump is an access when the target is fetched */
+    code[0] = mem(0x28, 31, 0, 2); cpu.pc = G(code);
+    EQUAL(axp_run(&cpu, &p, &info), AXP_STOP_LIMIT);
+    p.max_insns = 2;
+    code[0] = 0x1au << 26 | 26u << 21 | 2u << 16; cpu.pc = G(code); cpu.r[2] = 0xffffffff80000000;
+    EQUAL(axp_run(&cpu, &p, &info), AXP_STOP_FAULT);
+    EQUAL(cpu.pc, 0xffffffff80000000); EQUAL(info, 0); EQUAL(cpu.r[26], G(code) + 4);
+    if (G(data) < p.addr_limit) {
+        p.max_insns = 1;
+        p.addr_limit = G(code) > G(data) ? G(code) + 0x1000 : G(data) + 8;
+        code[0] = mem(0x29, 1, 0, 2); cpu.pc = G(code); cpu.r[2] = G(data);
+        EQUAL(axp_run(&cpu, &p, &info), AXP_STOP_LIMIT);
     }
 }
 
@@ -580,6 +626,7 @@ int main(void)
     test_operates();
     test_extensions();
     test_memory();
+    test_address_limit();
     test_faults();
     test_control();
     test_traps();

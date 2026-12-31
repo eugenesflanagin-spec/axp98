@@ -1,4 +1,5 @@
 # axp98 - Alpha engine, loader and test tool
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
 # Targets: all, test, clean. CC=clang builds with clang; SANITIZE=1 adds the address and undefined behaviour checks.
 # Everything goes to ../build/alpha, or to the directory given as B=.
 

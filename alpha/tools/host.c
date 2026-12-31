@@ -677,7 +677,7 @@ static axp_stop run_traced(host *h, const axp_run_params *all, uint32_t *info)
 
 static void run_until_return(host *h, uint64_t sp)
 {
-    axp_run_params params = { h->thunks, h->thunks + THUNK_RANGE, 0, 0 };
+    axp_run_params params = { h->thunks, h->thunks + THUNK_RANGE, 0, 0, 0 };
     axp_cpu *cpu = &h->cpu;
 
     for (;;) {
@@ -711,6 +711,7 @@ static void run_until_return(host *h, uint64_t sp)
             stop(h, "call_pal 0x%x at 0x%llx, v0 0x%llx, a0 0x%llx", info, pc - 4,
                  (unsigned long long)cpu->r[AXP_V0], (unsigned long long)cpu->r[AXP_A0]);
         case AXP_STOP_ILLEGAL:
+        case AXP_STOP_FAULT:                 /* cannot happen, this tool sets no limit */
         case AXP_STOP_UNALIGNED:
             axp_disasm(text, sizeof(text), pc, info);
             stop(h, "%s 0x%08x (%s) at 0x%llx", why == AXP_STOP_ILLEGAL ? "illegal instruction" : "misaligned access",

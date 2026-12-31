@@ -24,8 +24,8 @@
  *    and the system completes the instruction. We complete it here: the result register always receives the
  *    IEEE nontrapping result, as ARM B.2 recommends to a completion handler. An exception whose disable
  *    bit in the FPCR is clear is then returned with SWC set. The caller must NOT turn this straight into an NT
- *    exception: NT keeps the program's own exception enables in a software FPCR, and the C library sets a
- *    hardware FPCR with every disable bit clear while all exceptions are masked. If the software FPCR masks
+ *    exception: the program's own exception enables are in a software control word (ARM B.2.1), and programs
+ *    normally start with every disable bit of the FPCR clear (ARM 4.7.8.2). If the software control word masks
  *    the exception, continue with the next instruction; the result is already in place.
  *
  *    A denormal operand of a /S instruction is a trap on every real processor unless DNZ is set, even with
@@ -38,8 +38,7 @@
  *   rounding with unbounded exponent". Measurements on a 21364 published with QEMU commits 05dfa5efc8 and
  *   c5a643809b agree. Whether NT's completion code used the same rule for denormal operands is unknown.
  * - UNF is recorded for every tiny result, also an exact one (ARM 4.7.7.7). Replacing it by zero is inexact.
- * - With UNFD clear and UNDZ set we deliver +0. ARM defines UNDZ only together with UNFD, but the NT C library
- *   always sets UNDZ to match the denormal mode that the system would apply.
+ * - With UNFD clear and UNDZ set we deliver +0. ARM defines UNDZ only together with UNFD.
  * - Integer overflow records IOV and INE, not INV. For /SV it is masked by INVD (ARM appendix B: the INVE
  *   enable controls it). Whether NT also cleared INE and set INV afterwards, as Linux does, is unknown.
  * - Destination F31: ARM leaves traps UNPREDICTABLE; the 21264 drops the instruction (CWG 2.7). So do we.

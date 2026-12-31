@@ -44,7 +44,9 @@ typedef enum axp_stop {
     AXP_STOP_ARITH,          /* arithmetic trap; exc_summary is set, info = instruction, pc = that instruction,
                                 and its result is ALREADY in the destination register; see below */
     AXP_STOP_LIMIT,          /* the instruction budget was used up */
-    AXP_STOP_UNALIGNED       /* misaligned address; info = instruction, pc = that instruction, nothing was done */
+    AXP_STOP_UNALIGNED,      /* misaligned address; info = instruction, pc = that instruction, nothing was done */
+    AXP_STOP_FAULT           /* address at or above addr_limit; pc = the instruction, info = it, or 0 when pc itself is
+                                such an address; nothing was done. Needs addr_limit, see ADDRESSES below */
 } axp_stop;
 
 enum { AXP_RUN_ALIGN_TRAPS = 1u << 0 };  /* axp_run_params.flags: stop at every misaligned access */
@@ -53,7 +55,13 @@ typedef struct axp_run_params {
     uint64_t stop_lo, stop_hi;   /* stop when stop_lo <= pc < stop_hi (thunk and return addresses) */
     uint64_t max_insns;          /* 0 = no limit */
     uint32_t flags;              /* AXP_RUN_* */
+    uint64_t addr_limit;         /* first address that the guest must not use; 0 = no limit */
 } axp_run_params;
+
+/* ADDRESSES. Guest addresses are host addresses, so without a limit a wild 64-bit pointer reaches all memory of the
+ * host process. With addr_limit every load, store and instruction fetch at or above it stops with AXP_STOP_FAULT.
+ * Only the first byte is compared: the 8 bytes from addr_limit on must not be accessible in the host. 32-bit
+ * Windows gives programs the addresses below 0x7fff0000; the 64 KB above are always free. */
 
 /* ALIGNMENT. Windows NT completes misaligned loads and stores in software unless a program asks for exceptions, so
  * by default they simply work. With AXP_RUN_ALIGN_TRAPS they stop with AXP_STOP_UNALIGNED instead. LDx_L and STx_C
@@ -76,7 +84,7 @@ typedef struct axp_run_params {
  * apart by AXP_EXC_SWC in exc_summary:
  *  - SWC clear (integer /V, floating point without /S): always an exception for the program.
  *  - SWC set (floating point with /S): it depends on the exception enables that NT keeps per thread in software,
- *    because the C library leaves the disable bits of the FPCR clear even when everything is masked. axp_run does
+ *    because the disable bits of the FPCR are normally clear even when everything is masked (ARM 4.7.8.2). axp_run does
  *    not know about those; the embedder asks axp_nt_trap_wanted() and, if the answer is 0, continues at pc + 4.
  * NT reports the address of the next instruction, pc + 4, and masks of the registers written, which
  * axp_trap_registers() derives from info. */
@@ -86,8 +94,7 @@ enum { /* exc_summary, the architectural layout */
     AXP_EXC_UNF = 1u << 4, AXP_EXC_INE = 1u << 5, AXP_EXC_IOV = 1u << 6 };
 
 /* Zero the state, then set features and implver, no reservation, and FPCR = round to nearest with everything else
- * clear (0x0800000000000000, the usual initial value). What NT itself gives a new thread is not known. The
- * C library's _fpreset writes 0x1801 << 48 in Windows 2000 and 0x1800 << 48 in NT 4. */
+ * clear (0x0800000000000000, the value with which a program starts: Alpha Architecture Reference Manual 4.7.8.2). */
 void axp_init(axp_cpu *cpu, uint32_t implver, uint32_t features);
 
 /* Run from cpu->pc until something stops it. CALL_PAL imb and rdteb are handled inside. Memory faults are
@@ -95,7 +102,7 @@ void axp_init(axp_cpu *cpu, uint32_t implver, uint32_t features);
 axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info);
 
 /* Must an arithmetic trap become a Windows exception? soft_fpcr is the 32-bit value at TEB + 0xC8, where bits 1 to 5
- * enable the exceptions INV, DZE, OVF, UNF and INE (read from the code of _controlfp in the MSVCRT of NT 4 and 2000).
+ * enable the exceptions INV, DZE, OVF, UNF and INE (Alpha Architecture Reference Manual, appendix B.2.1).
  * It has no bit for integer overflow by CVTTQ/SV; following appendix B of the architecture manual, we let INV
  * decide. That NT does the same is an assumption. */
 int axp_nt_trap_wanted(uint32_t exc_summary, uint32_t soft_fpcr);

@@ -298,6 +298,27 @@ static uint64_t minmax(unsigned fn, uint64_t a, uint64_t b)      /* 4.13.1; fn 0
     return r;
 }
 
+/* VAX formats in memory have their 16-bit words in reverse order (4.8.1, 4.8.2, 4.8.5, 4.8.6). Windows NT has no VAX
+ * arithmetic, but a few programs move data with LDG and STG. */
+static uint64_t swap_words(uint64_t v)
+{
+    v = v >> 32 | v << 32;
+    return (v & 0xffff0000ffff0000ull) >> 16 | (v & 0x0000ffff0000ffffull) << 16;
+}
+
+static uint64_t f_to_reg(uint32_t mem)       /* LDF: the exponent grows from 8 to 11 bits as in LDS */
+{
+    uint64_t v = mem >> 16 | mem << 16, exp = v >> 23 & 0xff;
+    uint64_t wide = exp & 0x80 ? 0x400 | (exp & 0x7f) : exp ? 0x380 | exp : 0;
+    return v >> 31 << 63 | wide << 52 | (v & 0x7fffff) << 29;
+}
+
+static uint32_t reg_to_f(uint64_t reg)       /* STF */
+{
+    uint32_t v = (uint32_t)(reg >> 62 << 30 | (reg >> 29 & 0x3fffffff));
+    return v >> 16 | v << 16;
+}
+
 static int op_1c(const axp_cpu *cpu, uint32_t insn, unsigned fn, uint64_t a, uint64_t b, uint64_t *c)
 {
     uint32_t need = fn <= 0x01 ? AXP_FEAT_BWX
@@ -373,6 +394,7 @@ void axp_trap_registers(uint32_t insn, uint32_t *int_mask, uint32_t *fp_mask)
     *fp_mask = op >= 0x14 && op <= 0x17 ? bit : 0;
 }
 
+#define CHECK_ADDRESS() do { if (ea >= limit) goto fault; } while (0)
 #define CHECK_ALIGNED(n) do { if (flags & AXP_RUN_ALIGN_TRAPS && ea & ((n) - 1)) goto unaligned; } while (0)
 
 axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
@@ -381,6 +403,7 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
     uint64_t stop_lo = params ? params->stop_lo : 0;
     uint64_t stop_len = params && params->stop_hi > stop_lo ? params->stop_hi - stop_lo : 0;
     uint64_t left = params && params->max_insns ? params->max_insns : UINT64_MAX;
+    uint64_t limit = params && params->addr_limit ? params->addr_limit : UINT64_MAX;
     uint32_t flags = params ? params->flags : 0, insn = 0, out = 0;
     axp_stop why;
 
@@ -394,6 +417,7 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
         if (pc - stop_lo < stop_len) { why = AXP_STOP_ADDRESS; goto trapped; }
         if (left-- == 0) { why = AXP_STOP_LIMIT; goto done; }    /* keeps the reservation: this is no trap */
 
+        if (pc >= limit) { insn = 0; goto fault; }
         insn = load32(pc);
 
         unsigned ra = insn >> 21 & 31, rb = insn >> 16 & 31;
@@ -421,59 +445,88 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
         /* A load into r31 or f31 is a prefetch or a no-op and must not fault */
         case 0x0a:                                               /* LDBU */
             if (!(cpu->features & AXP_FEAT_BWX)) goto illegal;
-            if (ra != 31) r[ra] = load8(ea);
+            if (ra == 31) break;
+            CHECK_ADDRESS();
+            r[ra] = load8(ea);
             break;
         case 0x0c:                                               /* LDWU */
             if (!(cpu->features & AXP_FEAT_BWX)) goto illegal;
             if (ra == 31) break;
+            CHECK_ADDRESS();
             CHECK_ALIGNED(2);
             r[ra] = load16(ea);
             break;
-        case 0x0b: if (ra != 31) r[ra] = load64(ea & ~7ull); break;       /* LDQ_U */
+        case 0x0b:                                               /* LDQ_U */
+            if (ra == 31) break;
+            CHECK_ADDRESS();
+            r[ra] = load64(ea & ~7ull);
+            break;
         case 0x28:                                               /* LDL */
             if (ra == 31) break;
+            CHECK_ADDRESS();
             CHECK_ALIGNED(4);
             r[ra] = sext32(load32(ea));
             break;
         case 0x29:                                               /* LDQ */
             if (ra == 31) break;
+            CHECK_ADDRESS();
             CHECK_ALIGNED(8);
             r[ra] = load64(ea);
             break;
         case 0x22:                                               /* LDS */
             if (ra == 31) break;
+            CHECK_ADDRESS();
             CHECK_ALIGNED(4);
             f[ra] = axp_s_to_reg(load32(ea));
             break;
         case 0x23:                                               /* LDT */
             if (ra == 31) break;
+            CHECK_ADDRESS();
             CHECK_ALIGNED(8);
             f[ra] = load64(ea);
+            break;
+        case 0x20:                                               /* LDF */
+            if (ra == 31) break;
+            CHECK_ADDRESS();
+            CHECK_ALIGNED(4);
+            f[ra] = f_to_reg(load32(ea));
+            break;
+        case 0x21:                                               /* LDG */
+            if (ra == 31) break;
+            CHECK_ADDRESS();
+            CHECK_ALIGNED(8);
+            f[ra] = swap_words(load64(ea));
             break;
 
         case 0x0d:                                               /* STW */
             if (!(cpu->features & AXP_FEAT_BWX)) goto illegal;
+            CHECK_ADDRESS();
             CHECK_ALIGNED(2);
             store16(ea, (uint16_t)r[ra]);
             break;
         case 0x0e:                                               /* STB */
             if (!(cpu->features & AXP_FEAT_BWX)) goto illegal;
+            CHECK_ADDRESS();
             store8(ea, (uint8_t)r[ra]);
             break;
-        case 0x0f: store64(ea & ~7ull, r[ra]); break;            /* STQ_U */
-        case 0x2c: CHECK_ALIGNED(4); store32(ea, (uint32_t)r[ra]); break;         /* STL */
-        case 0x2d: CHECK_ALIGNED(8); store64(ea, r[ra]); break;  /* STQ */
-        case 0x26: CHECK_ALIGNED(4); store32(ea, axp_reg_to_s(f[ra])); break;     /* STS */
-        case 0x27: CHECK_ALIGNED(8); store64(ea, f[ra]); break;  /* STT */
+        case 0x0f: CHECK_ADDRESS(); store64(ea & ~7ull, r[ra]); break;            /* STQ_U */
+        case 0x24: CHECK_ADDRESS(); CHECK_ALIGNED(4); store32(ea, reg_to_f(f[ra])); break;            /* STF */
+        case 0x25: CHECK_ADDRESS(); CHECK_ALIGNED(8); store64(ea, swap_words(f[ra])); break;          /* STG */
+        case 0x26: CHECK_ADDRESS(); CHECK_ALIGNED(4); store32(ea, axp_reg_to_s(f[ra])); break;        /* STS */
+        case 0x27: CHECK_ADDRESS(); CHECK_ALIGNED(8); store64(ea, f[ra]); break;                      /* STT */
+        case 0x2c: CHECK_ADDRESS(); CHECK_ALIGNED(4); store32(ea, (uint32_t)r[ra]); break;            /* STL */
+        case 0x2d: CHECK_ADDRESS(); CHECK_ALIGNED(8); store64(ea, r[ra]); break;                      /* STQ */
 
         case 0x2a: case 0x2b: {                                  /* LDL_L, LDQ_L */
             uint32_t size = insn >> 26 & 1 ? 8 : 4;
+            CHECK_ADDRESS();
             if (ea & (size - 1)) goto unaligned;
             r[ra] = load_locked(cpu, ea, size);
             break;
         }
         case 0x2e: case 0x2f: {                                  /* STL_C, STQ_C */
             uint32_t size = insn >> 26 & 1 ? 8 : 4;
+            CHECK_ADDRESS();
             if (ea & (size - 1)) goto unaligned;
             uint64_t ok = (uint64_t)store_conditional(cpu, ea, size, r[ra]);
             cpu->lock_addr = NO_LOCK;
@@ -562,7 +615,7 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
             if (take) next = target;
             break;
 
-        default:                                                 /* reserved, PALmode, LDF/LDG/STF/STG */
+        default:                                                 /* reserved, PALmode */
             goto illegal;
         }
 
@@ -571,6 +624,10 @@ axp_stop axp_run(axp_cpu *cpu, const axp_run_params *params, uint32_t *info)
         cpu->icount++;
     }
 
+fault:
+    out = insn;
+    why = AXP_STOP_FAULT;
+    goto trapped;
 unaligned:
     out = insn;
     why = AXP_STOP_UNALIGNED;

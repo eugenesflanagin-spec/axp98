@@ -1,4 +1,5 @@
 # Floating point part of the Alpha engine. Works alone (make -C alpha -f Makefile.fp check-fp) or included.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
 FP_OUT    ?= ../build/alpha-fp
 FP_CFLAGS ?= -std=c11 -O2 -g -Wall -Wextra
 FP_MPFR   ?= $(shell printf '\043include <mpfr.h>\nint main(void){return !mpfr_get_version();}\n' | $(CC) -x c - -o /dev/null -lmpfr -lgmp 2>/dev/null && echo yes)
