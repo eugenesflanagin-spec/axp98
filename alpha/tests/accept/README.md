@@ -105,7 +105,7 @@ python3 test_separation.py
 `privacy_scan.py` belongs to both halves of axp98, Alpha and PC-98. **Nothing is pushed before it has run.**
 
 ```
-python3 privacy_scan.py --words PRIVATE_WORDS BRANCH                  # new commits of a branch
+python3 privacy_scan.py --words PRIVATE_WORDS BRANCH                  # new commits of a branch, not yet public
 python3 privacy_scan.py --all main                                    # everything
 python3 privacy_scan.py --repo WINE --base 'wine-12.0-rc3^{}' BRANCH  # our commits on a foreign project
 python3 privacy_scan.py --folder UNPACKED_PACKAGE
@@ -127,8 +127,10 @@ Two rules mean that a person has to look, because the program cannot decide:
 
 How titles are found: capital letters, spaces, `_`, `-`, and wide or narrow letters make no difference. A title is found when it is written together, in a file name, and inside a Japanese sentence. Not found: a title of one or two letters (the report says how many there are), one that is glued to other small letters (`mymoongarden`), one with a spelling mistake, and titles in the data of programs and saved states.
 
-- Pictures, programs and byte tables are always reported. A person looks at them and writes a line with the reason into `privacy-allow.txt`. Private words, titles, home folders and secrets cannot be allowed.
-- Exit code 77: nothing was found, but a file could not be read. That is not a pass. Exit code 2: the scan did not run or broke off. There is no result then.
+- Pictures, programs and byte tables are always reported. A person looks at them and writes a line with the reason into `privacy-allow.txt`. Private words, titles, home folders and secrets cannot be allowed there.
+- Our own tests lay files straight into a made-up home folder, where a name would stand. The exact names of these files are in the list `MADE_UP` of the script, so they are no finding. A name that only begins like one of them is.
+- Without `--all` only commits are read that are not public yet. If there are none, no file was read. The scan says so and ends with 77, not with "clean".
+- Exit code 77: nothing was found, but a file could not be read, or there was nothing to read. That is not a pass. Exit code 2: the scan did not run or broke off. There is no result then.
 
 ## Separation check
 

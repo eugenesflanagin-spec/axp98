@@ -30,7 +30,7 @@ title-word: a title of one short word. It can also be an ordinary word, so a per
 
 The report never shows what was found, only where. --show shows it (do not publish that output).
 Exit code: 0 nothing found, 1 something found, 2 wrong use or the scan broke off, 77 nothing found, but not everything
-could be read.
+could be read, or there was no new commit to read.
 """
 import argparse, bz2, collections, fnmatch, gzip, hashlib, io, json, lzma, os, re, shutil, socket, stat, struct
 import subprocess, sys, tarfile, tempfile, traceback, unicodedata, zipfile, zlib
@@ -41,7 +41,9 @@ SIZE_LIMIT = 64 << 20
 DEPTH = 3
 # names that say nothing about a person: these are looked for only where they form a path or an address
 EVERYDAY = {'user', 'root', 'admin', 'guest', 'linux', 'localhost', 'home', 'test', 'me', 'pc', 'desktop', 'laptop', 'computer'}
-PLACEHOLDER = r'(?:axp98|YOU|NAME|USER|USERNAME|you|me|yourname|\.\.\.|\$\w+|\$\{\w+\}|<\w+>)(?![\w.-])'
+# Files that our own tests lay straight into a made-up home folder, where the name of a person would stand. Only exact names.
+MADE_UP = r'secret-home|probe\.exe'
+PLACEHOLDER = r'(?:axp98|YOU|NAME|USER|USERNAME|you|me|yourname|' + MADE_UP + r'|\.\.\.|\$\w+|\$\{\w+\}|<\w+>)(?![\w.-])'
 NEVER_ALLOWED = {'word', 'title', 'secret', 'original', 'home-folder'}
 PRIVATE_ONLY = {'word-part', 'title-word'}
 SEP = r'(?:\\*/|\\+)'                                # between folders: / or, as Wine shows it, \ or \\, in JSON also \/
@@ -539,6 +541,8 @@ def scan_repo(scan, repo, branches, everything, base, add):
                 in_base[line.split('\t', 1)[1]] = line.split()[2]
     commits = git(repo, 'rev-list', *branches, *old, '--').decode().split()
     scan.count['commits'] = len(commits)
+    if not commits:
+        scan.unread.append((', '.join(branches), 'no new commits, so no file was read; --all also reads those that are public'))
     new = set(commits)
     heads = {}
     for b in branches:

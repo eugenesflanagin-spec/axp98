@@ -1,0 +1,5 @@
+# Findings of privacy_scan.py that a person has looked at. axp98 is Copyright (C) 2026 by Eugene Flanagin.
+# Licensed under LGPL-2.1-or-later.
+# RULE | PATH PATTERN | KEY | REASON
+mail | alpha/wine/README.md | ed19b8f85aea6d8c | the public mailing list of the Wine project, as a part of the link to a message there
+mail | docs/how-the-alpha-rules-were-found.md | ed19b8f85aea6d8c | the same link

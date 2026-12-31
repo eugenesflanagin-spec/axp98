@@ -89,6 +89,12 @@ class ScanTest(unittest.TestCase):
         self.clean(j('cd ', HOME, 'axp98/x; cd ', HOME, 'YOU/x; $HOME ~/x; mail someone', '@example.com\n'))
         self.clean(j('a pattern: ', HOME, '(?!you)[a-z]+ and ', HOME, '*/x\n'))
 
+    def test_files_of_our_own_tests_in_a_made_up_home_folder(self):
+        self.clean(j('write(tmp + "', HOME, 'secret-home", "x"); write(tmp + "', HOME, 'probe.exe", X); ', HOME, 'probe.exe/x\n'))
+        for n, name in enumerate(('secret-homer', 'secret-home.bak', 'secret', 'probe', 'probe.exe2', 'probe-exe', 'my-probe.exe', 'probexexe')):
+            self.found('home-folder', j('cd ', HOME, name, '/src\n'), 'f%d' % n)
+            self.repo.git('reset', '-q', '--hard', 'HEAD~1')
+
     # --- text
     def test_home_folder(self):
         self.found('home-folder', j('cd ', HOME, 'alice/src\n'))
@@ -418,6 +424,31 @@ class ScanTest(unittest.TestCase):
         self.scan(expect=1)
         self.assertNotIn('alice', self.text)
         self.assertNotIn('x7e', self.text.lower())
+
+    def test_no_new_commit_is_not_a_pass(self):
+        # "privacy_scan.py main" after main was pushed: nothing is read, so nothing can be said
+        public = self.tmp + '/public'
+        self.repo.put('a', j('cd ', HOME, 'alice/src\n'))
+        self.repo.git('clone', '-q', '--bare', '.', public)
+        self.repo.git('remote', 'add', 'origin', public)
+        self.repo.git('fetch', '-q', 'origin')
+        for args in (['main'], [], ['--base', 'HEAD', 'main']):
+            self.assertEqual(self.scan(*args, expect=77), [])
+            self.assertIn('no new commits', self.text)
+            self.assertNotIn('CLEAN', self.text)
+        self.assertEqual(self.scan('--all', 'main', expect=1), ['home-folder'])
+        self.repo.put('b', 'more\n')
+        self.assertEqual(self.scan('main', expect=0), [])
+
+    def test_public_list_of_allowed_findings(self):
+        # every line has a reason, and the file that it names is there
+        with open(os.path.join(HERE, 'privacy-allow.txt')) as f:
+            lines = [x.split('|') for x in f if x.strip() and not x.startswith('#')]
+        self.assertTrue(lines)
+        for line in lines:
+            self.assertEqual(len(line), 4, line)
+            self.assertTrue(line[3].strip(), line)
+            self.assertTrue(os.path.isfile(os.path.join(HERE, '../../..', line[1].strip())), line)
 
     def test_allow_list(self):
         self.repo.put('a.png', self.png())
