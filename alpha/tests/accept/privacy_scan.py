@@ -21,14 +21,19 @@ Private things to look for come from outside the repository:
                           may be named (for the PC-98 half: pc98run/README.md)
   --originals FILE        checksums (SHA-256, SHA-1, MD5 or CRC-32) of firmware, programs and disks
 
---allow FILE names findings that a person has looked at: RULE | PATH PATTERN | KEY | REASON. Default: privacy-allow.txt
-beside this script. Private words, titles, secrets, checksums and home folders cannot be allowed there.
+--allow FILE names findings that a person has looked at: RULE | PATH PATTERN | KEY | REASON (may be repeated). The file
+privacy-allow.txt beside this script is always read, too. Private words, titles, secrets, checksums and home folders
+cannot be allowed. word-part and title-word can, but only in a private file: the key of a short word can be guessed.
+
+word-part: a private word as a piece of a longer word, or where it can also be a character code (\\x7e).
+title-word: a title of one short word. It can also be an ordinary word, so a person has to look.
 
 The report never shows what was found, only where. --show shows it (do not publish that output).
-Exit code: 0 nothing found, 1 something found, 2 wrong use, 77 nothing found, but not everything could be read.
+Exit code: 0 nothing found, 1 something found, 2 wrong use or the scan broke off, 77 nothing found, but not everything
+could be read.
 """
 import argparse, bz2, collections, fnmatch, gzip, hashlib, io, json, lzma, os, re, shutil, socket, stat, struct
-import subprocess, sys, tarfile, tempfile, zipfile, zlib
+import subprocess, sys, tarfile, tempfile, traceback, unicodedata, zipfile, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IDENTITY = ('Eugene Flanagin', 'eflanagin' + '@pm.me')
@@ -38,9 +43,13 @@ DEPTH = 3
 EVERYDAY = {'user', 'root', 'admin', 'guest', 'linux', 'localhost', 'home', 'test', 'me', 'pc', 'desktop', 'laptop', 'computer'}
 PLACEHOLDER = r'(?:axp98|YOU|NAME|USER|USERNAME|you|me|yourname|\.\.\.|\$\w+|\$\{\w+\}|<\w+>)(?![\w.-])'
 NEVER_ALLOWED = {'word', 'title', 'secret', 'original', 'home-folder'}
+PRIVATE_ONLY = {'word-part', 'title-word'}
+SEP = r'(?:\\*/|\\+)'                                # between folders: / or, as Wine shows it, \ or \\, in JSON also \/
 
 RULES = [(name, re.compile(pattern, flags)) for name, pattern, flags in (
-    ('home-folder', r'/(?:var/)?home/(?!' + PLACEHOLDER + r')[\w.-][^\s/"\'`<>|:;,)\]}*$\\]*', 0),
+    ('home-folder', SEP + r'(?:var' + SEP + r')?(?:home|HOME)' + SEP + r'(?!' + PLACEHOLDER + r')[\w.-][^\s/"\'`<>|:;,)\]}*$\\]*', 0),
+    ('home-folder', r'(?<![\w./\\~$}%-])home/(?!' + PLACEHOLDER + r')[\w.-]+/(?=[\w.])', 0),
+    ('home-folder', r'(?<![\w/\\.~)\]}=!-])~(?!' + PLACEHOLDER + r')[A-Za-z_][\w.-]*/(?=[A-Za-z_.])|(?<==)~(?!' + PLACEHOLDER + r')[A-Za-z_][\w.-]+/(?=[A-Za-z_.])', 0),
     ('home-folder', r'(?<![\w.])/Users/(?!' + PLACEHOLDER + r')[\w.-][^\s/"\'`<>|:;,)\]}*$\\]*', 0),
     ('home-folder', r'\b[A-Za-z]:(?:\\{1,2}|/)(?:Users|Documents and Settings)(?:\\{1,2}|/)(?!' + PLACEHOLDER + r'|Public|All Users|Default)[^\s/"\'`<>|:;,)\]}*$\\]+', re.I),
     ('home-folder', r'(?<![\w%.)}-])/(?:run/media|media)/(?!' + PLACEHOLDER + r')[\w.-]+', 0),
@@ -62,8 +71,13 @@ PROGRAM_NAMES = ('.exe .dll .sys .com .scr .cpl .ocx .drv .386 .vxd .obj .lib .p
                  '.woff .woff2 .mdf .ccd').split()
 
 
-def look_alike_hex(text, start, end):
-    """Is text[start:end] only a piece of a hexadecimal number (0x7e...) or of a character code (\\x7e, &#x7e;)?"""
+ESCAPE = re.compile(r'\\(?:x[0-9a-fA-F]{2}|[0-7]{1,3}(?![0-9A-Za-z_])|u[0-9a-fA-F]{4}|[abefnrtvsSdDwWB](?![0-9A-Za-z_])|[^\w.]|$)')
+
+
+def name_or_number(text, start, end):
+    """What text[start:end] is, when it looks hexadecimal: ('number', 'name' or 'unsure', the whole word around it).
+    number: a piece of 0x7e..., or a character code (\\x7e, &#x7e;). A backslash is also what stands before a name in
+    \\\\NAME\\share and C:\\NAME, so a character code is only taken for one where no path can be meant."""
     a, b = start, end
     while a > 0 and (text[a - 1].isalnum() and text[a - 1].isascii() or text[a - 1] == '_'):
         a -= 1
@@ -71,10 +85,23 @@ def look_alike_hex(text, start, end):
         b += 1
     token = text[a:b]
     if HEX_NUMBER.fullmatch(token):
-        return True, token
-    if a == start and re.match(r'x[0-9a-f]{2}', token, re.I) and (text[max(0, a - 1):a] == '\\' or text[max(0, a - 2):a] == '&#'):
-        return True, token
-    return False, token
+        return 'number', token
+    if a != start or not re.match(r'x[0-9a-f]{2}', token, re.I):
+        return 'name', token
+    if text[max(0, a - 2):a] == '&#':
+        return ('number' if text[b:b + 1] == ';' else 'unsure'), token
+    slashes = a - len(text[max(0, a - 400):a].rstrip('\\')) - max(0, a - 400)
+    if not slashes:
+        return 'name', token
+    before = re.search(r'[^\s"\'`<>|*?()\[\]{},;=]*$', text[max(0, a - slashes - 400):a - slashes]).group()
+    after = text[b:b + 8]
+    if re.search(r'(?<![A-Za-z0-9])[A-Za-z]:(?:$|[\\/])', before) or slashes >= 4 or slashes > 1 and not before and after[:1] in ('\\', '/'):
+        return 'name', token
+    if slashes % 2 == 0 or before and not re.search(ESCAPE.pattern.replace('|$)', ')$'), before):
+        return 'unsure', token
+    if token[3:4] == '_' or after[:1] == '\\' and not ESCAPE.match(after):
+        return 'unsure', token
+    return 'number', token
 
 
 class Words:
@@ -103,10 +130,12 @@ class Words:
                 yield 'word', m.start(), m.group()
         for word, p, hexlike in self.words:
             for m in p.finditer(text):
-                number, token = look_alike_hex(text, m.start(), m.end())
-                if hexlike and number:
+                kind, token = name_or_number(text, m.start(), m.end())
+                if hexlike and kind == 'number':
                     continue
-                if len(word) >= 6 or token.lower() == word or word in token.lower().split('_') or not token:
+                if hexlike and kind == 'unsure':
+                    yield 'word-part', m.start(), token
+                elif len(word) >= 6 or token.lower() == word or word in token.lower().split('_') or not token:
                     yield 'word', m.start(), m.group()
                 elif not binary:
                     yield 'word-part', m.start(), token
@@ -146,43 +175,98 @@ def this_pc():
 
 
 def everyday_names():
-    """Names too common to be looked for alone: me@pc is still a finding."""
-    host, user = socket.gethostname().split('.')[0], os.environ.get('USER', '')
-    if host and user:
-        return re.compile(r'\b%s@%s\b' % (re.escape(user), re.escape(host)), re.I)
-    return None
+    """Names too common to be looked for alone: me@pc, ~me and home/me are still findings. (rule, pattern)"""
+    host, out = socket.gethostname().split('.')[0], []
+    for user in {os.environ.get(v, '') for v in ('USER', 'LOGNAME', 'SUDO_USER')} | {os.path.basename(os.path.expanduser('~'))}:
+        if not user or user == 'root' or re.fullmatch(PLACEHOLDER, user):
+            continue
+        if host:
+            out.append(('word', re.compile(r'\b%s@%s\b' % (re.escape(user), re.escape(host)), re.I)))
+        out.append(('home-folder', re.compile(r'(?<!\w)~%s(?![\w-])' % re.escape(user))))
+        out.append(('home-folder', re.compile(r'(?<![\w.])home%s%s(?![\w-])' % (SEP, re.escape(user)), re.I)))
+    return out
+
+
+# pieces of a word: DragonHunt3 is Dragon Hunt 3, and Japanese changes between kanji, hiragana and katakana
+PIECE = re.compile(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[\u3041-\u309f]+|[\u30a0-\u30ff]+|[\u3005-\u3007\u3400-\u9fff\uf900-\ufaff]+|[^\W\d_a-zA-Z\u3005-\u3007\u3041-\u30ff\u3400-\u9fff\uf900-\ufaff]+')
 
 
 class Titles:
+    """Titles of a private collection. Spaces, signs, capital letters and wide or narrow letters make no difference: a title
+    is found as words, written together, with _ or -, and inside a Japanese sentence."""
     def __init__(self, path, allowed):
-        self.titles = {}
-        self.longest = 1
-        ok = ''
-        for name in allowed:
-            with open(name, encoding='utf-8', errors='replace') as f:
-                ok += ' ' + ' '.join(self.split(f.read())) + ' '
+        self.titles, self.single, self.ordinary, self.number, self.too_short = {}, set(), set(), 0, 0
         with open(path, encoding='utf-8', errors='replace') as f:
             for line in f:
-                w = self.split(line)
-                # one short or everyday word is no title that could be recognised
-                if not w or (len(w) == 1 and len(w[0]) < (4 if not w[0].isascii() else 8)) or sum(map(len, w)) < 6 and w[0].isascii():
+                t, starts, _, _ = self.flat(line)
+                if not t:
                     continue
-                if ' ' + ' '.join(w) + ' ' in ok:
+                wide = ord(t[0]) >= 0x3000
+                words = len(re.findall(r'[^\W_]+', line))
+                if len(t) < (2 if wide else 3):
+                    self.too_short += 1
                     continue
-                self.titles.setdefault(w[0], []).append(w)
-        for v in self.titles.values():
-            v.sort(key=len, reverse=True)
+                sure = len(t) >= 4 or words > 1 and len(t) >= 3 if wide else len(t) >= (6 if words > 1 else 8)
+                bucket = self.titles.setdefault(t[:2], {})
+                bucket[t] = bucket.get(t, False) or sure
+                if words == 1 and not wide and len(t) < 8:
+                    self.single.add(t)
+        for name in allowed:
+            with open(name, encoding='utf-8', errors='replace') as f:
+                for rule, _, t in list(self.find(f.read(), every=True)):
+                    if rule == 'title':
+                        self.titles[t[:2]].pop(t, None)
+                    else:                             # "beyond" may be written, "Be Yond" is still a title
+                        self.ordinary.add(t)
+        for k, bucket in self.titles.items():
+            self.titles[k] = sorted(bucket.items(), key=lambda x: -len(x[0]))
+            self.number += len(bucket)
 
     @staticmethod
-    def split(text):
-        return re.findall(r'[^\W_]+', text.lower())
+    def flat(text):
+        """(only letters and digits in small letters, {places where a title can begin: position in the text}, {places where
+        it can end: position in the text}, the text that the positions belong to)"""
+        if not text.isascii():
+            text = unicodedata.normalize('NFKC', text)
+        out, starts, ends, n = [], {}, {}, 0
+        for m in PIECE.finditer(text):
+            w = m.group().lower()
+            starts[n] = m.start()
+            if w[0] >= '\u3000':                      # no spaces in Japanese: a title can begin at each character
+                for k in range(1, len(w)):
+                    starts[n + k] = -m.start() - k    # but not a short one: marked by the sign
+            n += len(w)
+            ends[n] = m.end()
+            out.append(w)
+        return ''.join(out), starts, ends, text
 
-    def find(self, text):
-        words = [(m.group().lower(), m.start()) for m in re.finditer(r'[^\W_]+', text)]
-        for i, (w, pos) in enumerate(words):
-            for title in self.titles.get(w, ()):
-                if len(title) <= len(words) - i and all(words[i + k][0] == t for k, t in enumerate(title)):
-                    yield 'title', pos, ' '.join(title)
+    def find(self, text, every=False):
+        """(rule, position, title); every: also the shorter titles that begin at the same place"""
+        flat, starts, ends, seen = self.flat(text)
+        lines = None
+        for i, pos in starts.items():
+            bucket = self.titles.get(flat[i:i + 2])
+            if not bucket:
+                continue
+            for t, sure in list(bucket.items() if isinstance(bucket, dict) else bucket):
+                end = ends.get(i + len(t))
+                if not flat.startswith(t, i) or not (end or sure and t[-1] >= '\u3000') or not (sure or pos >= 0):
+                    continue
+                if len(t) < 8 and t[0] < '\u3000':
+                    apart = re.search(r'[\W_]', seen[abs(pos):end])
+                    if t in self.single and apart:    # "f.oo" is not the word "foo"
+                        continue
+                    # "Be Yond" is a title, "beyond" is a word that a person has to look at
+                    sure = sure and bool(apart) and not re.search(r"[^\w\s.'-]", seen[abs(pos):end])
+                elif t[0] < '\u3000' and re.search(r'["=<>{}|\\$%*+]', seen[abs(pos):end]):
+                    sure = False                      # two values beside each other, not a name: {"Moon", "garden": 1}
+                if not sure and t in self.ordinary:
+                    continue
+                if seen is not text and seen != text:                # the letters were changed: give a place in the same line
+                    lines = lines or [0] + [m.end() for m in re.finditer('\n', text)]
+                    pos = lines[seen.count('\n', 0, abs(pos))]
+                yield 'title' if sure else 'title-word', abs(pos), t
+                if not every:
                     break
 
 
@@ -231,19 +315,22 @@ class Scan:
         self.unread = []
 
     def text(self, text, binary=False):
+        homes = []
         for name, p in RULES:
             for m in p.finditer(text):
                 s = m.group()
+                if name == 'home-folder':
+                    homes.append(m.span())
                 if name == 'mail' and (s.lower() == IDENTITY[1] or EXAMPLE_MAIL.search(s) or s.lower().startswith('git@')):
                     continue
                 if name == 'network' and binary:
                     continue
                 yield name, m.start(), s
-        if self.words:
-            yield from self.words.find(text, binary)
-            if self.together:
-                for m in self.together.finditer(text):
-                    yield 'word', m.start(), m.group()
+        for name, p in self.together:
+            for m in p.finditer(text):
+                if not any(a < m.end() and m.start() < b for a, b in homes):          # said already
+                    yield name, m.start(), m.group()
+        yield from self.words.find(text, binary)
         if self.titles and not binary:
             yield from self.titles.find(text)
         if not binary:
@@ -253,6 +340,15 @@ class Scan:
     def lines(self, text, binary=False, where=''):
         for rule, pos, value in self.text(text, binary):
             yield rule, where + ('line %d' % (text.count('\n', 0, pos) + 1) if not binary else 'text in the data'), value
+
+    def name(self, path, where):
+        """a file name with its folders; a path without its first slash (package, archive) has a home folder, too"""
+        for rule, _, value in self.lines(path):
+            if rule != 'home-folder':
+                yield rule, where, value
+        for rule, _, value in self.lines('/' + path):
+            if rule == 'home-folder':
+                yield rule, where, value
 
     def picture(self, data, name):
         """notes and readable text of a picture"""
@@ -346,7 +442,7 @@ class Scan:
         try:
             if data[:4] == b'PK\3\4':
                 with zipfile.ZipFile(io.BytesIO(data)) as z:
-                    inner = [(i.filename, z.read(i)) for i in z.infolist() if not i.is_dir() and i.file_size <= SIZE_LIMIT]
+                    inner = [(i.filename, None if i.is_dir() else z.read(i)) for i in z.infolist() if i.file_size <= SIZE_LIMIT]
                     for i in z.infolist():
                         if i.file_size > SIZE_LIMIT:
                             self.unread.append((name + ' > ' + i.filename, 'too large'))
@@ -360,7 +456,14 @@ class Scan:
                             inner = []
                 if data[257:262] == b'ustar':
                     with tarfile.open(fileobj=io.BytesIO(data)) as t:
-                        inner = [(m.name, t.extractfile(m).read()) for m in t if m.isreg() and m.size <= SIZE_LIMIT]
+                        inner = []
+                        for m in t:
+                            if m.size > SIZE_LIMIT:
+                                self.unread.append((name + ' > ' + m.name, 'too large'))
+                                continue
+                            inner.append((m.name, t.extractfile(m).read() if m.isreg() else None))
+                            if m.issym() or m.islnk():
+                                inner.append((m.linkname, None))
         except Exception as e:
             self.unread.append((name, 'archive cannot be read (%s)' % type(e).__name__))
             return
@@ -369,8 +472,9 @@ class Scan:
                 self.unread.append((name, 'archives inside archives, too deep'))
                 return
             for inner_name, inner_data in inner:
-                for rule, where, value in self.lines(inner_name, where='file name in the archive, '):
-                    yield rule, where, value
+                yield from self.name(inner_name, 'file name in the archive')
+                if inner_data is None:                # a folder or a link
+                    continue
                 for rule, where, value in self.data(inner_data, inner_name, depth + 1):
                     yield rule, 'in the archive, ' + where, value
             return
@@ -415,6 +519,16 @@ class Objects:
         self.p.wait()
 
 
+def people(head, *keys):
+    """who made a commit or a tag: (author, committer or tagger; name <mail>), only those that are not the public identity"""
+    for line in head.splitlines():
+        key, _, rest = line.partition(' ')
+        if key in keys:
+            m = re.fullmatch(r'(.*?) ?<(.*?)>(?: -?\d+ [+-]\d+)?', rest)
+            if not m or (m.group(1), m.group(2).lower()) != IDENTITY:
+                yield key, rest if not m else '%s <%s>' % m.groups()
+
+
 def scan_repo(scan, repo, branches, everything, base, add):
     branches = branches or git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').decode().split()
     old = [] if everything else ['--not', base] if base else ['--not', '--remotes']
@@ -441,9 +555,8 @@ def scan_repo(scan, repo, branches, everything, base, add):
         kind, data = objects.get(oid)
         if kind == 'commit':
             head, _, message = data.decode('utf-8', 'replace').partition('\n\n')
-            for who in re.findall(r'^(author|committer) (.*) <(.*?)> \d+ [+-]\d+$', head, re.M):
-                if (who[1], who[2].lower()) != IDENTITY:
-                    add('identity', 'commit', oid[:10], who[0], '%s <%s>' % who[1:], True)
+            for key, who in people(head, 'author', 'committer'):
+                add('identity', 'commit', oid[:10], key, who, True)
             for rule, where, value in scan.lines(message):
                 add(rule, 'commit message', oid[:10], where, value, True)
         elif kind == 'blob':
@@ -466,15 +579,27 @@ def scan_repo(scan, repo, branches, everything, base, add):
             name = name.strip('\n')
             if name and name not in names:
                 names.add(name)
-                for rule, where, value in scan.lines(name):
-                    add(rule, name, c[:10], 'file name', value, name in heads.values())
-    # tags on these commits, and the names of the branches
+                for rule, where, value in scan.name(name, 'file name'):
+                    add(rule, name, c[:10], where, value, name in heads.values())
+    # Tags on these branches, and the names of the branches. git does not know which tags are public, and a release gets its
+    # tag after its commits were pushed: so every tag of our own is read. With --base only those on the new commits.
+    ours = new if base else None
     for line in git(repo, 'for-each-ref', '--format=%(refname:short)%00%(objecttype)%00%(objectname)%00%(*objectname)', 'refs/tags').decode().splitlines():
         name, kind, oid, target = line.split('\0')
-        if (target or oid) in new or everything:
-            text = name + '\n' + (objects.get(oid)[1].decode('utf-8', 'replace').partition('\n\n')[2] if kind == 'tag' else '')
-            for rule, where, value in scan.lines(text):
-                add(rule, 'tag ' + (name if where != 'line 1' else ''), oid[:10], 'tag', value, True)
+        if ours is None:
+            ours = set(git(repo, 'rev-list', *branches, '--').decode().split())
+        if objects.get(target or oid)[0] == 'commit' and (target or oid) not in ours and not everything:
+            continue
+        for rule, _, value in scan.lines(name):
+            add(rule, 'tag', oid[:10], 'name of the tag', value, True)
+        while kind == 'tag':                          # a tag can point to a tag
+            head, _, message = objects.get(oid)[1].decode('utf-8', 'replace').partition('\n\n')
+            for key, who in people(head, 'tagger'):
+                add('identity', 'tag ' + name, oid[:10], key, who, True)
+            for rule, where, value in scan.lines(message):
+                add(rule, 'tag ' + name, oid[:10], 'message of the tag, ' + where, value, True)
+            m = re.match(r'object (\w+)\ntype (\w+)', head)
+            oid, kind = m.groups() if m else ('', '')
     for b in branches:
         for rule, where, value in scan.lines(b):
             add(rule, 'branch name', '', where, value, True)
@@ -482,6 +607,7 @@ def scan_repo(scan, repo, branches, everything, base, add):
 
 
 def scan_folder(scan, folder, add):
+    known = {}                                        # home folders in the path of a folder: said once, not for each file in it
     for base, dirs, files in os.walk(folder):
         dirs.sort()
         for n in sorted(dirs + files):
@@ -489,6 +615,11 @@ def scan_folder(scan, folder, add):
             name = os.path.relpath(path, folder)
             for rule, where, value in scan.lines(n):
                 add(rule, name, '', 'file name', value, True)
+            here = {v for rule, _, v in scan.name(name, '') if rule == 'home-folder'}
+            for value in here - known.get(base, set()):
+                add('home-folder', name, '', 'file name', value, True)
+            if n in dirs:
+                known[path] = here
             if os.path.islink(path):
                 for rule, where, value in scan.lines(os.readlink(path)):
                     add(rule, name, '', 'target of the link', value, True)
@@ -504,7 +635,7 @@ def scan_folder(scan, folder, add):
 
 def read_allowed(path, builtin):
     allowed = []
-    if not path or builtin and not os.path.exists(path):
+    if builtin and not os.path.exists(path):
         return allowed
     with open(path, encoding='utf-8') as f:
         for n, line in enumerate(f, 1):
@@ -515,6 +646,9 @@ def read_allowed(path, builtin):
                 if part[0] in NEVER_ALLOWED:
                     print('privacy_scan: %s, line %d: the rule %s cannot be allowed' % (os.path.basename(path), n, part[0]), file=sys.stderr)
                     raise SystemExit(2)
+                if builtin and part[0] in PRIVATE_ONLY:
+                    raise SystemExit('privacy_scan: %s, line %d: the key of a short word can be guessed, so %s belongs in a private file (--allow)' % (
+                        os.path.basename(path), n, part[0]))
                 allowed.append(part)
     return allowed
 
@@ -536,7 +670,7 @@ def main():
     ap.add_argument('--titles')
     ap.add_argument('--titles-allowed', action='append', default=[])
     ap.add_argument('--originals')
-    ap.add_argument('--allow', default=None)
+    ap.add_argument('--allow', action='append', default=[])
     ap.add_argument('--no-ocr', action='store_true')
     ap.add_argument('--json')
     ap.add_argument('--show', action='store_true')
@@ -554,7 +688,9 @@ def main():
     if a.originals:
         with open(a.originals, encoding='utf-8', errors='replace') as f:
             originals = {m.lower() for m in re.findall(r'\b(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{40}|[0-9a-fA-F]{32}|[0-9a-fA-F]{8})\b', f.read())}
-    allowed = read_allowed(a.allow or os.path.join(HERE, 'privacy-allow.txt'), a.allow is None)
+    allowed = read_allowed(os.path.join(HERE, 'privacy-allow.txt'), True)
+    for name in a.allow:
+        allowed += read_allowed(name, False)
     scan = Scan(words, titles, originals, not a.no_ocr)
 
     findings, used, seen = [], set(), set()
@@ -571,7 +707,8 @@ def main():
         seen.add(same)
         # a path can itself be the private thing
         shown = path
-        for _, _, v in list(scan.lines(path)):
+        for _, _, v in list(scan.name(path, '')):
+            v = v[1:] if v[:1] == '/' and v.lower() not in path.lower() else v           # found with a slash before the path
             shown = re.sub(re.escape(v), '[...]', shown, flags=re.I)
         f = {'rule': rule, 'path': shown, 'commit': commit, 'where': where, 'key': key, 'in_last_version': last}
         findings.append(f)
@@ -592,6 +729,8 @@ def main():
     result = 1 if findings else 77 if unread else 0
     c = scan.count
     rules = collections.Counter(f['rule'] for f in findings)
+    if titles and titles.too_short:
+        print('NOTE        %d titles are too short to be looked for' % titles.too_short)
     print('%s: %d commits, %d files, %d pictures (%d read by OCR), %d PDF; %d findings%s; %d allowed; %d not read' % (
         {0: 'CLEAN', 1: 'FOUND', 77: 'NOT COMPLETE'}[result], c['commits'], c['files'], c['pictures'], c['pictures read by OCR'], c['pdf'],
         len(findings), ' (' + ', '.join('%s %d' % x for x in rules.most_common()) + ')' if findings else '', c['allowed'], len(unread)))
@@ -599,13 +738,15 @@ def main():
         with open(a.json, 'w', encoding='utf-8') as f:
             json.dump({'result': {0: 'passed', 1: 'failed', 77: 'skipped'}[result], 'exit': result, 'counts': dict(c), 'rules': dict(rules),
                        'findings': findings, 'not_read': unread,
-                       'looked_for': {'private words': len(words.words) + len(words.patterns), 'titles': sum(map(len, titles.titles.values())) if titles else 0,
+                       'looked_for': {'private words': len(words.words) + len(words.patterns), 'titles': titles.number if titles else 0,
+                                      'titles too short': titles.too_short if titles else 0,
                                       'checksums of originals': len(originals)}}, f, indent=1, ensure_ascii=False)
             f.write('\n')
     return result
 
 
 if __name__ == '__main__':
+    # 1 is only for findings: whatever stops the scan before its end is a 2
     try:
         sys.exit(main())
     except SystemExit as e:
@@ -613,3 +754,10 @@ if __name__ == '__main__':
             print(e.code, file=sys.stderr)
             sys.exit(2)
         raise
+    except OSError as e:
+        print('privacy_scan: %s: %s' % (e.filename or 'error', e.strerror or e), file=sys.stderr)
+        sys.exit(2)
+    except Exception:
+        traceback.print_exc()
+        print('privacy_scan: the scan broke off, there is no result', file=sys.stderr)
+        sys.exit(2)

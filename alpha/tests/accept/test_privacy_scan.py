@@ -5,7 +5,7 @@ axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later
 
 The planted texts are put together while the test runs, so that this file itself passes the scan.
 """
-import gzip, io, json, os, shutil, struct, subprocess, sys, tempfile, unittest, zipfile, zlib
+import gzip, io, json, os, shutil, struct, subprocess, sys, tarfile, tempfile, unittest, zipfile, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCAN = os.path.join(HERE, 'privacy_scan.py')
@@ -47,12 +47,17 @@ class ScanTest(unittest.TestCase):
         with open(self.words, 'w') as f:
             f.write('# private words\nx7e\nzanzibar-disk\nre:serial ?no\\.? ?\\d{6}\n')
 
-    def scan(self, *args, words=True, expect=None):
+    def scan(self, *args, words=True, expect=None, user=None):
         out = self.tmp + '/result.json'
-        cmd = [sys.executable, SCAN, '--repo', self.repo.dir, '--json', out, '--no-this-pc']
+        cmd = [sys.executable, SCAN, '--repo', self.repo.dir, '--json', out]
+        env = dict(os.environ)
+        if user:                                      # as if the user of this PC had this name
+            env.update(USER=user, LOGNAME=user, HOME='/nowhere/' + user)
+        else:
+            cmd.append('--no-this-pc')
         if words:
             cmd += ['--words', self.words]
-        p = subprocess.run(cmd + list(args), capture_output=True, text=True)
+        p = subprocess.run(cmd + list(args), capture_output=True, text=True, env=env)
         self.assertIn(p.returncode, (0, 1, 77), p.stdout + p.stderr)
         with open(out) as f:
             r = json.load(f)
@@ -92,6 +97,52 @@ class ScanTest(unittest.TestCase):
         for n, t in enumerate((j('/Us', 'ers/alice/x'), j('C:\\Us', 'ers\\alice\\x'), j('/run/me', 'dia/alice/DISK/x'))):
             self.found('home-folder', t, 'f%d' % n)
 
+    def test_home_folder_as_wine_shows_it(self):
+        for n, t in enumerate((j('Z:\\ho', 'me\\alice\\x.exe'), j('"Z:\\\\ho', 'me\\\\alice\\\\x.exe"'), j('z:\\HO', 'ME\\ALICE\\X.EXE'), j('Z:/ho', 'me/alice/x.exe'),
+                               j('{"path": "\\/ho', 'me\\/alice"}'), j('\\\\?\\unix\\ho', 'me\\alice\\x'))):
+            self.found('home-folder', t, 'f%d' % n)
+
+    def test_home_folder_without_the_first_slash(self):
+        for n, t in enumerate((j('tar: ho', 'me/alice/src/a.c'), j('cd ~al', 'ice/src'), j('PATH=~al', 'ice/bin:/bin'))):
+            self.found('home-folder', t, 'f%d' % n)
+
+    def test_what_only_looks_like_a_home_folder(self):
+        self.clean(j('Z:\\ho', 'me\\axp98\\x; Z:\\\\ho', 'me\\\\YOU\\\\x; ho', 'me/axp98/x\n'))
+        self.clean('keys: Home/End/PgUp, the home/end keys; y = ~mask/2; $0 =~s/a/b/; 1.0~rc1/x; HEAD~2/x; https://example.org/~smith/alpha.html\n', 'b')
+
+    def test_the_users_own_everyday_name(self):
+        # a name such as "guest" is not looked for alone, but it is in "~guest" and in a path
+        for n, t in enumerate((j('cd ~gue', 'st'), j('see ho', 'me/guest'), j('http://pc/~gue', 'st/'), j('ho', 'me\\guest'))):
+            self.found('home-folder', t, 'f%d' % n, user='guest')
+
+    def test_the_users_own_everyday_name_alone_is_no_finding(self):
+        self.repo.put('a', 'the guest ~ guest; home guest; ~guests\n')
+        self.assertEqual(self.scan(user='guest', expect=0), [])
+
+    def test_home_folder_in_a_package(self):
+        os.makedirs(self.tmp + j('/pack/ho', 'me/alice/bin'))
+        for n in 'abc':
+            with open(self.tmp + j('/pack/ho', 'me/alice/bin/') + n, 'w') as f:
+                f.write('x\n')
+        self.assertEqual(self.scan('--folder', self.tmp + '/pack', expect=1), ['home-folder'])
+        self.assertEqual(self.text.count('"rule"'), 1, 'one finding for the folder, not one for each file')
+        self.assertNotIn('alice', self.text)
+
+    def test_home_folder_in_an_archive_or_repository(self):
+        t = io.BytesIO()
+        with tarfile.open(fileobj=t, mode='w:gz') as f:
+            i = tarfile.TarInfo(j('ho', 'me/alice'))
+            i.type = tarfile.DIRTYPE
+            f.addfile(i)
+        self.found('home-folder', t.getvalue(), 'a.tgz')
+        self.found('home-folder', 'x\n', j('ho', 'me/alice/x'))
+        t = io.BytesIO()
+        with tarfile.open(fileobj=t, mode='w') as f:
+            i = tarfile.TarInfo('link')
+            i.type, i.linkname = tarfile.SYMTYPE, j(HOME, 'alice/x')
+            f.addfile(i)
+        self.found('home-folder', t.getvalue(), 'b.tar')
+
     def test_media_inside_a_longer_path_is_no_drive(self):
         self.clean(j('/titles/example/me', 'dia/Disk 01.d88 ') + j('%s/me', 'dia/Disk\n'))
         self.found('home-folder', j('"/me', 'dia/alice/DISK"'), 'b')
@@ -107,6 +158,19 @@ class ScanTest(unittest.TestCase):
 
     def test_computer_name_in_a_longer_word_is_shown(self):
         self.found('word-part', 'my4400x7ebox\n')
+
+    def test_computer_name_in_a_network_or_windows_path(self):
+        # a backslash before the name makes it look like the character code \\x7e
+        for n, t in enumerate(('net use \\\\x7e\\share\n', 'net use \\\\X7E\\share\n', 'C:\\x7e\\file.txt\n', 'C:\\\\x7e\\\\file.txt\n', 'C:\\x7e_files\\a\n',
+                               'smb "\\\\\\\\x7e"\n', 'D:\\data\\old\\x7e\\a\n')):
+            self.found('word', t, 'f%d' % n)
+
+    def test_name_or_character_code_is_shown_to_a_person(self):
+        for n, t in enumerate(('backup\\x7e\\notes\n', 'see \\x7e\\share\n', 'view \\\\x7e now\n', '&#x7e.local\n', 'old\\x7e_files\n')):
+            self.found('word-part', t, 'f%d' % n)
+
+    def test_character_codes_stay_clean(self):
+        self.clean('a = "\\x7e"; b = \'\\x7e\\x41\'; c = "\\x41\\x7e\\n"; d = [\\x7e\\s]; e = "\\x7e\\0"; f = r"\\x7e\\["; g = "\\x7eabc"; &#x7e;\n')
 
     def test_word_with_hyphen_and_pattern(self):
         self.found('word', 'mount ZANZIBAR-disk\n')
@@ -181,6 +245,33 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(self.scan('main', expect=1), ['home-folder'])
         self.repo.git('tag', '-a', 'v1', '-m', 'built on x7e')
         self.assertEqual(self.scan('main', expect=1), ['home-folder', 'word'])
+
+    def test_who_made_a_tag(self):
+        self.repo.git('tag', '-a', 'v1', '-m', 'release')
+        self.assertEqual(self.scan('main', expect=0), [])
+        self.repo.git('tag', '-a', 'v2', '-m', 'release', who=('Private Person', 'private' + '@example.com'))
+        self.assertEqual(self.scan('main', expect=1), ['identity'])
+        self.assertNotIn('Private Person', self.text)
+        self.repo.git('tag', '-d', 'v2')
+        self.repo.git('tag', '-a', 'v3', '-m', 'release', who=(ME[0], 'alice' + '@example.com'))
+        self.assertEqual(self.scan('main', expect=1), ['identity'])
+
+    def test_a_new_tag_on_a_public_commit(self):
+        # the usual order: the commits are pushed first, and the release gets its tag afterwards
+        self.repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.repo.git('tag', '-a', 'v1', '-m', 'release', who=('Private Person', 'private' + '@example.com'))
+        self.assertEqual(self.scan('main', expect=1), ['identity'])
+
+    def test_a_tag_on_a_tag(self):
+        self.repo.git('tag', '-a', 'v1', '-m', 'release', who=('Private Person', 'private' + '@example.com'))
+        self.repo.git('tag', '-a', 'v2', '-m', 'again', 'v1')
+        self.repo.git('tag', '-d', 'v1')
+        self.assertEqual(self.scan('main', expect=1), ['identity'])
+
+    def test_tags_of_a_foreign_project_are_not_ours(self):
+        self.repo.git('tag', '-a', 'theirs', '-m', 'release', who=('Somebody', 'somebody' + '@example.com'))
+        self.repo.put('a', 'x\n')
+        self.assertEqual(self.scan('--base', 'theirs^{}', 'main', expect=0), [])
 
     # --- things that are not text
     def test_program_and_disk(self):
@@ -257,6 +348,64 @@ class ScanTest(unittest.TestCase):
         self.repo.put('b', 'We tried Moon  Garden Saga.\n')
         self.assertEqual(self.scan(*t, expect=1), ['title'])
 
+    def titles(self, text, expect, name='a', lines='Moon Garden Saga\nXarnut\nFoo\nCrystalline\nStar Boat 7\n\u6708\u306e\u5ead\u7269\u8a9e\n\u6708\u5ead\u8a18\nGo\n', allowed='', **kw):
+        with open(self.tmp + '/titles', 'w', encoding='utf-8') as f:
+            f.write(lines)
+        with open(self.tmp + '/allowed', 'w', encoding='utf-8') as f:
+            f.write(allowed)
+        self.repo.put(name, text)
+        rules = self.scan('--titles', self.tmp + '/titles', '--titles-allowed', self.tmp + '/allowed', expect=1 if expect else 0)
+        self.assertEqual(rules, expect, (text, self.text))
+
+    def test_title_written_together(self):
+        for n, t in enumerate(('MoonGardenSaga.d88', 'moongardensaga', 'MOON_GARDEN_SAGA2.hdi', 'StarBoat7', 'star-boat-7', 'the CrystallineDisk', 'Moon\nGarden Saga')):
+            self.titles(t + '\n', ['title'], 'f%d' % n)
+            self.repo.git('reset', '-q', '--hard', 'HEAD~1')
+
+    def test_title_in_a_file_name(self):
+        self.titles('x\n', ['title'], 'tests/MoonGardenSaga.txt')
+
+    def test_japanese_title_in_a_sentence(self):
+        for n, t in enumerate(('\u4eca\u65e5\u306f\u6708\u306e\u5ead\u7269\u8a9e\u3092\u8d77\u52d5\u3057\u305f', '\u300c\u6708\u306e\u5ead\u7269\u8a9e\u300d', '\u6708\u306e \u5ead\u7269\u8a9e')):
+            self.titles(t + '\n', ['title'], 'f%d' % n)
+            self.repo.git('reset', '-q', '--hard', 'HEAD~1')
+
+    def test_japanese_title_in_narrow_letters(self):
+        # half-width and full-width katakana are the same title, also with a voiced sound mark
+        self.titles('x \uff76\uff9e\uff70\uff83\uff9e\uff9d\uff8b\uff70\uff9b\uff70 y\n', ['title'], lines='\u30ac\u30fc\u30c7\u30f3\u30d2\u30fc\u30ed\u30fc\n')
+
+    def test_short_title_is_shown_to_a_person(self):
+        for n, t in enumerate(('we tested Xarnut today', 'XARNUT.D88', '\u6708\u5ead\u8a18\u3092\u8d77\u52d5')):
+            self.titles(t + '\n', ['title-word'], 'f%d' % n)
+            self.repo.git('reset', '-q', '--hard', 'HEAD~1')
+        self.assertIn('"titles too short": 1', self.text)            # "Go": said openly, not left out in silence
+        self.assertIn('1 titles are too short', self.text)
+
+    def test_short_title_of_two_words_written_together(self):
+        lines = 'Be Gone\n'
+        self.titles('Be gone, he said\n', ['title'], lines=lines)
+        self.repo.git('reset', '-q', '--hard', 'HEAD~1')
+        self.titles('begone; be[gone]\n', ['title-word'], lines=lines)
+        self.titles('begone\n', [], lines=lines, allowed='begone')
+        self.titles('Be Gone, begone\n', ['title'], lines=lines, allowed='begone')
+
+    def test_title_over_two_values(self):
+        self.titles('{"Moon", "Garden": "saga"}\n', ['title-word'])
+
+    def test_a_longer_title_does_not_hide_an_allowed_one(self):
+        lines = 'Moon Garden\nMoon Garden 2\n'
+        self.titles('Moon Garden 2, Moon Garden\n', [], lines=lines, allowed='Moon Garden 2')
+
+    def test_what_is_no_title(self):
+        self.titles('f.oo, fo o, xar nut, Go on. Xarnuts, a star boat 70, \u6b63\u6708\u5ead\u8a18\u9332, moon garden\n', [])
+
+    def test_allowed_titles_in_any_spelling(self):
+        self.titles('MoonGardenSaga and Xarnut\n', [], allowed='| Moon Garden Saga | works |\n| Xarnut | works |\n')
+
+    def test_line_of_a_title_after_narrow_letters(self):
+        self.titles('\uff76\uff9e\uff76\uff9e\n\n\u337f\nMoon Garden Saga\n', ['title'])
+        self.assertIn('line 4', self.text)
+
     # --- how it reports
     def test_values_are_not_shown(self):
         self.repo.put('a', j('host x7e ', HOME, 'alice/x\n'))
@@ -272,6 +421,33 @@ class ScanTest(unittest.TestCase):
         with open(self.tmp + '/allow', 'w') as f:
             f.write('picture | a.png | %s | drawn by the test\n' % key)
         self.assertEqual(self.scan('--allow', self.tmp + '/allow', expect=0), [])
+
+    def test_unsure_words_are_allowed_in_a_private_file_only(self):
+        self.repo.put('a', 'backup\\x7e\\notes\n')
+        self.assertEqual(self.scan(expect=1), ['word-part'])
+        with open(self.tmp + '/result.json') as f:
+            key = json.load(f)['findings'][0]['key']
+        line = 'word-part | a | %s | a character code\n' % key
+        with open(self.tmp + '/allow', 'w') as f:
+            f.write(line)
+        self.assertEqual(self.scan('--allow', self.tmp + '/allow', expect=0), [])
+        # the key of a short word can be guessed, so it must not stand in the public file beside the script
+        copy = self.tmp + '/copy'
+        os.makedirs(copy)
+        shutil.copy(SCAN, copy)
+        with open(copy + '/privacy-allow.txt', 'w') as f:
+            f.write(line)
+        p = subprocess.run([sys.executable, copy + '/privacy_scan.py', '--repo', self.repo.dir], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+
+    def test_wrong_use_is_not_a_finding(self):
+        gone = self.tmp + '/not-there'
+        for args in (('--words', gone), ('--titles', gone), ('--titles', self.words, '--titles-allowed', gone), ('--originals', gone), ('--allow', gone),
+                     ('--folder', gone), ('--words', self.tmp), ('--json', gone + '/x'), ('no-such-branch',), ('--repo', gone)):
+            p = subprocess.run([sys.executable, SCAN, '--repo', self.repo.dir, '--no-this-pc', *args], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 2, (args, p.stdout, p.stderr))
+            self.assertNotIn('Traceback', p.stderr, args)
+            self.assertIn('privacy_scan: ', p.stderr, args)
 
     def test_a_private_word_cannot_be_allowed(self):
         with open(self.tmp + '/allow', 'w') as f:
