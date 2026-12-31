@@ -4,15 +4,22 @@
 
 Two limits must hold before two pictures count as the same screen.
 
-LIMIT   the mean difference of the colours over the chosen area, 0 to 1. It is
-        the first limit of the design. Alone it is too weak: many title
-        screens are nearly black, so a black picture is only 0.01 away.
-PART    the same difference, measured against the drawing itself: how far the
+LIMIT   the mean difference of the colours over the chosen area, point by
+        point, 0 to 1. It is the first limit of the design. Alone it is too
+        weak: many title screens are nearly black, so a black picture is only
+        0.01 away.
+PART    the difference measured against the drawing itself: how far the
         approved picture is from an empty screen in its own background colour.
-        A black picture has 1.0 here, whatever the title looks like.
+        A black picture has 1.0 here, whatever the title looks like. It is
+        taken from the mean colours of cells of 8 x 16 points, the size of a
+        character: two emulators draw the same text with different fonts, and
+        then the cells are alike and the points are not.
 
-PART was set from the pictures of Stop 0: the same screen in two emulators had
-at most 0.21, a wrong or half faded screen at least 0.35.
+PART was set with the pictures of Stop 0 and of our own disks. The same screen
+in two emulators had at most 0.21, a title whose menu had opened 0.25, a wrong
+or half faded screen at least 0.35, another title at least 0.55. A title of
+which one line is still missing can have 0.2; where that matters, the area has
+to be chosen around this line.
 """
 
 from dataclasses import dataclass
@@ -22,6 +29,7 @@ from PIL import Image
 
 LIMIT = 0.05
 PART = 0.25
+CELL = 16, 8            # height and width
 COLOURS = 3             # level L1: at least so many colours
 SHARE = 0.02            # and so much that is not background
 
@@ -90,10 +98,25 @@ def _chosen(shape, area, leave_out):
     return keep
 
 
+def _cells(points, keep, colour):
+    """The mean colour of each cell. What does not count gets `colour`."""
+    points = np.where(keep[:, :, None], points, colour)
+    height, width = points.shape[:2]
+    down, right = -height % CELL[0], -width % CELL[1]
+    if down or right:
+        larger = np.empty((height + down, width + right, 3), points.dtype)
+        larger[:] = colour
+        larger[:height, :width] = points
+        points = larger
+    rows, columns = points.shape[0] // CELL[0], points.shape[1] // CELL[1]
+    return points.reshape(rows, CELL[0], columns, CELL[1], 3).mean((1, 3))
+
+
 def contrast(reference, area=None, leave_out=()):
     """How far the chosen part is from an empty screen. 0: it is empty."""
-    points = reference[_chosen(reference.shape, area, leave_out)]
-    return float(np.abs(points - _background(points)).mean() / 255)
+    keep = _chosen(reference.shape, area, leave_out)
+    colour = _background(reference[keep])
+    return float(np.abs(_cells(reference, keep, colour) - colour).sum())
 
 
 def compare(picture, reference, area=None, leave_out=()):
@@ -106,8 +129,11 @@ def compare(picture, reference, area=None, leave_out=()):
     if not empty:
         raise PictureError("the chosen area of the approved picture is empty")
     keep = _chosen(reference.shape, area, leave_out)
-    mean = float(np.abs(picture[keep] - reference[keep]).mean() / 255)
-    return Difference(mean, mean / empty)
+    colour = _background(reference[keep])
+    return Difference(
+        float(np.abs(picture[keep] - reference[keep]).mean() / 255),
+        float(np.abs(_cells(picture, keep, colour) -
+                     _cells(reference, keep, colour)).sum() / empty))
 
 
 def find_area(screen, reference):

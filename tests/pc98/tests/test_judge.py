@@ -38,9 +38,10 @@ def title(word="AXP", colour=(255, 200, 40), bright=1.0):
     picture = Image.new("RGB", (640, 400))
     draw = ImageDraw.Draw(picture)
     for number, letter in enumerate(word):
-        left = 180 + 90 * number
-        draw.rectangle((left, 90, left + 60, 150), outline=colour, width=8)
-        draw.line((left, 90, left + 10 * (ord(letter) % 7), 150),
+        left, top = 100 + 150 * number, 30 + 30 * (ord(letter) % 6)
+        draw.rectangle((left, top, left + 60, top + 50), outline=colour,
+                       width=8)
+        draw.line((left, top, left + 10 * (ord(letter) % 7), top + 60),
                   fill=(90, 90, 255), width=6)
     draw.text((260, 300), "PUSH ANY KEY", fill=(255, 255, 255))
     return picture.point(lambda value: int(value * bright))
@@ -116,14 +117,64 @@ class Pictures(Case):
         ImageDraw.Draw(other).rectangle((260, 300, 272, 310), fill=0)
         self.assertTrue(self.compare(other, title()).same)
 
+    def words(self, lines, shapes):
+        """A text screen. `shapes` draws a character in a cell of 8 x 16."""
+        picture = BLACK.copy()
+        draw = ImageDraw.Draw(picture)
+        for row, line in enumerate(lines):
+            for column, letter in enumerate(line):
+                if letter != " ":
+                    shapes(draw, column * 8, row * 16, ord(letter))
+        return picture
+
+    def test_the_same_text_in_two_fonts(self):
+        """Two emulators, two fonts: hardly one point is the same, but the
+        same cells are filled."""
+        def thin(draw, x, y, code):
+            draw.line((x + 1, y + 3, x + 5, y + 12), fill="white")
+            draw.line((x + 1 + code % 3, y + 3, x + 1, y + 12), fill="white")
+
+        def tall(draw, x, y, code):
+            draw.line((x + 6, y + 2, x + 6, y + 11), fill="white")
+            draw.line((x + 2, y + 2 + code % 3, x + 6, y + 11), fill="white")
+        lines = ["", "MEMORY 640KB OK", "Press the space bar", "", "A START"]
+        one, two = self.words(lines, thin), self.words(lines, tall)
+        points = np.abs(np.asarray(one).astype(int) - np.asarray(two)).mean()
+        self.assertGreater(points / np.asarray(two).mean(), 1)
+        self.assertTrue(self.compare(one, two).same)
+        other = self.words(["Bad command", "", "", "or file name"], thin)
+        self.assertFalse(self.compare(other, two).same)
+
+    def test_a_line_that_is_missing_is_only_seen_in_its_own_area(self):
+        """A known limit of the judge, see the README."""
+        late = title()
+        late.paste(0, (250, 290, 400, 320))
+        self.assertTrue(self.compare(late, title()).same)
+        self.assertFalse(self.compare(late, title(),
+                                      area=(240, 280, 420, 330)).same)
+
+    def test_a_menu_that_opened_is_another_screen(self):
+        menu = title()
+        draw = ImageDraw.Draw(menu)
+        draw.rectangle((200, 250, 420, 390), outline=(255, 60, 60), width=8)
+        self.assertFalse(self.compare(menu, title()).same)
+        self.assertFalse(self.compare(title(), menu).same)
+
+    def test_a_height_that_is_no_number_of_cells(self):
+        box = (0, 0, 637, 391)
+        self.assertTrue(self.compare(title(bright=.95).crop(box),
+                                     title().crop(box)).same)
+        self.assertAlmostEqual(self.compare(BLACK.crop(box),
+                                            title().crop(box)).part, 1)
+
     def test_a_moving_part_is_left_out(self):
         moving = title()
-        moving.paste((0, 200, 0), (0, 200, 640, 280))
+        moving.paste((0, 200, 0), (0, 230, 640, 280))
         self.assertFalse(self.compare(moving, title()).same)
         self.assertTrue(self.compare(
-            moving, title(), leave_out=[(0, 200, 640, 280)]).same)
+            moving, title(), leave_out=[(0, 230, 640, 280)]).same)
         self.assertTrue(self.compare(
-            moving, title(), area=(150, 60, 500, 200)).same)
+            moving, title(), area=(80, 20, 500, 199)).same)
 
     def test_what_cannot_be_compared(self):
         for words, more in (
@@ -431,6 +482,16 @@ class Store(Private):
             with self.assertRaisesRegex(store.StoreError, "git folder"):
                 job()
         self.assertFalse(os.path.exists(inside))
+
+    def test_a_home_folder_in_git_is_no_project(self):
+        home = os.path.join(self.folder, "home")
+        os.makedirs(os.path.join(home, ".git"))
+        os.makedirs(os.path.join(home, "work", "axp98", ".git"))
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            place = os.path.join(home, ".local", "share", "axp98-test")
+            self.assertEqual(store.outside_git(place), place)
+            with self.assertRaisesRegex(store.StoreError, "git folder"):
+                store.outside_git(os.path.join(home, "work", "axp98", "x"))
 
     def test_the_page_chooses_nothing_and_shows_all(self):
         path = self.proposals([

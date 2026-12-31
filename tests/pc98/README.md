@@ -112,14 +112,24 @@ it. `state` compares with the `goal`.
 
 Two pictures are the same screen when both limits hold:
 
-- the mean colour difference is at most 0.05 of the full range;
-- it is at most a quarter of what the approved picture itself differs from an
-  empty screen.
+- the mean colour difference, point by point, is at most 0.05 of the full range;
+- the difference is at most a quarter of what the approved picture itself
+  differs from an empty screen. This one is taken from the mean colours of
+  cells of 8 x 16 points, the size of a character.
 
 The first limit alone would be wrong for this kind of program. Many title
-screens are nearly black, and a black screen is then only 0.01 away. The second
-number comes from the first round of the yardstick: the same screen in two
-emulators had at most 0.21, a wrong or half faded one at least 0.35.
+screens are nearly black, and a black screen is then only 0.01 away. The cells
+are needed because every emulator has its own font: the same text then fills the
+same cells, but hardly one point is the same.
+
+The quarter comes from measured pictures. The same screen in two emulators had
+at most 0.21, a title whose menu had opened 0.25, a wrong or half faded screen
+at least 0.35, another title at least 0.55. These pictures and the first 60
+pairs of the test below overlap, so that test is no independent proof; judge new
+titles with open eyes. Two things are not seen: a few
+characters that differ, and a title of which one line is still missing. Where
+that matters, choose an `area` around it. In our own engine the text is also
+read as characters.
 
 ### The judge is judged first
 
@@ -135,7 +145,7 @@ judge's. `judge.py sixty` tells the result, and it is line 4 of M0.
 Pictures, results and checksums name the programs that you own. They stay in
 `$AXP98_TEST_DATA`, or in `axp98-test` in your data folder
 (`$XDG_DATA_HOME`, usually `.local/share`). The judge refuses to write them into
-a git folder. For the lines with real titles, `run` reads `private.json` there:
+a project that is kept in git. For the lines with real titles, `run` reads `private.json` there:
 
 ```json
 {"format": 1,

@@ -4,7 +4,7 @@
 
 Everything here shows or names programs of a person. So it lies outside the
 repository, in $AXP98_TEST_DATA or $XDG_DATA_HOME/axp98-test, and every
-function that writes refuses a folder inside a git work tree.
+function that writes refuses a folder inside a project that is kept in git.
 """
 
 import base64
@@ -40,9 +40,12 @@ def folder():
 
 
 def outside_git(path):
-    """The path, when no repository could take the file up."""
+    """The path, when it lies in no project that is kept in git. Some people
+    keep the settings in their home folder in git. Everything of theirs lies
+    in that one, also the usual place for private data, so it does not count."""
     place = os.path.realpath(path)
-    while place != os.path.dirname(place):
+    home = os.path.realpath(os.path.expanduser("~"))
+    while place not in (home, os.path.dirname(place)):
         if os.path.lexists(os.path.join(place, ".git")):
             raise StoreError("%s lies in the git folder %s; pictures and "
                              "results stay private" % (path, place))
