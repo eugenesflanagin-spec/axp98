@@ -547,6 +547,8 @@ fn going_back_and_forward_again() {
     );
     assert_eq!((model.get(A).unwrap(), model.get(B).unwrap()), (b"old".to_vec(), b"old".to_vec()));
     assert!(store.unfinished().is_none());
+    let again = store.go_back(&first).unwrap();
+    assert_eq!((done.is_changed, again.is_changed, again.before), (true, false, None));
     // The title goes on from there. The state that was brought back is kept again.
     save(&mut store, A, "three");
     store.go_back(&done.before.unwrap()).unwrap();

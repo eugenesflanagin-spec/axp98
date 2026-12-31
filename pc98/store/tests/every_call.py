@@ -23,7 +23,7 @@ import tempfile
 
 STOP = ["openat", "write", "fsync", "rename", "renameat", "renameat2", "link", "linkat", "unlink", "unlinkat", "mkdir",
         "mkdirat", "rmdir", "fchmod", "fchown", "flock", "statx", "getdents64", "close", "copy_file_range", "read",
-        "utimensat"]
+        "readlink", "readlinkat", "utimensat"]
 FAIL = [call for call in STOP if call != "close"]
 DISKS, SIZE = 2, 200_000
 NAME = "Disk %02d - Practice.hdm"
