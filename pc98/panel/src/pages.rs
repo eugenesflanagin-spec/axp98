@@ -539,7 +539,11 @@ impl Panel {
     }
 
     fn asking(&self, focus: Option<Id>, first: usize, asking: &Asking) -> Page<Act> {
-        let help = if asking.choices.len() > 1 { Text::HintChoice } else { Text::HintPage };
+        let help = match asking.choices.len() {
+            0..=1 => Text::HintPage,
+            _ if asking.is_careful() => Text::HintCareful,
+            _ => Text::HintChoice,
+        };
         let make = |height| {
             let page = Page::with_height(self.size, height, focus, &self.facts.title, "", self.text(help));
             question(page, focus, first, &asking.parts, asking.choices.clone(), Act::Show)

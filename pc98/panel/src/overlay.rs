@@ -20,6 +20,10 @@ const NOTE: f64 = 2.5;
 const NOTE_COLUMN: f64 = 0.06;
 /// So many notes are shown at once. More of them wait.
 const NOTES: usize = 3;
+/// What stands beside the lamp of each drive of [`Drive::ALL`].
+const NAMES: [&str; 5] = ["1", "2", "H", "H", "CD"];
+/// Space between the notes or lights and the edge of the picture.
+const EDGE: i32 = 8;
 
 /// The lights and notes.
 #[derive(Debug, Clone, Default)]
@@ -87,12 +91,15 @@ impl Overlay {
         if self.lit() > 0 {
             self.lights(size, &mut shapes);
         }
-        let mut bottom = size.1 - 8;
+        // The lower right corner always belongs to the lights, so that no note covers them and none jumps aside when a
+        // drive begins to work.
+        let room = size.0 - EDGE - lights_width(NAMES) - 8 - EDGE;
+        let mut bottom = size.1 - EDGE;
         for note in self.notes.iter().take(NOTES).rev() {
-            let lines = wrap(&note.text, ((size.0 - 48) / 8).min(90) as usize);
+            let lines = wrap(&note.text, ((room - 16) / 8).min(90) as usize);
             let columns = lines.iter().map(|line| width(line)).max().unwrap_or(0) as i32;
             let area =
-                Area::new(8, bottom - lines.len() as i32 * 18 - 8, columns * 8 + 16, lines.len() as i32 * 18 + 8);
+                Area::new(EDGE, bottom - lines.len() as i32 * 18 - 8, columns * 8 + 16, lines.len() as i32 * 18 + 8);
             shapes.extend([Shape::Fill(area, colour::GROUND), Shape::Frame(area, colour::EDGE)]);
             for (line, y) in lines.into_iter().zip((area.y + 5..).step_by(18)) {
                 shapes.push(Shape::Text { x: area.x + 8, y, text: line, colour: colour::INK, bold: false });
@@ -105,11 +112,10 @@ impl Overlay {
     /// One lamp for each drive that worked lately, in the lower right corner: a name, and a lamp that shines while the
     /// drive works. Reading fills half of the lamp and writing all of it, so the colour is not needed.
     fn lights(&self, size: (i32, i32), shapes: &mut Vec<Shape>) {
-        let names = ["1", "2", "H", "H", "CD"];
         let seen: Vec<_> =
-            self.drives.iter().zip(names).filter_map(|(drive, name)| Some((drive.as_ref()?.0, name))).collect();
-        let wide: i32 = seen.iter().map(|(_, name)| name.len() as i32 * 8 + 24).sum();
-        let area = Area::new(size.0 - wide - 14, size.1 - 32, wide + 6, 24);
+            self.drives.iter().zip(NAMES).filter_map(|(drive, name)| Some((drive.as_ref()?.0, name))).collect();
+        let wide = lights_width(seen.iter().map(|(_, name)| *name));
+        let area = Area::new(size.0 - EDGE - wide, size.1 - EDGE - 24, wide, 24);
         shapes.extend([Shape::Fill(area, colour::GROUND), Shape::Frame(area, colour::EDGE)]);
         let mut x = area.x + 8;
         for (state, name) in seen {
@@ -141,6 +147,11 @@ impl Overlay {
     }
 }
 
+/// The width of the box with the lights of these drives.
+fn lights_width(names: impl IntoIterator<Item = &'static str>) -> i32 {
+    names.into_iter().map(|name| name.len() as i32 * 8 + 24).sum::<i32>() + 6
+}
+
 fn busy(state: DriveState) -> bool {
     matches!(state, DriveState::Reading | DriveState::Writing)
 }
@@ -148,6 +159,7 @@ fn busy(state: DriveState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::messages::{Kind, Lang, Table};
 
     fn texts(overlay: &Overlay) -> Vec<String> {
         let texts = overlay.shapes((640, 400)).into_iter().filter_map(|shape| match shape {
@@ -205,6 +217,44 @@ mod tests {
         assert_eq!(texts(&overlay), ["four"]);
         assert!(overlay.tick(20.0));
         assert!(texts(&overlay).is_empty());
+    }
+
+    /// The lights tell "loading" from "waiting for you", so no note may lie over them, and none may jump when a drive
+    /// begins to work.
+    #[test]
+    fn notes_and_lights_have_places_of_their_own() {
+        let frames = |overlay: &Overlay, size| -> Vec<Area> {
+            let frame = |shape| if let Shape::Frame(area, _) = shape { Some(area) } else { None };
+            overlay.shapes(size).into_iter().filter_map(frame).collect()
+        };
+        for lang in Lang::ALL {
+            let mut notes: Vec<_> = Table::built_in()
+                .messages()
+                .iter()
+                .filter(|message| message.kind == Kind::Note)
+                .map(|message| message.text.get(lang).to_owned())
+                .collect();
+            notes.sort_by_key(|text| std::cmp::Reverse(width(text)));
+            for size in [(640, 400), (700, 433), (800, 600), (1279, 799), (2000, 1100)] {
+                for first in 0..=notes.len() - NOTES {
+                    let mut overlay = Overlay::default();
+                    notes[first..first + NOTES].iter().for_each(|text| overlay.say(text.clone()));
+                    let alone = frames(&overlay, size);
+                    for drive in Drive::ALL {
+                        overlay.drive(drive, DriveState::Reading);
+                    }
+                    let all = frames(&overlay, size);
+                    assert_eq!(all.len(), NOTES + 1);
+                    assert!(alone.iter().all(|note| all.contains(note)), "{lang:?}, {size:?}: a note jumps");
+                    for (at, area) in all.iter().enumerate() {
+                        assert!(Area::new(0, 0, size.0, size.1).contains(*area), "{lang:?}, {size:?}: {area:?}");
+                        for other in &all[at + 1..] {
+                            assert!(!area.meets(*other), "{lang:?}, {size:?}: {area:?} covers {other:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

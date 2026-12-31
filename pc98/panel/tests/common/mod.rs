@@ -191,6 +191,17 @@ pub fn pictures(lang: Lang, window: (i32, i32), font: &[u8]) -> Vec<(String, Ima
         command = panel.answer(Outcome::Done);
     }
     add("30-overlay", panel.draw(font).unwrap(), 400);
+    // The longest notes, and every drive at work: neither covers the other.
+    let mut panel = Panel::new(facts(lang));
+    panel.resize(size.0, size.1);
+    panel.tick(1.0);
+    for (drive, state) in Drive::ALL.into_iter().zip([DriveState::Reading, DriveState::Writing].into_iter().cycle()) {
+        panel.drive(drive, state);
+    }
+    for code in ["sound-lost", "patch-not-checked", "drawn-by-processor"] {
+        panel.note_code(code, &[]);
+    }
+    add("31-overlay-full", panel.draw(font).unwrap(), 400);
     all
 }
 

@@ -463,12 +463,135 @@ fn a_digit_with_the_panel_key_changes_the_disk_at_once() {
 }
 
 #[test]
+fn letting_go_of_the_panel_key_ends_a_number_in_the_open_panel_too() {
+    let insert = |drive| Command::Insert { drive, disk: pc98_contract::control::Medium::Number(1) };
+    for (shift, drive) in [(false, Drive::Fdd1), (true, Drive::Fdd2)] {
+        let mut panel = open(full(Lang::En), (640, 400), "");
+        panel.input(Input::PanelKey { down: true });
+        assert!(commands(&mut panel, Input::Key(Key::Digit(1), shift)).is_empty());
+        let all = commands(&mut panel, Input::PanelKey { down: false });
+        assert_eq!(all, [insert(drive), Command::Panel { open: false }]);
+    }
+    // Something else in between has ended the number already.
+    let mut panel = open(full(Lang::En), (640, 400), "");
+    panel.input(Input::PanelKey { down: true });
+    panel.input(key(Key::Digit(1)));
+    panel.input(key(Key::Down));
+    assert!(commands(&mut panel, Input::PanelKey { down: false }).is_empty());
+    // So has a question that has come up: under it no disk is changed.
+    let mut panel = open(full(Lang::En), (640, 400), "");
+    panel.input(Input::PanelKey { down: true });
+    panel.input(key(Key::Digit(1)));
+    panel.cannot_close(&Trouble::new("save-failed"));
+    assert!(commands(&mut panel, Input::PanelKey { down: false }).is_empty());
+}
+
+#[test]
+fn a_number_that_is_too_large_is_no_disk() {
+    let mut facts = facts(Lang::En);
+    let disk = facts.disks[0].clone();
+    facts.disks.push(crate::DiskFact { number: u32::MAX, ..disk });
+    let mut panel = open(facts, (640, 400), "");
+    for digit in [4, 2, 9, 4, 9, 6, 7, 2, 9] {
+        assert_eq!(panel.input(key(Key::Digit(digit))), None);
+    }
+    let mut last = panel.clone();
+    assert!(matches!(last.input(key(Key::Digit(5))), Some(Command::Insert { .. })), "4294967295 is that disk");
+    assert_eq!(panel.input(key(Key::Digit(9))), None);
+    assert_eq!(panel.typed, None, "the next digit begins a new number");
+}
+
+#[test]
+fn a_button_of_the_controller_takes_the_other_drive() {
+    let insert = |drive| Command::Insert { drive, disk: pc98_contract::control::Medium::Number(3) };
+    let panel = open(facts(Lang::En), (640, 400), "");
+    assert_eq!(commands(&mut panel.clone(), Input::Pad(Pad::Go))[0], insert(Drive::Fdd1));
+    assert_eq!(commands(&mut panel.clone(), Input::Pad(Pad::Other))[0], insert(Drive::Fdd2));
+}
+
+#[test]
+fn nothing_is_taken_while_a_command_waits_for_its_answer() {
+    for way in ["", "N", "E", "*close"] {
+        let mut panel = open(facts(Lang::En), (640, 400), way);
+        let inputs: Vec<_> = keyboard()
+            .into_iter()
+            .chain(controller())
+            .chain(mouse(&panel))
+            .chain([Input::Toggle, Input::Point { x: 320, y: 300 }])
+            .chain([true, false].map(|down| Input::PanelKey { down }))
+            .collect();
+        // "Take out" on the first page, otherwise what the arrows and Enter find first.
+        let mut first = None;
+        for input in [Key::Enter, Key::End, Key::Enter].map(key) {
+            first = first.or_else(|| panel.input(input));
+        }
+        if first.is_none() {
+            first = panel.input(Input::Toggle);
+        }
+        assert!(first.is_some() && panel.is_waiting(), "{way}");
+        let state = |panel: &Panel| (panel.dump(), panel.typed, panel.target_drive(), panel.is_open());
+        let before = state(&panel);
+        for input in inputs {
+            assert_eq!(panel.input(input.clone()), None, "{way}: {input:?}");
+            assert_eq!(state(&panel), before, "{way}: {input:?}");
+        }
+        assert_eq!(panel.answer(Outcome::Cancelled), None, "{way}: nothing has queued up");
+    }
+}
+
+/// The names of the example title are as long as those of many titles. At the smallest size they have to be whole.
+#[test]
+fn nothing_of_an_ordinary_title_is_cut() {
+    for lang in Lang::ALL {
+        for (name, way) in WAYS {
+            let page = open(facts(lang), (640, 400), way).dump();
+            assert!(!page.contains('…'), "{name}, {lang:?}: {page}");
+        }
+    }
+}
+
+#[test]
 fn a_disk_moves_from_the_other_drive() {
     let mut panel = open(facts(Lang::En), (640, 400), "");
     let all = commands(&mut panel, key(Key::Digit(2)));
     let insert = Command::Insert { drive: Drive::Fdd1, disk: pc98_contract::control::Medium::Number(2) };
     assert_eq!(all, [Command::Eject { drive: Drive::Fdd2 }, insert, Command::Panel { open: false }]);
     assert_eq!(panel.facts.inside(Drive::Fdd2), None);
+}
+
+#[test]
+fn a_disk_that_cannot_move_goes_back_to_its_drive() {
+    let insert = |drive, number| Command::Insert { drive, disk: pc98_contract::control::Medium::Number(number) };
+    let full = || Trouble::new("save-failed").with("disk", "Scenario 1").because("No space left on device");
+    // From the open panel, and with the panel key alone.
+    for opened in [true, false] {
+        let mut panel = Panel::new(facts(Lang::En));
+        let before = panel.facts.clone();
+        commands(&mut panel, if opened { Input::Toggle } else { Input::PanelKey { down: true } });
+        let first = panel.input(Input::Key(Key::Digit(1), true));
+        assert_eq!(first, Some(Command::Eject { drive: Drive::Fdd1 }));
+        assert_eq!(panel.answer(Outcome::Done), Some(insert(Drive::Fdd2, 1)));
+        // The disk in drive 2 cannot be saved. So disk 1 goes back, and nothing has changed.
+        assert_eq!(panel.answer(Outcome::Refused(full())), Some(insert(Drive::Fdd1, 1)));
+        assert_eq!(panel.answer(Outcome::Done), None);
+        assert_eq!(panel.facts, before);
+        assert!(panel.is_open(), "the user has to read what happened");
+        assert!(panel.dump().contains("Scenario 1 could not be saved"), "{}", panel.dump());
+        assert!(panel.dump().contains("No space left on device"), "{}", panel.dump());
+    }
+    // It cannot go back either. Then the panel says that the drive is empty.
+    let mut panel = open(facts(Lang::En), (640, 400), "");
+    panel.input(Input::Key(Key::Digit(1), true));
+    panel.answer(Outcome::Done);
+    assert_eq!(panel.answer(Outcome::Refused(full())), Some(insert(Drive::Fdd1, 1)));
+    assert_eq!(panel.answer(Outcome::Refused(Trouble::new("file").because("Input/output error"))), None);
+    let page = panel.dump();
+    assert!(page.contains("Input/output error") && page.contains("Drive 1 is empty."), "{page}");
+    assert_eq!(panel.facts.inside(Drive::Fdd1), None);
+    // A disk that is in no drive has nowhere to go back to.
+    let mut panel = open(facts(Lang::En), (640, 400), "");
+    assert_eq!(panel.input(key(Key::Digit(3))), Some(insert(Drive::Fdd1, 3)));
+    assert_eq!(panel.answer(Outcome::Refused(full())), None);
 }
 
 #[test]
@@ -491,12 +614,70 @@ fn closing_with_a_disk_that_cannot_be_saved() {
     let mut panel = Panel::new(facts(Lang::En));
     panel.cannot_close(&trouble());
     for _ in 0..5 {
-        assert_eq!(panel.input(key(Key::Digit(1))), quit(false));
+        assert_eq!(panel.input(key(Key::Enter)), quit(false), "the first answer is the safe one");
         assert_eq!(panel.answer(Outcome::Refused(trouble())), None);
     }
     let mut other = panel.clone();
-    assert_eq!(other.input(key(Key::Digit(3))), quit(true));
+    assert_eq!(other.input(key(Key::Digit(3))), None);
+    assert_eq!(other.input(key(Key::Enter)), quit(true));
     assert_eq!(commands(&mut panel, key(Key::Escape)), [Command::Panel { open: false }], "one Escape is enough");
+}
+
+#[test]
+fn one_key_never_throws_changes_away() {
+    let lost = Some(Command::Quit { lose_changes: true });
+    for lang in Lang::ALL {
+        for (name, way) in WAYS {
+            // The key for the panel can be down already: with it, a digit means a disk.
+            for held in [false, true] {
+                let mut panel = open(facts(lang), (640, 400), way);
+                if held {
+                    panel.input(Input::PanelKey { down: true });
+                }
+                for input in keyboard().into_iter().chain(controller()).chain([Input::Toggle, Input::Wheel(1)]) {
+                    assert_ne!(panel.clone().input(input.clone()), lost, "{name}, {lang:?}, {held}: {input:?}");
+                }
+            }
+        }
+    }
+    // A digit goes to its answer, so that one sees what Enter would do.
+    let mut panel = open(facts(Lang::En), (640, 400), "*close");
+    for (digit, words) in [(3, "Close and lose the changes"), (1, "Try again, then close"), (2, "Go on with the title")]
+    {
+        assert_eq!(panel.input(key(Key::Digit(digit))), None);
+        let page = panel.dump();
+        let focus = page.split_once('>').unwrap().1.split_once('<').unwrap().0;
+        assert!(focus.contains(words), "{page}");
+    }
+    for nothing in [0, 4, 9] {
+        let before = panel.dump();
+        assert_eq!(panel.input(key(Key::Digit(nothing))), None);
+        assert_eq!(panel.dump(), before);
+    }
+    // While the key for the panel is held, a digit means a disk, and there is none to change in a question.
+    for way in ["*close", "E!"] {
+        let mut panel = open(facts(Lang::En), (640, 400), way);
+        panel.input(Input::PanelKey { down: true });
+        let before = panel.dump();
+        for digit in 0..=9 {
+            assert_eq!(panel.input(key(Key::Digit(digit))), None);
+            assert_eq!(panel.dump(), before, "{way}, {digit}");
+        }
+        assert_eq!(panel.input(Input::PanelKey { down: false }), None);
+        assert_eq!(panel.dump(), before);
+    }
+}
+
+#[test]
+fn the_question_before_closing_can_be_answered_in_three_ways() {
+    let mut panel = Panel::new(facts(Lang::En));
+    panel.cannot_close(&Trouble::new("save-failed").with("disk", "Disk 1"));
+    let wanted = ["Quit { lose_changes: false }", "Panel { open: false }", "Quit { lose_changes: true }"];
+    let wanted = BTreeSet::from(wanted.map(String::from));
+    assert_eq!(reach(&panel, mouse), wanted);
+    assert_eq!(reach(&panel, |_| keyboard()), wanted);
+    assert_eq!(reach(&panel, |_| arrows()), wanted);
+    assert_eq!(reach(&panel, |_| controller()), wanted);
 }
 
 #[test]

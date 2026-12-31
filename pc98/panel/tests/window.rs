@@ -4,7 +4,7 @@
 //! The panel together with a machine: a window program without a window, as small as it can be, with the test-pattern
 //! engine. It shows how `pc98play` uses the panel, and that a disk change through the panel loses nothing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pc98_contract::{
     control::{Command, DiskSize, DriveState, KeyAction, Medium, Setting},
@@ -22,8 +22,8 @@ struct Window {
     panel: Panel,
     /// The files of the disks, by their numbers.
     files: BTreeMap<u32, Vec<u8>>,
-    /// The disk cannot be written, as when it is full.
-    broken: bool,
+    /// The files that cannot be written, as when a drive is full.
+    broken: BTreeSet<u32>,
     copied: String,
     ended: bool,
     font: Vec<u8>,
@@ -48,7 +48,7 @@ impl Window {
         facts.picture_hz = engine.picture_hz();
         let panel = Panel::new(facts);
         let font = roms.font;
-        Self { engine, panel, files, broken: false, copied: String::new(), ended: false, font }
+        Self { engine, panel, files, broken: BTreeSet::new(), copied: String::new(), ended: false, font }
     }
 
     /// Lets some time go by. The machine stands still while the panel is open.
@@ -123,7 +123,7 @@ impl Window {
 
     fn save(&mut self, drive: Drive) -> Result<(), Trouble> {
         let Some(number) = self.panel.facts.inside(drive).and_then(|inside| inside.number) else { return Ok(()) };
-        if self.broken {
+        if self.broken.contains(&number) {
             let disk = format!("Disk {number}");
             let words = "No space left on device".to_owned();
             self.panel.facts.failed = Some((disk.clone(), words.clone()));
@@ -242,7 +242,7 @@ fn a_disk_that_cannot_be_saved_stays_in_the_drive() {
     let mut window = Window::new();
     window.wait(1.0);
     window.key("f2");
-    window.broken = true;
+    window.broken = (1..=3).collect();
     window.tap_panel_key();
     window.type_in("3");
     assert!(window.panel.is_open());
@@ -252,10 +252,36 @@ fn a_disk_that_cannot_be_saved_stays_in_the_drive() {
     window.type_in("\n");
     assert!(window.panel.dump().contains("Try again"));
     // There is room again.
-    window.broken = false;
+    window.broken.clear();
     window.type_in("3");
     assert_eq!(window.number_on(1), 1);
     assert!(!window.panel.is_open());
+}
+
+#[test]
+fn a_disk_that_cannot_move_to_the_other_drive_stays_where_it_was() {
+    let mut window = Window::new();
+    window.wait(1.0);
+    window.key("f2");
+    // Disk 1 is to go into drive 2, but the disk that is there cannot be saved.
+    window.broken = BTreeSet::from([2]);
+    window.tap_panel_key();
+    window.input(Input::Key(Key::Digit(1), true));
+    assert!(window.panel.dump().contains("Disk 2 could not be saved"), "{}", window.panel.dump());
+    let inside = |window: &Window, drive| window.panel.facts.inside(drive).and_then(|inside| inside.number);
+    assert_eq!((inside(&window, Drive::Fdd1), inside(&window, Drive::Fdd2)), (Some(1), Some(2)));
+    assert_eq!(window.engine.image_bytes(Drive::Fdd1).unwrap().last_chunk(), Some(&[1, 0, 0, 0]));
+    assert!(window.engine.image_bytes(Drive::Fdd2).is_some());
+    // The program goes on writing to it.
+    window.type_in("\n\u{1b}");
+    window.wait(1.0);
+    window.key("f2");
+    window.broken.clear();
+    window.tap_panel_key();
+    window.input(Input::Key(Key::Digit(1), true));
+    assert!(!window.panel.is_open(), "{}", window.panel.dump());
+    assert_eq!((inside(&window, Drive::Fdd1), inside(&window, Drive::Fdd2)), (None, Some(1)));
+    assert_eq!(window.number_on(1), 2);
 }
 
 #[test]
@@ -263,16 +289,18 @@ fn closing_asks_when_a_disk_cannot_be_saved() {
     let mut window = Window::new();
     window.wait(1.0);
     window.key("f2");
-    window.broken = true;
+    window.broken = (1..=3).collect();
     // The close button of the window.
     if let Err(trouble) = window.carry_out(&Command::Quit { lose_changes: false }) {
         window.panel.cannot_close(&trouble);
     }
-    window.type_in("1");
+    window.type_in("1\n");
     assert!(!window.ended && window.panel.is_open(), "tried again in vain");
     let mut lost = false;
     if window.panel.dump().contains("lose the changes") {
         window.type_in("3");
+        assert!(!window.ended, "one digit is not enough to lose something");
+        window.type_in("\n");
         lost = window.ended;
     }
     assert!(lost);

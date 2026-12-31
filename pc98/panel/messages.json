@@ -12,7 +12,7 @@
     "comma": {"en": ", ", "ja": "、"},
     "empty": {"en": "empty", "ja": "空"},
     "take-out": {"en": "Take out", "ja": "取り出す"},
-    "protected": {"en": "write-protected", "ja": "書き込み禁止"},
+    "protected": {"en": "write-protected", "ja": "書込禁止"},
     "read-last": {"en": "read last", "ja": "最後に使用"},
     "goes-into": {"en": "A disk goes into:", "ja": "入れるドライブ："},
     "in-drive": {"en": "in {drive}", "ja": "{drive}に入っています"},
@@ -36,6 +36,7 @@
     "hint-disks": {"en": "Digit: into {drive}   Shift+digit: into {other}   Arrows, Enter: choose", "ja": "数字：{drive}に入れる　Shift+数字：{other}　矢印とEnter：選ぶ"},
     "hint-page": {"en": "Arrows and Enter: choose   Esc: back", "ja": "矢印とEnter：選ぶ　Esc：戻る"},
     "hint-choice": {"en": "Arrows and Enter, or a digit: choose   Esc: cancel", "ja": "矢印とEnter、または数字：選ぶ　Esc：やめる"},
+    "hint-careful": {"en": "Arrows or a digit: go to an answer   Enter: choose it   Esc: cancel", "ja": "矢印または数字：答えに移る　Enter：選ぶ　Esc：やめる"},
     "second-digit": {"en": "Enter: disk {number}. Or type the next digit.", "ja": "Enter：ディスク{number}。続けて次の数字も入力できます。"},
     "one-moment": {"en": "One moment...", "ja": "お待ちください…"},
 
@@ -134,7 +135,7 @@
     {
       "code": "start-hint", "kind": "note", "by": ["pc98play"],
       "en": "Tap {key} to change disks and settings.",
-      "ja": "{key}キーを押すと、ディスクや設定を変えられます。"
+      "ja": "{key}キーで、ディスクや設定を変えられます。"
     },
     {
       "code": "mouse-caught", "kind": "note", "by": ["pc98play"],
@@ -159,7 +160,12 @@
     {
       "code": "needs-pc-9821", "kind": "note", "by": ["pc98run"],
       "en": "This disk image needs the PC-9821 class.",
-      "ja": "このディスクイメージにはPC-9821クラスの機種が必要です。"
+      "ja": "このディスクイメージにはPC-9821系の機種が必要です。"
+    },
+    {
+      "code": "hard-disk-taken", "kind": "note", "by": ["pc98run"],
+      "en": "A ready hard-disk image of this title lies beside the floppies, so it is used: {file}",
+      "ja": "フロッピーと同じ場所にこのタイトルのハードディスクイメージがあるため、そちらを使います：{file}"
     },
     {
       "code": "patch-not-checked", "kind": "note", "by": ["pc98run"],

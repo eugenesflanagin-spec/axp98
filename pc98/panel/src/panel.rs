@@ -172,6 +172,14 @@ pub(crate) struct Asking {
     pub choices: Vec<(String, Act)>,
 }
 
+impl Asking {
+    /// True when an answer throws something away. A digit only goes to an answer then, and Enter chooses it: a digit is
+    /// also the way to change a disk, so it can be on its way when the question comes up.
+    pub fn is_careful(&self) -> bool {
+        self.choices.iter().any(|(_, act)| matches!(act, Act::Give(Command::Quit { lose_changes: true }, _)))
+    }
+}
+
 /// An open page.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct View {
@@ -201,6 +209,13 @@ enum After {
     Say(String),
     /// "Disk 3 is in drive 1", with the disk that is in the drive then.
     Inserted(Drive),
+    /// The same for a disk that was taken out of the drive `from` for it. If it cannot go in, it goes back there.
+    Moved {
+        drive: Drive,
+        from: Drive,
+    },
+    /// A disk goes back into this drive. The user has a message before him already.
+    PutBack(Drive),
 }
 
 /// The panel of a running title, with the lights and notes that lie over the picture while it is closed.
@@ -352,6 +367,7 @@ impl Panel {
 
     fn ask(&mut self, trouble: &Trouble, choices: Vec<(String, Act)>) {
         let view = View::new(Name::Ask(Asking { parts: trouble.say(self.lang()), choices }));
+        self.typed = None; // the digits were for the page below
         if !self.open {
             self.show(true);
             self.views.clear();
@@ -394,13 +410,21 @@ impl Panel {
     /// The answer to the command that came out last. Returns the next one, if there is one.
     pub fn answer(&mut self, outcome: Outcome) -> Option<Command> {
         let step = self.waiting.take()?;
+        // One change for the user is two commands here. When the second one does not work, the first is undone, so
+        // that nothing has changed.
+        let undo = match (&step.command, &step.after) {
+            (Command::Insert { disk, .. }, After::Moved { from, .. }) if outcome != Outcome::Done => {
+                Some((Command::Insert { drive: *from, disk: disk.clone() }, After::PutBack(*from)))
+            }
+            _ => None,
+        };
         match outcome {
             Outcome::Done => {
                 self.did(&step.command);
                 let text = match step.after {
-                    After::Nothing => None,
+                    After::Nothing | After::PutBack(_) => None,
                     After::Say(text) => Some(text),
-                    After::Inserted(drive) => self.facts.inside(drive).map(|inside| {
+                    After::Inserted(drive) | After::Moved { drive, .. } => self.facts.inside(drive).map(|inside| {
                         let disk = self.disk_name(inside.number, &inside.label);
                         self.say(Text::DidInsert, &[("disk", &disk), ("drive", self.drive_name(drive))])
                     }),
@@ -413,12 +437,20 @@ impl Panel {
             }
             Outcome::Refused(trouble) => {
                 self.queue.clear();
-                match step.command {
-                    Command::Quit { .. } if trouble.code == "save-failed" => self.cannot_close(&trouble),
+                match (step.command, step.after) {
+                    (Command::Quit { .. }, _) if trouble.code == "save-failed" => self.cannot_close(&trouble),
+                    (_, After::PutBack(drive)) => {
+                        let empty = self.say(Text::DidEject, &[("drive", self.drive_name(drive))]);
+                        let detail = [&*trouble.detail, &*empty].join("\n").trim_start().to_owned();
+                        self.tell(&trouble.because(detail));
+                    }
                     _ => self.tell(&trouble),
                 }
             }
             Outcome::Cancelled => self.queue.clear(),
+        }
+        if let Some((command, after)) = undo {
+            self.give(command, after);
         }
         self.settle();
         self.next()
@@ -481,8 +513,7 @@ impl Panel {
         }
         if !used {
             self.give(Command::Panel { open: !self.open }, After::Nothing);
-        } else if !self.open
-            && let Some((number, other)) = self.typed.take()
+        } else if let Some((number, other)) = self.typed.take()
             && let Some(at) = self.disk_at(number)
         {
             self.insert(at, other);
@@ -600,15 +631,19 @@ impl Panel {
         self.facts.disks.iter().position(|disk| disk.number == number)
     }
 
-    /// A digit: on a page with a question the answer, otherwise a disk.
+    /// A digit: on a page with a question an answer, otherwise a disk. With the panel key it always means a disk.
     fn digit(&mut self, digit: u8, shift: bool) {
         if self.open {
+            let means_disk = self.held.is_some();
             match &self.view().name {
                 Name::Disks => {}
-                Name::Ask(asking) => {
-                    let choice = usize::from(digit).checked_sub(1).and_then(|at| asking.choices.get(at)).cloned();
-                    if let Some((_, act)) = choice {
-                        self.act(act, false);
+                Name::Ask(asking) if !means_disk => {
+                    let at = usize::from(digit).wrapping_sub(1);
+                    let careful = asking.is_careful();
+                    match asking.choices.get(at).cloned() {
+                        Some(_) if careful => self.view().focus = Some(("answer", at)),
+                        Some((_, act)) => self.act(act, false),
+                        None => {}
                     }
                     return;
                 }
@@ -616,10 +651,8 @@ impl Panel {
             }
         }
         let (before, other) = self.typed.take().unwrap_or((0, shift));
-        let number = before * 10 + u32::from(digit);
-        if number == 0 {
-            return;
-        }
+        let number = before.checked_mul(10).and_then(|tens| tens.checked_add(digit.into()));
+        let Some(number) = number.filter(|number| *number > 0) else { return };
         let begins = number.to_string();
         let longer = |disk: u32| disk != number && disk.to_string().starts_with(&begins);
         let more = self.facts.disks.iter().position(|disk| longer(disk.number));
@@ -644,10 +677,12 @@ impl Panel {
         let drive = if other { other_drive(drive) } else { drive };
         // A disk is only once in the world: from the other drive it moves.
         let from = other_drive(drive);
+        let mut after = After::Inserted(drive);
         if self.facts.inside(from).is_some_and(|inside| inside.number == Some(number)) {
             self.give(Command::Eject { drive: from }, After::Nothing);
+            after = After::Moved { drive, from };
         }
-        self.give(Command::Insert { drive, disk: Medium::Number(number) }, After::Inserted(drive));
+        self.give(Command::Insert { drive, disk: Medium::Number(number) }, after);
         self.go_on();
     }
 

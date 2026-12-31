@@ -153,7 +153,7 @@
   >1  Try again, then close                                                <
   [2  Go on with the title                                                 ]
   [3  Close and lose the changes                                           ]
-  Arrows and Enter, or a digit: choose   Esc: cancel
+  Arrows or a digit: go to an answer   Enter: choose it   Esc: cancel
 
 ==== full-1-disks
   とても長い名前のタイトル、第三巻 〜 and an even longe…  PC-9821Ap, 66 MHz
@@ -328,7 +328,7 @@
   >1  Try again, then close                                                <
   [2  Go on with the title                                                 ]
   [3  Close and lose the changes                                           ]
-  Arrows and Enter, or a digit: choose   Esc: cancel
+  Arrows or a digit: go to an answer   Enter: choose it   Esc: cancel
 
 ==== 20-ask
   Example Adventure

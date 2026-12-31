@@ -116,6 +116,7 @@ texts! {
     HintDisks = "hint-disks",
     HintPage = "hint-page",
     HintChoice = "hint-choice",
+    HintCareful = "hint-careful",
     SecondDigit = "second-digit",
     OneMoment = "one-moment",
     AllSaved = "all-saved",
@@ -535,6 +536,26 @@ mod tests {
         }
         let [text, advice, detail] = Trouble::plain("why").say(Lang::En);
         assert_eq!((&*text, &*advice, &*detail), ("That did not work.", "", "why"));
+    }
+
+    /// Messages that the design asks for by name and that no code of this crate uses.
+    #[test]
+    fn the_messages_of_the_design_are_there() {
+        let table = Table::built_in();
+        for (code, kind, by) in [
+            ("hard-disk-taken", Kind::Note, "pc98run"), // 7.1, item 2: a ready hard disk goes before the floppies
+            ("disk-not-found", Kind::Question, "pc98run"), // 7.1, item 3
+            ("which-program", Kind::Question, "pc98run"),
+            ("install-now", Kind::Question, "pc98run"),
+            ("private-copy-only", Kind::Stop, "pc98run"), // 7.3
+            ("patch-not-checked", Kind::Note, "pc98run"), // 7.5
+            ("packed-file", Kind::Stop, "pc98run"),
+            ("basic-part-missing", Kind::Stop, "pc98play"),
+        ] {
+            let message = table.message(code).unwrap_or_else(|| panic!("{code} is missing"));
+            assert_eq!(message.kind, kind, "{code}");
+            assert!(message.by.iter().any(|name| name == by), "{code}");
+        }
     }
 
     #[test]
