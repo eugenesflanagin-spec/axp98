@@ -71,6 +71,7 @@ class Run:
         self.evidence = evidence
         self.area = evidence.get("area")
         self.loaded = {}
+        self.references = {}
 
     def get(self, name, default=None):
         return self.evidence.get(name, default)
@@ -80,6 +81,24 @@ class Run:
         if path not in self.loaded:
             self.loaded[path] = look.load(path, self.area)
         return self.loaded[path]
+
+    def like(self, picture, entry):
+        """The difference between a picture and an approved one."""
+        key = entry["file"], tuple(entry.get("crop") or ())
+        if key not in self.references:
+            self.references[key] = look.load(entry["file"], entry.get("crop"))
+        return look.compare(self.points(picture), self.references[key],
+                            entry.get("area"), entry.get("leave_out") or ())
+
+    def is_approved(self, picture, approved):
+        """Is this one of the approved pictures, of whatever kind?"""
+        for entry in approved:
+            try:
+                if self.like(picture, entry).same:
+                    return True
+            except look.PictureError:
+                pass
+        return False
 
     def events(self, *names):
         return [event for event in self.get("events") or ()
@@ -105,13 +124,16 @@ def _runs(run):
     return PASSED, "no stop and no reset loop"
 
 
-def _draws(run):
+def _draws(run, approved):
+    """Some screens are right and show only a little text. The machine cannot
+    tell them from a failure, a person can: an approved picture is drawn."""
     pictures = run.get("pictures") or ()
     if not pictures:
         return NOT_JUDGED, "no pictures"
     since = best = None
     for picture in pictures:
-        if not look.measure(run.points(picture))["draws"]:
+        if not look.measure(run.points(picture))["draws"] and \
+                not run.is_approved(picture, approved):
             since = None
             continue
         since = picture["at"] if since is None else since
@@ -119,8 +141,8 @@ def _draws(run):
         if best >= STEADY:
             return PASSED, "drawn from %.1f s on" % since
     if best is None:
-        return FAILED, "no picture has %d colours on %d %% of its points" % (
-            look.COLOURS, look.SHARE * 100)
+        return FAILED, "no picture has %d colours on %d %% of its points, " \
+            "and none is an approved one" % (look.COLOURS, look.SHARE * 100)
     return NOT_JUDGED, "no two pictures of the drawn screen are %d seconds " \
         "apart" % STEADY
 
@@ -132,28 +154,70 @@ def _no_failure_text(run):
     if not screens:
         return NOT_JUDGED, "no text screen was read"
     wrong = failure_text(screens[-1]["lines"])
-    return (FAILED, wrong) if wrong else (PASSED, "no failure text")
+    if wrong:
+        return FAILED, wrong
+    # A program may go on after such a text. So only the last screen decides,
+    # and an earlier one is told.
+    for event in screens[:-1]:
+        wrong = failure_text(event["lines"])
+        if wrong:
+            return PASSED, "no failure text at the end, but at %.1f s: %s" % (
+                event["time"], wrong)
+    return PASSED, "no failure text"
+
+
+def like_the_title(entry, approved):
+    """Would the approved title screen pass for this later screen as well?
+    Then finding it says nothing about a reaction or a loaded state."""
+    for title in approved:
+        if title["screen"] == "title":
+            try:
+                if Run({"area": title.get("crop")}).like(title, entry).same:
+                    return True
+            except look.PictureError:
+                pass
+    return False
 
 
 def seen(run, approved, screen, after=None):
-    """Did an approved picture of this kind appear? (state, reason)"""
+    """Did an approved picture of this kind appear? (state, reason)
+
+    With `after` it has to appear after that second. When it was there just
+    before, something else has to come between."""
     wanted = [entry for entry in approved if entry["screen"] == screen]
     if not wanted:
         return NOT_JUDGED, "no approved picture (%s)" % screen
-    nearest, looked, problem = None, 0, ""
+    pictures = run.get("pictures") or ()
+    before = None
+    if after is not None:
+        before = max((p for p in pictures if p["at"] <= after),
+                     key=lambda p: p["at"], default=None)
+        if before is None:
+            return NOT_JUDGED, "no picture was taken before %.1f s" % after
+        pictures = [p for p in pictures if p["at"] > after]
+    elif screen != "title":
+        wanted = [entry for entry in wanted
+                  if not like_the_title(entry, approved)]
+        if not wanted:
+            return NOT_JUDGED, "the approved picture (%s) cannot be told " \
+                "from the title screen; it needs an area around the " \
+                "difference" % screen
+    nearest, looked, problem, stayed = None, 0, "", False
     for entry in wanted:
-        reference = look.load(entry["file"], entry.get("crop"))
         begin, end = entry.get("window") or (0, float("inf"))
-        for picture in run.get("pictures") or ():
-            if not begin <= picture["at"] <= end or (
-                    after is not None and picture["at"] <= after):
+        there = before is not None and run.is_approved(before, [entry])
+        for picture in pictures:
+            inside = begin <= picture["at"] <= end
+            if not inside and not there:
                 continue
             try:
-                found = look.compare(run.points(picture), reference,
-                                     entry.get("area"),
-                                     entry.get("leave_out") or ())
+                found = run.like(picture, entry)
             except look.PictureError as error:
                 problem = str(error)
+                continue
+            there = there and found.same
+            stayed = stayed or there
+            if there or not inside:
                 continue
             looked += 1
             if found.same:
@@ -162,15 +226,16 @@ def seen(run, approved, screen, after=None):
                         picture["at"], found.mean, found.part)
             if nearest is None or found.part < nearest.part:
                 nearest = found
+    if stayed:
+        return NOT_JUDGED, "the approved picture was there before %.1f s " \
+            "already, so it proves nothing" % after
     if not looked:
         return NOT_JUDGED, problem or "no picture was taken at that time"
     return FAILED, "the approved picture did not appear; the nearest has " \
         "difference %.3f, part %.2f" % (nearest.mean, nearest.part)
 
 
-def _reacts(run, approved):
-    if run.get("outside"):
-        return seen(run, approved, "second")
+def _reacts(run):
     key, twin = run.get("key_at"), run.get("twin")
     if key is None or twin is None:
         return NOT_JUDGED, "no twin run"
@@ -223,31 +288,45 @@ def _saves(run, approved):
     return seen(Run(second), approved, "after-load")
 
 
-def judge(evidence, approved=(), goal="L3"):
-    """{"levels": {L0: state}, "reasons": {L0: text}, "level": the highest
-    passed one without a failed one below it, or None, "state": against the
-    goal}. `approved` are the entries of this title in the store."""
-    run = Run(evidence)
-    found = dict(zip(LEVELS, (
-        _runs(run), _draws(run), _no_failure_text(run),
-        seen(run, approved, "title"), _reacts(run, approved), _sounds(run),
-        _changes_disks(run, approved), _saves(run, approved))))
-    states = {level: state for level, (state, _) in found.items()}
+def decides(states, goal):
+    """The level that decides about this goal: the first failed one up to it.
+    Without a failure it is the title screen as long as that one is open,
+    because nothing above counts before a person has approved its picture and
+    it was seen. Else it is the goal itself."""
+    for name in LEVELS[:LEVELS.index(goal) + 1]:
+        if states[name] == FAILED:
+            return name
+    return "L3" if goal > "L3" and states["L3"] != PASSED else goal
+
+
+def verdict(states, goal):
+    """(the highest passed level without a failed one below it, or None; the
+    state against the goal)"""
     level = None
     for name in LEVELS:
-        if states[name] == FAILED or name > "L3" and states["L3"] != PASSED:
-            break
         if states[name] == PASSED:
             level = name
-    below = LEVELS[:LEVELS.index(goal) + 1]
-    if any(states[name] == FAILED for name in below):
-        state = FAILED
-    else:
-        state = states[goal]
+        if states[name] == FAILED or name == "L3" and states[name] != PASSED:
+            break
+    return level, states[decides(states, goal)]
+
+
+def judge(evidence, approved=(), goal="L3"):
+    """{"levels": {L0: state}, "reasons": {L0: text}, "level" and "state": see
+    verdict()}. `approved` are the entries of this title in the store."""
+    run = Run(evidence)
     # Two engines can only be compared by what is seen on both (Stop 1), so
     # the second approved picture is looked for in our own engine as well.
+    second = seen(run, approved, "second")
+    found = dict(zip(LEVELS, (
+        _runs(run), _draws(run, approved), _no_failure_text(run),
+        seen(run, approved, "title"),
+        second if run.get("outside") else _reacts(run), _sounds(run),
+        _changes_disks(run, approved), _saves(run, approved))))
+    states = {level: state for level, (state, _) in found.items()}
+    level, state = verdict(states, goal)
     return {"goal": goal, "level": level, "state": state, "levels": states,
-            "second": seen(run, approved, "second")[0],
+            "second": second[0],
             "reasons": {name: reason for name, (_, reason) in found.items()}}
 
 
@@ -267,7 +346,7 @@ def compare_engines(lines, ours, theirs):
                     if n in counted and state in good), default=0)
     best = {}
     for line in lines:
-        if "levels" not in line:
+        if "levels" not in line or "second" not in line:
             raise ValueError("a result line was not judged yet")
         key = line["title"], line["side"]
         if key not in best or rank(line) > rank(best[key]):

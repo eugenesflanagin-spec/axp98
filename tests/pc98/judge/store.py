@@ -10,9 +10,13 @@ function that writes refuses a folder inside a project that is kept in git.
 import base64
 import hashlib
 import html
+import io
 import json
 import os
 import shutil
+
+import numpy as np
+from PIL import Image
 
 import levels
 import look
@@ -25,6 +29,7 @@ SCREENS = {
 }
 GROUPS = ("failure", "good", "program")
 EACH, RIGHT = 20, 57            # the test of the judge
+ENTRY = "title", "screen", "sha256"     # of an approved picture
 
 
 class StoreError(ValueError):
@@ -53,16 +58,32 @@ def outside_git(path):
     return path
 
 
-def read(path, default=None):
+def a_list(value, other=None):
+    """The value, or `other` when it is no list."""
+    return value if isinstance(value, list) else other
+
+
+def read(path, default=None, holds=None, texts=()):
+    """The JSON object in a file. `holds` names a list of objects that has to
+    be in it, `texts` what each of them has to say."""
     try:
         with open(path, encoding="utf-8") as source:
-            return json.load(source)
+            value = json.load(source)
     except FileNotFoundError:
         if default is None:
             raise StoreError("there is no file " + path) from None
         return default
     except ValueError as error:
         raise StoreError("%s: %s" % (path, error)) from None
+    if not isinstance(value, dict) or holds and not all(
+            isinstance(entry, dict) and all(
+                isinstance(entry.get(name), str) for name in texts)
+            for entry in a_list(value.get(holds), [None])):
+        raise StoreError("%s does not have the right form%s" % (
+            path, ": %s must be a list of objects%s" % (
+                holds, " with " + ", ".join(texts) if texts else "")
+            if holds else ""))
+    return value
 
 
 def write(path, text):
@@ -90,7 +111,7 @@ def approved(place=None):
     place = place or folder()
     found = {}
     for entry in read(os.path.join(place, "approved.json"),
-                      {"entries": []})["entries"]:
+                      {"entries": []}, "entries", ENTRY)["entries"]:
         path = os.path.join(place, "approved", entry["sha256"] + ".png")
         if not os.path.isfile(path) or sha256(path) != entry["sha256"]:
             raise StoreError("the approved picture %s is missing or changed"
@@ -103,13 +124,16 @@ def approved(place=None):
 def load_items(path):
     """The proposals for one page: a JSON file with "format": 1, "kind":
     "approve" or "sixty", "name", and "items". See the README."""
-    page = read(path)
-    if page.get("format") != 1 or page.get("kind") not in ("approve",
-                                                           "sixty"):
+    page = read(path, holds="items")
+    if page.get("format") != 1 or page.get("kind") not in (
+            "approve", "sixty") or not isinstance(page.get("name"), str):
         raise StoreError("%s is not a list of proposals" % path)
     base = os.path.dirname(os.path.abspath(path))
     ids = set()
-    for item in page["items"]:
+    for number_, item in enumerate(page["items"], 1):
+        wrong = _wrong(item, page["kind"])
+        if wrong:
+            raise StoreError("%s, item %d: %s" % (path, number_, wrong))
         if item["id"] in ids:
             raise StoreError("two items have the id %s" % item["id"])
         ids.add(item["id"])
@@ -128,6 +152,49 @@ def load_items(path):
     return page
 
 
+def _box(value):
+    """[left, top, right, bottom] in points"""
+    return isinstance(value, list) and len(value) == 4 and all(
+        type(n) is int for n in value) and value[0] < value[2] and \
+        value[1] < value[3]
+
+
+def _wrong(item, kind):
+    """What does not have the right form in one item, or ''."""
+    for name in ("id", "title", "picture") + (
+            ("reference",) if kind == "sixty" else ()):
+        if not isinstance(item.get(name), str) or not item[name]:
+            return "%s must be a text" % name
+    if not isinstance(item.get("proposal") or "", str):
+        return "proposal must be a text"
+    for name in ("crop", "reference_crop", "area"):
+        if item.get(name) and not _box(item[name]):
+            return "%s must be [left, top, right, bottom]" % name
+    if not all(map(_box, a_list(item.get("leave_out") or [], [0]))):
+        return "leave_out must be a list of [left, top, right, bottom]"
+    window = item.get("window")
+    if window and not (isinstance(window, list) and len(window) == 2 and all(
+            type(n) in (int, float) for n in window) and
+                       window[0] <= window[1]):
+        return "window must be [first second, last second]"
+    return ""
+
+
+def alike(page):
+    """The ids of later screens that the judge cannot tell from the title
+    screen of the same title. Approved like this they never count."""
+    def entry(item):
+        return dict(item, file=item["picture"])
+    if page["kind"] != "approve":
+        return []
+    titles = [entry(item) for item in page["items"]
+              if item["screen"] == "title"]
+    return [item["id"] for item in page["items"]
+            if item["screen"] in ("second", "after-load") and
+            levels.like_the_title(entry(item), [
+                title for title in titles if title["title"] == item["title"]])]
+
+
 def number(page):
     """Changes when a picture, an area or a question changes."""
     items = [{key: value for key, value in item.items()
@@ -139,8 +206,6 @@ def number(page):
 
 def _shown(path, crop):
     """The picture for the page, as text. Its points are not changed."""
-    import io
-    from PIL import Image
     with Image.open(path) as picture:
         size = picture.size
         if crop:
@@ -214,6 +279,8 @@ def read_answers(page, path):
                          "was changed after the page was made")
     known = {item["id"] for item in page["items"]}
     answers = {}
+    if not isinstance(given.get("answers"), dict):
+        raise StoreError("%s holds no answers" % path)
     for name, answer in given["answers"].items():
         if name not in known or answer not in ("yes", "no"):
             raise StoreError("unknown answer: %s: %s" % (name, answer))
@@ -228,8 +295,7 @@ def approve(page, answers, place=None):
         raise StoreError("this page approves nothing")
     place = outside_git(place or folder())
     path = os.path.join(place, "approved.json")
-    entries = read(path, {"entries": []})["entries"]
-    taken = 0
+    entries = read(path, {"entries": []}, "entries", ENTRY)["entries"]
     ready = []
     for item in page["items"]:
         if item["id"] not in answers:
@@ -244,21 +310,39 @@ def approve(page, answers, place=None):
             raise StoreError("%s: the chosen area is empty, so every empty "
                              "screen would pass" % item["id"])
         ready.append((entry, points, answers[item["id"]]))
+
+    def stored(entry):
+        return os.path.join(place, "approved", entry["sha256"] + ".png")
+
+    def same_question(old, entry, points):
+        """The points count as well: another version of zlib packs the same
+        picture into another file."""
+        return old["title"] == entry["title"] and \
+            old["screen"] == entry["screen"] and (
+                old["sha256"] == entry["sha256"] or
+                os.path.isfile(stored(old)) and
+                np.array_equal(look.load(stored(old)), points))
+    taken, files = 0, set()
     for entry, points, yes in ready:
-        from PIL import Image
-        os.makedirs(os.path.join(place, "approved"), exist_ok=True)
-        new = os.path.join(place, "approved", "new.png")
-        Image.fromarray(points.astype("uint8")).save(new)
-        entry["sha256"] = sha256(new)
-        os.replace(new, os.path.join(place, "approved",
-                                     entry["sha256"] + ".png"))
-        entries = [old for old in entries if any(
-            old[name] != entry[name] for name in ("title", "screen",
-                                                  "sha256"))]
+        out = io.BytesIO()
+        Image.fromarray(points.astype("uint8")).save(out, "PNG")
+        entry["sha256"] = hashlib.sha256(out.getvalue()).hexdigest()
+        kept = [old for old in entries
+                if not same_question(old, entry, points)]
+        files.update(stored(old) for old in entries if old not in kept)
+        entries = kept
         if yes:
+            os.makedirs(os.path.join(place, "approved"), exist_ok=True)
+            with open(stored(entry) + ".new", "wb") as new:
+                new.write(out.getvalue())
+            os.replace(stored(entry) + ".new", stored(entry))
             entries.append(entry)
             taken += 1
     write_json(path, {"format": 1, "entries": entries})
+    # Only approved pictures stay in the folder "approved".
+    for name in files - {stored(entry) for entry in entries}:
+        if os.path.isfile(name):
+            os.unlink(name)
     return taken
 
 
@@ -292,7 +376,8 @@ def sixty(place=None):
     Right means: the judge finds the wanted screen exactly where the person
     sees it. No failure may pass, and 57 of 60 must be right."""
     base = os.path.join(place or folder(), "sixty")
-    items = read(os.path.join(base, "sixty.json"), {"items": []})["items"]
+    items = read(os.path.join(base, "sixty.json"), {"items": []}, "items",
+                 ("id", "group", "picture", "reference"))["items"]
     if not items:
         return {"state": levels.NOT_JUDGED, "wrong": [],
                 "reason": "no person has labelled the %d screens yet"

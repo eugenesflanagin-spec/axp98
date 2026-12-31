@@ -5,6 +5,8 @@
 NEETAN_AUTO names neetan-auto, with the free test disks. The disks that fail on
 purpose must never reach a good level."""
 
+import io
+import itertools
 import json
 import os
 import shutil
@@ -21,6 +23,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 for folder in ("judge", "disks", "yardstick"):
     sys.path.insert(0, os.path.join(TOP, "tests/pc98", folder))
+
+from contextlib import redirect_stderr, redirect_stdout     # noqa: E402
 
 import build                                                # noqa: E402
 import headless                                             # noqa: E402
@@ -153,6 +157,34 @@ class Pictures(Case):
         self.assertFalse(self.compare(late, title(),
                                       area=(240, 280, 420, 330)).same)
 
+    def test_other_words_are_only_seen_in_their_own_area(self):
+        """A known limit of the judge, see the README."""
+        def letters(draw, x, y, code):
+            for bit in range(7):
+                if code >> bit & 1:
+                    draw.rectangle((x + bit % 2 * 3, y + 2 + bit * 2,
+                                    x + 3 + bit % 2 * 3, y + 3 + bit * 2),
+                                   fill="white")
+        lines = ["%d  One of the many lines of a long text" % n
+                 for n in range(8)]
+        one = self.words(lines + ["Press the space key to start the game"],
+                         letters)
+        two = self.words(lines + ["Bad command or file name. Stop. A>dir"],
+                         letters)
+        self.assertTrue(self.compare(two, one).same)
+        self.assertFalse(self.compare(two, one, area=(0, 128, 640, 144)).same)
+
+    def test_the_shape_inside_a_cell_is_not_seen(self):
+        """A known limit of the judge, see the README: every character is
+        mirrored, or only a grey field of the same brightness."""
+        good = np.asarray(title())
+        cells = good.reshape(25, 16, 80, 8, 3)
+        flat = np.broadcast_to(cells.mean((1, 3), keepdims=True), cells.shape)
+        for other in (cells[:, :, :, ::-1], flat):
+            picture = Image.fromarray(
+                other.reshape(400, 640, 3).round().astype("uint8"))
+            self.assertTrue(self.compare(picture, title()).same)
+
     def test_a_menu_that_opened_is_another_screen(self):
         menu = title()
         draw = ImageDraw.Draw(menu)
@@ -265,6 +297,29 @@ class Levels(Case):
             found = self.states(self.run_of(*pictures, step=step))
             self.assertEqual(found["levels"]["L1"], wanted, (step, wanted))
 
+    def few(self, word="Ready"):
+        """A text screen on which very little is drawn."""
+        picture = BLACK.copy()
+        ImageDraw.Draw(picture).text((8, 8), word, fill=(255, 255, 255))
+        return picture
+
+    def test_a_screen_with_little_text_counts_as_drawn_when_approved(self):
+        """A person said that it is right, so it is drawn."""
+        run = self.run_of(BLACK, self.few(), self.few())
+        self.assertEqual(self.states(run)["levels"]["L1"], F)
+        for more in ({}, {"window": [0, 99]}):
+            found = self.states(run, [self.entry(self.few(), **more)])
+            self.assertEqual((found["level"], found["state"]), ("L3", P))
+        later = [self.entry(title()), self.entry(self.few(), "second")]
+        self.assertEqual(self.states(run, later)["levels"]["L1"], P)
+        # Still for two seconds, and still nothing for another screen.
+        self.assertEqual(self.states(self.run_of(self.few(), BLACK), [
+            self.entry(self.few())])["levels"]["L1"], N)
+        self.assertEqual(self.states(self.run_of(BLACK, BLACK), [
+            self.entry(self.few())])["levels"]["L1"], F)
+        self.assertEqual(self.states(run, [self.entry(title())])
+                         ["levels"]["L1"], F)
+
     def test_time_window(self):
         run = self.run_of(title(), BLACK, BLACK, start=5)
         for window, wanted in ((None, P), ([0, 6], P), ([8, 60], F),
@@ -304,6 +359,14 @@ class Levels(Case):
                                text(9, "PUSH ANY KEY")), P)
         self.assertEqual(state(text(3, "PUSH ANY KEY"), text(9, "A>")), F)
 
+    def test_an_earlier_failure_text_is_told(self):
+        found = self.states(self.run_of(
+            title(), title(), outside=False, events=[
+                HELLO, text(3, "Bad command or file name"), text(9, "")]))
+        self.assertEqual(found["levels"]["L2"], P)
+        self.assertIn("3.0 s", found["reasons"]["L2"])
+        self.assertIn("Bad command", found["reasons"]["L2"])
+
     def test_failure_text_beats_the_title(self):
         found = self.states(self.run_of(
             title(), title(), outside=False,
@@ -332,11 +395,51 @@ class Levels(Case):
         found = self.states(self.run_of(title(), title()), entries, "L4")
         self.assertEqual((found["level"], found["state"]), ("L3", F))
 
+    def test_a_second_picture_that_looks_like_the_title_proves_nothing(self):
+        """The judge would find it on the title screen already."""
+        more = title()
+        ImageDraw.Draw(more).text((260, 330), "ENTER YOUR NAME", fill="white")
+        run = self.run_of(title(), title(), title())
+        entries = [self.entry(title()), self.entry(more, "second")]
+        found = self.states(run, entries, "L4")
+        self.assertEqual((found["level"], found["state"], found["second"]),
+                         ("L3", N, N))
+        self.assertIn("title screen", found["reasons"]["L4"])
+        # With an area around the difference it can be told.
+        area = {"area": (240, 320, 420, 350)}
+        entries[1] = self.entry(more, "second", **area)
+        self.assertEqual(self.states(run, entries, "L4")["state"], F)
+        self.assertEqual(self.states(self.run_of(title(), title(), more),
+                                     entries, "L4")["state"], P)
+
     def test_nothing_above_the_title_counts_without_the_title(self):
         entries = [self.entry(title("QZJ"), "second")]
-        found = self.states(self.run_of(title(), title("QZJ")), entries)
-        self.assertEqual(found["levels"]["L4"], P)
-        self.assertEqual((found["level"], found["state"]), ("L1", N))
+        run = self.run_of(title(), title("QZJ"))
+        for goal in levels.LEVELS[3:]:
+            found = self.states(run, entries, goal)
+            self.assertEqual(found["levels"]["L4"], P)
+            self.assertEqual((found["level"], found["state"]), ("L1", N))
+        ours = self.run_of(
+            title(), title("QZJ"), outside=False, key_at=12, sound_at=4.2,
+            events=[HELLO, {"event": "key-on", "time": 4}])
+        ours["twin"] = self.run_of(title(), title())["pictures"]
+        for goal in ("L4", "L5"):
+            found = self.states(ours, (), goal)
+            self.assertEqual((found["levels"][goal], found["state"]), (P, N))
+
+    def test_state_and_level_never_contradict_each_other(self):
+        """All 6,561 results that the eight levels can have."""
+        for row in itertools.product((P, F, N), repeat=8):
+            states = dict(zip(levels.LEVELS, row))
+            for number, goal in enumerate(levels.LEVELS):
+                level, state = levels.verdict(states, goal)
+                below = row[:number + 1]
+                self.assertEqual(state == F, F in below)
+                good = row[number] == P and F not in below and (
+                    number <= 3 or row[3] == P)
+                self.assertEqual(state == P, good, (row, goal))
+                if good:
+                    self.assertGreaterEqual(level, goal)
 
     def test_sound(self):
         def state(**more):
@@ -360,6 +463,19 @@ class Levels(Case):
         self.assertEqual(self.states(self.run_of(title()), entries)
                          ["levels"]["L6"], N)
 
+    def test_a_disk_change_that_changed_nothing(self):
+        """The approved picture was there before the change, and stayed."""
+        entries = [self.entry(title("QZJ"), "after-change")]
+        def state(*pictures, change_at):
+            return self.states(self.run_of(*pictures, change_at=change_at),
+                               entries)["levels"]["L6"]
+        same, other = title("QZJ"), title()
+        self.assertEqual(state(same, same, same, change_at=12), N)
+        self.assertEqual(state(other, same, change_at=12), P)
+        self.assertEqual(state(same, BLACK, same, change_at=12), P)
+        self.assertEqual(state(same, other, other, change_at=12), F)
+        self.assertEqual(state(same, same, change_at=5), N)  # none before it
+
     def test_saves(self):
         entries = [self.entry(title("QZJ"), "after-load")]
         good = self.run_of(title("QZJ"))
@@ -370,6 +486,10 @@ class Levels(Case):
                 title(), second=second, originals_unchanged=unchanged),
                 entries, "L7")
             self.assertEqual(found["levels"]["L7"], wanted)
+        same = self.states(self.run_of(
+            title(), second=self.run_of(title()), originals_unchanged=True),
+            [self.entry(title()), self.entry(title(), "after-load")], "L7")
+        self.assertEqual(same["levels"]["L7"], N)   # only the title screen
 
     def test_a_reason_for_every_level_is_words(self):
         for reason in self.states(self.run_of(title()))["reasons"].values():
@@ -424,6 +544,9 @@ class Engines(unittest.TestCase):
     def test_lines_that_were_not_judged(self):
         with self.assertRaises(ValueError):
             levels.compare_engines([{"title": "a", "side": "v1"}], "own", "v1")
+        with self.assertRaises(ValueError):
+            levels.compare_engines([{"title": "a", "side": "v1", "levels": {
+                "L1": P, "L3": P}}], "own", "v1")
 
 
 class Private(Case):
@@ -490,6 +613,60 @@ class Store(Private):
             with self.assertRaisesRegex(store.StoreError, "unknown answer"):
                 store.read_answers(page, self.answers(page, **given))
 
+    def files(self):
+        return sorted(os.listdir(os.path.join(self.place, "approved")))
+
+    def test_only_approved_pictures_lie_in_the_folder(self):
+        page = store.load_items(self.proposals([
+            self.item("a"), self.item("b", title("QZJ")),
+            self.item("c", title("UVW"))]))
+        store.approve(page, {"a": True, "b": True, "c": False})
+        self.assertEqual(self.files(), sorted(
+            os.path.basename(entry["file"])
+            for entry in store.approved()["t01"]))
+        self.assertEqual(len(self.files()), 2)
+        # A changed answer takes the picture away again.
+        store.approve(page, {"b": False})
+        entry, = store.approved()["t01"]
+        self.assertEqual(self.files(), [os.path.basename(entry["file"])])
+
+    def test_the_same_answers_twice(self):
+        page = store.load_items(self.proposals([
+            self.item("a"), self.item("b", title("QZJ")),
+            self.item("c", title("UVW"))]))
+        for _ in range(2):
+            self.assertEqual(store.approve(
+                page, {"a": True, "b": True, "c": True}), 3)
+            self.assertEqual(len(store.approved()["t01"]), 3)
+            self.assertEqual(len(self.files()), 3)
+
+    def test_a_picture_that_two_titles_share_stays(self):
+        page = store.load_items(self.proposals([
+            self.item("a"), self.item("b", title=("t02"))]))
+        store.approve(page, {"a": True, "b": True})
+        store.approve(page, {"a": False})
+        self.assertEqual(list(store.approved()), ["t02"])
+
+    def test_a_no_counts_when_the_same_picture_was_packed_otherwise(self):
+        """Another version of zlib writes the same points as other bytes."""
+        page = store.load_items(self.proposals([self.item("a")]))
+        store.approve(page, {"a": True})
+        name, = self.files()
+        folder = os.path.join(self.place, "approved")
+        other = os.path.join(folder, "other.png")
+        with Image.open(os.path.join(folder, name)) as picture:
+            picture.save(other, compress_level=0)
+        os.unlink(os.path.join(folder, name))
+        number = store.sha256(other)
+        os.rename(other, os.path.join(folder, number + ".png"))
+        path = os.path.join(self.place, "approved.json")
+        value = store.read(path)
+        value["entries"][0]["sha256"] = number
+        store.write_json(path, value)
+        self.assertEqual(len(store.approved()["t01"]), 1)
+        store.approve(page, {"a": False})
+        self.assertEqual((store.approved(), self.files()), ({}, []))
+
     def test_an_approved_picture_that_changed_is_an_error(self):
         page = store.load_items(self.proposals([self.item("a")]))
         store.approve(page, {"a": True})
@@ -497,6 +674,62 @@ class Store(Private):
         title("QZJ").save(name)
         with self.assertRaisesRegex(store.StoreError, "missing or changed"):
             store.approved()
+
+    def test_files_of_the_wrong_form_are_told_and_not_a_crash(self):
+        page = store.load_items(self.proposals([self.item("a")]))
+        good = {"format": 1, "page": store.number(page), "answers": {}}
+        path = os.path.join(self.folder, "answers.json")
+        for value in ([1, 2], "yes", None, {**good, "answers": ["a"]},
+                      {**good, "answers": None}, {**good, "answers": {"a": []}},
+                      {key: good[key] for key in ("format", "page")}):
+            with open(path, "w", encoding="utf-8") as out:
+                json.dump(value, out)
+            with self.assertRaises(store.StoreError, msg=value):
+                store.read_answers(page, path)
+        item = self.item("a")
+        page = {"format": 1, "kind": "approve", "name": "x", "items": [item]}
+        def without(key, of):
+            return {name: value for name, value in of.items() if name != key}
+        for value in (
+                [], None, without("items", page), without("name", page),
+                {**page, "items": {}}, {**page, "items": ["a"]},
+                *({**page, "items": [change]} for change in (
+                    without("id", item), without("title", item),
+                    without("picture", item), {**item, "id": 1},
+                    {**item, "picture": 5}, {**item, "area": "0,0,1,1"},
+                    {**item, "area": [1, 2, 3]}, {**item, "area": [9, 0, 3, 9]},
+                    {**item, "leave_out": [1, 2, 3, 4]},
+                    {**item, "crop": [0, 0, 1, "1"]}, {**item, "window": [1]},
+                    {**item, "window": [9, 1]}, {**item, "proposal": 5})),
+                {**page, "kind": "sixty", "items": [
+                    {**item, "group": "good"}]}):
+            path = os.path.join(self.folder, "proposals.json")
+            with open(path, "w", encoding="utf-8") as out:
+                json.dump(value, out)
+            with self.assertRaises(store.StoreError, msg=value):
+                store.load_items(path)
+            with redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(judge.main(["page", path, path + ".html"]), 2)
+            self.assertIn("proposals.json", said.getvalue())
+        for value in ([1], {"entries": [1], "items": [1]},
+                      {"entries": [{}], "items": [{}]}):
+            for name in ("approved.json", "sixty/sixty.json"):
+                store.write_json(os.path.join(self.place, name), value)
+            self.assertRaises(store.StoreError, store.approved)
+            self.assertRaises(store.StoreError, store.sixty)
+
+    def test_the_page_warns_of_a_later_screen_like_the_title(self):
+        more = title()
+        ImageDraw.Draw(more).text((260, 330), "ENTER YOUR NAME", fill="white")
+        path = self.proposals([
+            self.item("a"), self.item("b", more, screen="second"),
+            self.item("c", more, screen="second", area=[240, 320, 420, 350]),
+            self.item("d", more, screen="second", title="t02")])
+        self.assertEqual(store.alike(store.load_items(path)), ["b"])
+        with redirect_stdout(io.StringIO()), \
+                redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(judge.main(["page", path, path + ".html"]), 0)
+        self.assertRegex(said.getvalue(), r"\bb\b.*area")
 
     def test_an_empty_picture_cannot_be_approved(self):
         page = store.load_items(self.proposals([
@@ -741,6 +974,55 @@ class Lines(Private):
             dict(line, proposed={"level": "L3", "by": "a program",
                                  "approved": True})], good=False)
 
+    def test_the_schema_knows_what_passed_means(self):
+        """A line cannot say passed when its own levels say something else."""
+        run = self.run_of(title(), title(), title("QZJ"))
+        entries = [self.entry(title()), self.entry(title("QZJ"), "second")]
+        good = dict(self.line("v1"), **levels.judge(run, entries, "L4"))
+        self.assertEqual((good["state"], good["level"]), (P, "L4"))
+        self.check([good])
+        def change(**states):
+            return dict(good, levels=dict(good["levels"], **states))
+        for line in (dict(good, level=None), dict(good, level="L3"),
+                     dict(good, level="L6"), change(L4=N), change(L3=N),
+                     change(L1=F), dict(change(L3=N), state=N), # but level L4
+                     dict(self.line("v1"), level="L3")):
+            self.check([line], good=False)
+        open_ = dict(self.line("v1"), **levels.judge(run, (), "L4"))
+        self.check([open_, dict(self.line("v1"), **levels.judge(
+            self.run_of(BLACK, BLACK), entries, "L4"))])
+        self.check([dict(open_, state=P)], good=False)
+
+    def test_lines_of_the_wrong_form(self):
+        path = os.path.join(self.folder, "x.jsonl")
+        for line in ("[1]", "5", "{", '{"side": "v1"}', '{"title": "a"}',
+                     '{"title": "a", "side": "v1", "pictures": 5}',
+                     '{"title": "a", "side": "v1", "pictures": [5]}'):
+            with open(path, "w", encoding="utf-8") as out:
+                out.write("\n" + line + "\n")
+            for words in (["lines", path], ["against", path, "own", "v1"]):
+                with redirect_stderr(io.StringIO()) as said:
+                    self.assertEqual(judge.main(words), 2, line)
+                self.assertIn("line 2", said.getvalue())
+
+    def test_a_goal_above_an_open_title_screen(self):
+        """As a person would do it: only a later screen is approved."""
+        page = store.load_items(self.proposals([
+            self.item("a", screen="second")]))
+        store.approve(page, {"a": True})
+        for name in ("n/0005.png", "n/0009.png"):
+            self.save(title(), "work/" + name)
+        path = self.results(self.line("v1", "n/0005.png", "n/0009.png"))
+        out = os.path.join(self.folder, "judged.jsonl")
+        with redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(judge.main(["lines", path, "--goal", "L4",
+                                         "--out", out]), 0)
+        self.assertIn("not judged, level L1; no approved picture (title)",
+                      said.getvalue())
+        line, = judge.read_lines(out)
+        self.assertEqual((line["state"], line["levels"]["L4"]), (N, P))
+        self.check([line])
+
     def test_the_yardstick_writes_such_lines(self):
         import yardstick
         work = os.path.join(self.folder, "work")
@@ -767,15 +1049,18 @@ class WithDisks(Case):
     """The free test disks in neetan-auto. It tells neither stops nor resets,
     so the disks that fail are found by what they show."""
 
-    def play(self, name, events):
+    def play(self, name, events, kind="floppy"):
         work = tempfile.mkdtemp(dir=self.folder)
         build.build(work, [name])
         with open(os.path.join(TOP, "tests/pc98/yardstick/yard.scm"),
                   encoding="utf-8") as source:
             script = source.read()
         with open(os.path.join(work, "run.scm"), "w", encoding="utf-8") as out:
-            out.write(script + "(yard 'floppy '((boot-device . fdd1) (media . "
-                      "((floppy 0 \"%s.hdm\")))) '(%s))\n" % (name, events))
+            out.write(script + "(yard '%s '((boot-device . %s) (media . "
+                      "((%s 0 \"%s\")))) '(%s))\n" % (
+                          kind, *(("fdd1", "floppy") if kind == "floppy" else
+                                  ("hdd1", "hdd")), build.file_name(name),
+                          events))
         code = subprocess.run(
             [RUNNER, "run", os.path.join(work, "run.scm"), "--artifacts",
              os.path.join(work, "out"), "--", "normal"],
@@ -787,6 +1072,18 @@ class WithDisks(Case):
         return judge.evidence(
             {"side": "neetan", "ended": code, "pictures": names},
             os.path.join(work, "out"), {})
+
+    def test_the_other_disks_can_be_approved_and_judged(self):
+        """They show text only, less than L1 asks for by itself."""
+        for name in ("input", "sound", "drives-a", "hard-310"):
+            with self.subTest(name):
+                run = self.play(name, "(5 shot) (8 shot)", kind="sasi"
+                                if name.startswith("hard") else "floppy")
+                self.assertEqual(levels.judge(run)["levels"]["L1"], F)
+                found = levels.judge(run, [{
+                    "screen": "title", "file": run["pictures"][0]["file"]}])
+                self.assertEqual((found["level"], found["state"]), ("L3", P),
+                                 found["reasons"])
 
     def test_text_disk_reaches_l4_and_no_fault_reaches_l3(self):
         shots = "(4 shot) (7 shot) %s (9 shot)"

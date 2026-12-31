@@ -45,8 +45,26 @@ def _named_area(text):
 
 
 def read_lines(path):
+    """The result lines of a file. Only what the judge itself uses is checked;
+    result.schema.json describes the rest."""
+    lines = []
     with open(path, encoding="utf-8") as source:
-        return [json.loads(line) for line in source if line.strip()]
+        for number, text in enumerate(source, 1):
+            if not text.strip():
+                continue
+            try:
+                line = json.loads(text)
+            except ValueError as error:
+                line = error
+            if not isinstance(line, dict) or not all(
+                    isinstance(line.get(name), str)
+                    for name in ("title", "side")) or not all(
+                        isinstance(name, str) for name in
+                        store.a_list(line.get("pictures") or [], [0])):
+                raise store.StoreError("%s, line %d: this is no result line"
+                                       % (path, number))
+            lines.append(line)
+    return lines
 
 
 def second_of(path):
@@ -131,7 +149,8 @@ def _lines(args):
         print("%s %s %s: %s, level %s; %s" % (
             line["side"], line["title"],
             (line.get("settings") or {}).get("speed", ""), line["state"],
-            line["level"], line["reasons"][args.goal]))
+            line["level"], line["reasons"][levels.decides(
+                line["levels"], args.goal)]))
     if out:
         store.write(out, "".join(json.dumps(
             line, ensure_ascii=False, sort_keys=True) + "\n"
@@ -152,8 +171,12 @@ def _against(args):
 
 
 def _page(args):
-    store.make_page(store.load_items(args.proposals),
-                    os.path.abspath(args.page))
+    page = store.load_items(args.proposals)
+    store.make_page(page, os.path.abspath(args.page))
+    for name in store.alike(page):
+        print("%s: the judge cannot tell this later screen from the title "
+              "screen, so it will never count. Give it an area around the "
+              "difference." % name, file=sys.stderr)
     print("Open this page, answer, and press the button:", args.page)
     return 0
 

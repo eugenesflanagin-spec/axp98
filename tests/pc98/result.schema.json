@@ -248,7 +248,7 @@
       ]
     },
     "state": {
-      "description": "Against the goal. Without a goal: not judged.",
+      "description": "Against the goal. Without a goal: not judged. With a goal above L3 also not judged while the title screen itself is open.",
       "enum": [
         "passed",
         "failed",
@@ -344,7 +344,7 @@
       }
     },
     "proposed": {
-      "description": "What a program or an AI thinks. It never counts as a result.",
+      "description": "What a program thinks. It never counts as a result.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -409,9 +409,34 @@
           "levels"
         ]
       }
-    }
+    },
+    {
+      "$comment": "A line cannot claim more than its own levels say. The next eight rules: a level needs its own state passed and no failed one below it, and above L3 the title screen itself. The last eight: passed needs at least the level of the goal."
+    },
+    {"if": {"properties": {"level": {"const": "L0"}}}, "then": {"required": ["goal", "levels"], "properties": {"levels": {"properties": {"L0": {"const": "passed"}}}}}},
+    {"if": {"properties": {"level": {"const": "L1"}}}, "then": {"required": ["goal", "levels"], "properties": {"levels": {"properties": {"L0": {"$ref": "#/$defs/open"}, "L1": {"const": "passed"}}}}}},
+    {"if": {"properties": {"level": {"const": "L2"}}}, "then": {"required": ["goal", "levels"], "properties": {"levels": {"properties": {"L0": {"$ref": "#/$defs/open"}, "L1": {"$ref": "#/$defs/open"}, "L2": {"const": "passed"}}}}}},
+    {"if": {"properties": {"level": {"const": "L3"}}}, "then": {"required": ["goal", "levels"], "properties": {"levels": {"properties": {"L0": {"$ref": "#/$defs/open"}, "L1": {"$ref": "#/$defs/open"}, "L2": {"$ref": "#/$defs/open"}, "L3": {"const": "passed"}}}}}},
+    {"if": {"properties": {"level": {"const": "L4"}}}, "then": {"required": ["goal", "levels"], "properties": {"levels": {"properties": {"L0": {"$ref": "#/$defs/open"}, "L1": {"$ref": "#/$defs/open"}, "L2": {"$ref": "#/$defs/open"}, "L3": {"const": "passed"}, "L4": {"const": "passed"}}}}}},
+    {"if": {"properties": {"level": {"const": "L5"}}}, "then": {"required": ["goal", "levels"], "properties": {"levels": {"properties": {"L0": {"$ref": "#/$defs/open"}, "L1": {"$ref": "#/$defs/open"}, "L2": {"$ref": "#/$defs/open"}, "L3": {"const": "passed"}, "L4": {"$ref": "#/$defs/open"}, "L5": {"const": "passed"}}}}}},
+    {"if": {"properties": {"level": {"const": "L6"}}}, "then": {"required": ["goal", "levels"], "properties": {"levels": {"properties": {"L0": {"$ref": "#/$defs/open"}, "L1": {"$ref": "#/$defs/open"}, "L2": {"$ref": "#/$defs/open"}, "L3": {"const": "passed"}, "L4": {"$ref": "#/$defs/open"}, "L5": {"$ref": "#/$defs/open"}, "L6": {"const": "passed"}}}}}},
+    {"if": {"properties": {"level": {"const": "L7"}}}, "then": {"required": ["goal", "levels"], "properties": {"levels": {"properties": {"L0": {"$ref": "#/$defs/open"}, "L1": {"$ref": "#/$defs/open"}, "L2": {"$ref": "#/$defs/open"}, "L3": {"const": "passed"}, "L4": {"$ref": "#/$defs/open"}, "L5": {"$ref": "#/$defs/open"}, "L6": {"$ref": "#/$defs/open"}, "L7": {"const": "passed"}}}}}},
+    {"if": {"required": ["goal"], "properties": {"goal": {"const": "L0"}, "state": {"const": "passed"}}}, "then": {"properties": {"level": {"enum": ["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7"]}, "levels": {"properties": {"L0": {"const": "passed"}}}}}},
+    {"if": {"required": ["goal"], "properties": {"goal": {"const": "L1"}, "state": {"const": "passed"}}}, "then": {"properties": {"level": {"enum": ["L1", "L2", "L3", "L4", "L5", "L6", "L7"]}, "levels": {"properties": {"L1": {"const": "passed"}}}}}},
+    {"if": {"required": ["goal"], "properties": {"goal": {"const": "L2"}, "state": {"const": "passed"}}}, "then": {"properties": {"level": {"enum": ["L2", "L3", "L4", "L5", "L6", "L7"]}, "levels": {"properties": {"L2": {"const": "passed"}}}}}},
+    {"if": {"required": ["goal"], "properties": {"goal": {"const": "L3"}, "state": {"const": "passed"}}}, "then": {"properties": {"level": {"enum": ["L3", "L4", "L5", "L6", "L7"]}, "levels": {"properties": {"L3": {"const": "passed"}}}}}},
+    {"if": {"required": ["goal"], "properties": {"goal": {"const": "L4"}, "state": {"const": "passed"}}}, "then": {"properties": {"level": {"enum": ["L4", "L5", "L6", "L7"]}, "levels": {"properties": {"L4": {"const": "passed"}}}}}},
+    {"if": {"required": ["goal"], "properties": {"goal": {"const": "L5"}, "state": {"const": "passed"}}}, "then": {"properties": {"level": {"enum": ["L5", "L6", "L7"]}, "levels": {"properties": {"L5": {"const": "passed"}}}}}},
+    {"if": {"required": ["goal"], "properties": {"goal": {"const": "L6"}, "state": {"const": "passed"}}}, "then": {"properties": {"level": {"enum": ["L6", "L7"]}, "levels": {"properties": {"L6": {"const": "passed"}}}}}},
+    {"if": {"required": ["goal"], "properties": {"goal": {"const": "L7"}, "state": {"const": "passed"}}}, "then": {"properties": {"level": {"enum": ["L7"]}, "levels": {"properties": {"L7": {"const": "passed"}}}}}}
   ],
   "$defs": {
+    "open": {
+      "enum": [
+        "passed",
+        "not judged"
+      ]
+    },
     "state": {
       "enum": [
         "passed",
