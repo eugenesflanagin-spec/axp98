@@ -6,7 +6,7 @@ axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later
 Usually started as m03.sh, m04.sh, ... See README.md for the settings, the format and the meaning of the exit code:
 0 passed, 1 failed, 77 skipped (nothing failed, but the milestone is not shown completely).
 """
-import argparse, datetime, json, math, os, re, subprocess, sys, time
+import argparse, contextlib, datetime, fcntl, json, math, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TITLES = {'m00': 'Interfaces are frozen, the engine is tested', 'm03': 'The real Alpha DLLs start a program', 'm04': 'Original console programs in Wine',
@@ -39,6 +39,18 @@ def scripts():
     """commit of these scripts and of the box, or None outside of a git tree; are they changed?"""
     commit = git('rev-parse', 'HEAD') or None
     return commit, bool(commit) and bool(git('status', '--porcelain', '--', HERE, HERE + '/../box'))
+
+
+@contextlib.contextmanager
+def heavy():
+    """one heavy command at a time: waits for the lock file that AXP98_LOCK names, like prepare.sh"""
+    name = os.environ.get('AXP98_LOCK')
+    if not name:
+        yield
+        return
+    with open(name, 'a') as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
 
 
 def main():
@@ -78,10 +90,11 @@ def main():
         box += ['--env', 'AXP98_PLANT=' + a.plant]
     if trial:
         box += ['--env', 'AXP98_TRIAL=1']
-    started = datetime.datetime.now(datetime.timezone.utc)
-    t = time.monotonic()
-    code = subprocess.call(box + ['python3', '-B', '/accept/inbox.py', m], stdin=subprocess.DEVNULL)
-    seconds = round(time.monotonic() - t, 1)
+    with heavy():
+        started = datetime.datetime.now(datetime.timezone.utc)
+        t = time.monotonic()
+        code = subprocess.call(box + ['python3', '-B', '/accept/inbox.py', m], stdin=subprocess.DEVNULL)
+        seconds = round(time.monotonic() - t, 1)
 
     checks, values, inputs, pictures, complete = [], {}, [], {}, False
     for line in (read(log) or '').splitlines():

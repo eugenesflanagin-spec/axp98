@@ -29,7 +29,7 @@ export AXP98_PROGRAMS=/path/to/unpacked/discs # your own Alpha programs, only re
 | `m04.sh` | every Alpha program without relocations | from the header of each file |
 | `m07.sh` | `winver.exe` of Windows 2000 | Alpha program with version 5.0; the newest one |
 
-`AXP98_CAPPED` can name a program that limits memory and time, `AXP98_LOCK` a lock file for heavy commands, `JOBS` the compile jobs.
+`AXP98_CAPPED` can name a program that limits memory and time. `AXP98_LOCK` can name a lock file: `prepare.sh` and the milestone scripts then wait until no other command holds it. Do not start them with `flock` and the same file as well, because they would wait for themselves. `JOBS` is the number of compile jobs.
 
 Needed: bubblewrap, Python 3 with Pillow, Xvfb, metacity, xdotool, xprop, xclip, fontconfig, ImageMagick, 7z, what Wine needs to compile, and for M0 qemu-alpha.
 

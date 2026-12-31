@@ -4,7 +4,7 @@ for programs on the user's discs, and the comparison of pictures. The programs i
 
 axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """
-import json, os, shutil, struct, subprocess, sys, tempfile, unittest
+import fcntl, json, os, shutil, struct, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ALPHA, I386, ALPHA64 = 0x184, 0x14c, 0x284
@@ -66,6 +66,21 @@ class AcceptTest(unittest.TestCase):
         # the script fails, because there is no Wine here; but it was started
         p = self.accept('m03', '--out', self.tmp + '/out', AXP98_CLICK_MINUTES='0.5', AXP98_THREAD_ROUNDS='1')
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+
+    def test_waits_for_the_lock(self):
+        lock, result = self.tmp + '/lock', self.tmp + '/out/m03.json'
+        command = [sys.executable, '-B', HERE + '/accept.py', 'm03', '--out', self.tmp + '/out']
+        with open(lock, 'w') as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            p = subprocess.Popen(command, env=dict(self.env, AXP98_LOCK=lock), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(p.kill)
+            with self.assertRaises(subprocess.TimeoutExpired, msg='it did not wait'):
+                p.wait(5)                             # without a lock it ends in about a second here
+            self.assertFalse(os.path.exists(result))
+        self.assertEqual(p.wait(60), 1)               # started, and failed without Wine
+        self.assertTrue(os.path.exists(result))
+        with open(lock, 'w') as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)      # given back
 
     # --- places
     def test_a_trial_leaves_the_real_results_alone(self):
