@@ -4,7 +4,8 @@
 axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 
 Needs what the milestones need (README.md). For every planted fault the script has to end with 1, and exactly the named
-checks have to fail. Without the user's programs it has to end with 77, or with 1 where our own part fails.
+checks have to fail. Without the user's programs it has to end with 77, or with 1 where our own part fails. All runs are
+trials: the stored results and their pictures stay as they are. AXP98_CLICK_MINUTES=0.2 makes it shorter.
 """
 import json, os, subprocess, sys, tempfile
 
@@ -44,14 +45,18 @@ def run(m, *args, **env):
 
 
 wanted = sys.argv[1:]
+known = {}
 for m, plant, expected, what in PLANTS:
     if wanted and m not in wanted:
         continue
     # which checks fail without a planted fault? They do not count here.
-    code, r = run(m)
-    known = {c['id'] for c in r['checks'] if c['result'] == 'failed'}
+    if m not in known:
+        code, r = run(m)
+        known[m] = {c['id'] for c in r['checks'] if c['result'] == 'failed'}
+        print('     %s without a planted fault -> exit %d, %s%s' % (
+            m, code, r.get('counts'), ', failed: ' + ', '.join(sorted(known[m])) if known[m] else ''), flush=True)
     code, r = run(m, '--plant', plant)
-    failed = {c['id'] for c in r['checks'] if c['result'] == 'failed'} - known
+    failed = {c['id'] for c in r['checks'] if c['result'] == 'failed'} - known[m]
     report(code == 1 and r['result'] == 'failed' and failed == expected, '%s, planted: %s -> exit %d, failed: %s%s' % (
         m, what, code, ', '.join(sorted(failed)) or 'nothing', '' if failed == expected else '; expected: ' + ', '.join(sorted(expected))))
 if not wanted or 'm04' in wanted:
