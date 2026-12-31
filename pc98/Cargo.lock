@@ -21,8 +21,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "pc98-present"
+version = "0.1.0"
+dependencies = [
+ "sdl3",
+]
+
+[[package]]
 name = "pc98-store"
 version = "0.1.0"
 dependencies = [
  "pc98-contract",
 ]
+
+[[package]]
+name = "pc98play"
+version = "0.1.0"
+dependencies = [
+ "pc98-contract",
+ "pc98-present",
+]
+
+[[package]]
+name = "sdl3"
+version = "0.1.0"
+dependencies = [
+ "sdl3-sys",
+]
+
+[[package]]
+name = "sdl3-sys"
+version = "0.7.4+SDL-3.4.22"

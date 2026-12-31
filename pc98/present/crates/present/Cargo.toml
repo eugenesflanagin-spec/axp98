@@ -1,0 +1,12 @@
+[package]
+name = "pc98-present"
+version = "0.1.0"
+description = "Shows pictures in a window: with the graphics card, with OpenGL or with the processor"
+publish = false
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sdl3.workspace = true
