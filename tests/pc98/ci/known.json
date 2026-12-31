@@ -1,0 +1,455 @@
+{
+ "format": 1,
+ "source": "Neetan, Copyright (c) Nils Hasenbanck, BSD-3-Clause, https://github.com/neetandev/neetan, commit fe9cca4736f3090c93dc55ef7bda036915142ae6",
+ "made_by": "make_known.py",
+ "original_roms": [
+  {
+   "name": "F_URM01",
+   "size": 16384,
+   "blake3": "cbac44179293aa4ad530c72fa19f2e3ac8278f3e6816a8691db82fa81d82e11c"
+  },
+  {
+   "name": "F_URM02",
+   "size": 16384,
+   "blake3": "e2717e5f6145218f2ddfa53d57c51df4da117b3b97ce044f81e90032bda4db69"
+  },
+  {
+   "name": "F_URM03",
+   "size": 16384,
+   "blake3": "a3ae6097b2203e5a5434dedb83f3eaeb9417551649e96af0e07cae1b8e8d4a7f"
+  },
+  {
+   "name": "F_URM04",
+   "size": 16384,
+   "blake3": "6b171375a77c20d515babda27c6189be6c5caa32c84825b003e616932c2d99bb"
+  },
+  {
+   "name": "F_URM05",
+   "size": 16384,
+   "blake3": "76f8963dd66a65b05b862f6193a8bd05b2ce64b4c388394136544a297bcc2757"
+  },
+  {
+   "name": "F_URM06",
+   "size": 16384,
+   "blake3": "8c14048b85a320340a07a44fadb1d54b04fa3da50e38f36ed19ae2cc1870886f"
+  },
+  {
+   "name": "VM_CPU_1A",
+   "size": 16384,
+   "blake3": "eb16e6050452c218497e6cf28591e8c049cca0a313bb5d9b8f30e2b22a58a939"
+  },
+  {
+   "name": "VM_CPU_2A",
+   "size": 32768,
+   "blake3": "f8b7cda3cf40c9feca6899cc1045cdd65cd85a90511560eace8028253e1ce1f3"
+  },
+  {
+   "name": "VM_CPU_3A",
+   "size": 32768,
+   "blake3": "13218482d54793a10a25ea712a5be362d1d490c568c3e0228939af3f2c244b9c"
+  },
+  {
+   "name": "VM_CPU_4A",
+   "size": 16384,
+   "blake3": "00b3558c12b28dff9ab823354b289ad559c59d3695e80c1586f07e23890d45a6"
+  },
+  {
+   "name": "VX_YLL01",
+   "size": 32768,
+   "blake3": "04de20aabdf46d943cd5148e4bbfdd7ba843fe19d8fec7afbaa48630f6887e52"
+  },
+  {
+   "name": "VX_YLL02",
+   "size": 32768,
+   "blake3": "3de5476a72aadd3e32870f3525bc4fc945e941f8c3cfe81aeb0fd73c955294ee"
+  },
+  {
+   "name": "VX_YLL03",
+   "size": 32768,
+   "blake3": "05e3220b53a61c9325ceb694629bddc20c593dbf2218ee78a9e5635e8a7bf5f6"
+  },
+  {
+   "name": "VX_YLL04",
+   "size": 32768,
+   "blake3": "a0f6e1e87afa336c21648f972c96e20ea88dda792a1fc3d0acf26d8c50546158"
+  },
+  {
+   "name": "RS_ITF",
+   "size": 32768,
+   "blake3": "c1881b44dc07a7f20ceff00a24fe4467a933fd2c94e64213c9a8526d60e4d3d1"
+  },
+  {
+   "name": "RS_BIOS",
+   "size": 98304,
+   "blake3": "ac5b46fbec4a5ac6b3185066d86af8e3d76cd1b66955301dad3cae8736b31f2d"
+  },
+  {
+   "name": "AS_MVS0100",
+   "size": 524288,
+   "blake3": "ea2e04827a23ccf4b8263464650b4b934dc6a1c80408f77c64503d0910a3b9d3"
+  },
+  {
+   "name": "AP2_PHD0104",
+   "size": 524288,
+   "blake3": "f33da6dcb79e9e7e1ef30160070a6249041864485b16ce238aee9e3c216c60e4"
+  },
+  {
+   "name": "AP2_PHD0102",
+   "size": 524288,
+   "blake3": "48e7851ebbba7a8fa99673eb5a5cbee5a306e3f3edaf652f01f1c3d2cdd2faef"
+  },
+  {
+   "name": "ASSEMBLED_BIOS_F",
+   "size": 196608,
+   "blake3": "5587b89b968b005e81ea2bb4c2ef6fc762154d589e627920e3d9be9cd3e01b06"
+  },
+  {
+   "name": "ASSEMBLED_BIOS_VM",
+   "size": 196608,
+   "blake3": "4377eeba8410c57f9a313ed2d24cd929cbfb7cac40244d5c6cafd1a27bf3495e"
+  },
+  {
+   "name": "ASSEMBLED_BIOS_VX",
+   "size": 196608,
+   "blake3": "89ff271aa046bb6428761cdc3ec92d82e87350c5a4941974293c5b7fe2238aed"
+  },
+  {
+   "name": "ASSEMBLED_BIOS_RA",
+   "size": 196608,
+   "blake3": "f18e91e8097661efe4543f30558383a02021047acfaa6d0a78e06d025094aa5e"
+  },
+  {
+   "name": "FONT_RS",
+   "size": 288768,
+   "blake3": "4b6f751f34e633e072ded2a109c25ddb90ac70350792dc55914a4cefa4dbe005"
+  },
+  {
+   "name": "FONT_UX",
+   "size": 288768,
+   "blake3": "3c1efa858b80fc11bb7482bdc5e15004dd9a015d7d22d48159cd43ed63f540dc"
+  },
+  {
+   "name": "FONT_AS",
+   "size": 288768,
+   "blake3": "a567134a3d5c2a215b9573ee07b5204fff243631052e7a40be340e863aff8eef"
+  },
+  {
+   "name": "FONT_AP2",
+   "size": 288768,
+   "blake3": "7fb96af345c33f9bd7be5c22f75c650ac41da9b543ca5f9ca7b3d3906f2abb40"
+  },
+  {
+   "name": "FONT_CE2",
+   "size": 288768,
+   "blake3": "b38096265c76cf9f54cb47df905cfb6c8b4d4f27019a04835bbc3dc8782d33e1"
+  },
+  {
+   "name": "SOUND_DIGEST",
+   "size": 16384,
+   "blake3": "93816a6e42ed9a10135af634ed500e10b1d266e0b4158d3f8471910609255e24"
+  }
+ ],
+ "files": {
+  "f27d97c95239b6631fd871da91fc70ef53453abd154011295c1bca6c9749db2e": "neetan-font",
+  "3cbe0e9257fb93d9c1c4414ac7fc38841d3d374932b3d0f35a7afe586887c97f": "neetan-font",
+  "320072de0cb46bd1e7868a0348b52766525c505cdaf12848a03d6b53cd32604b": "neetan-font",
+  "be0081539380be7e822e77c3f49c4a276b5158b22a98f938cba98ffc2f0572fc": "neetan-font",
+  "3994fcb402c336a2bc8684ddf1428e1c40edd86948b72c43ac50b668a527ce11": "neetan-font",
+  "c9d73601b04353cd282d070c4331c3cdb2256f3f951ed9976416eabec56224c8": "neetan-font",
+  "948702dd110f3cb68ee9b276d0f78352ec113f3d670191873e00cfe491cbb9c2": "neetan-font",
+  "59f763414d60ccbd445dfaa9cfaae6f2629fc9c76662062002ee81ee61a44f76": "neetan-font",
+  "fcad3167c0d1c8066d131eb681a3016272a755911647fbaab6bb7ec34641ce0d": "neetan-font",
+  "a45faaf40c827feb211782fba7131c6c0244c7b585aa3ea4e4f2674e65ccfff5": "neetan-font",
+  "7946c7492d12f07b8a6a82500ea27afb23a911addddd5d841f80d6ae7a83f363": "neetan-drums",
+  "7786b3c883e18fd106a0b3a9b1e3c2252281f66239d5866f382f60f05bc6ec6e": "neetan-drums",
+  "9c72936066ba75e744ab8d4f1205d5f9dbc58756600f72f22a659fdfee3d864e": "neetan-drums"
+ },
+ "windows": {
+  "f-bios-bytes": [
+   {
+    "first": "b1",
+    "length": 7,
+    "sha256": "afc0cd252c93021f2f9607c8e56de05f17c5da064c7bc434ed0f1a89ad6e9494"
+   },
+   {
+    "first": "b4",
+    "length": 16,
+    "sha256": "e6de211e2ed6a983f48ba2dc5688dc62bc293e19127733c8bc5d66c14665b87f"
+   },
+   {
+    "first": "ca",
+    "length": 16,
+    "sha256": "23ba273ceb9b402251aab05a77c920187459b97ef2e81011b6379ab29a81c0b3"
+   },
+   {
+    "first": "f0",
+    "length": 16,
+    "sha256": "a8a926e25a741b419cf805bfa0ae084ea17a80920482cd48451fd70e7c95cb07"
+   },
+   {
+    "first": "6d",
+    "length": 8,
+    "sha256": "493da1c24f51b2d9402608bdce241eb74eebef22be357de4c05db5300efd2979"
+   },
+   {
+    "first": "46",
+    "length": 16,
+    "sha256": "bc5000ba0c6bb55429bcc7b3039ed060ddd6aa92278f8e9dea1d4da1e585e705"
+   },
+   {
+    "first": "c3",
+    "length": 16,
+    "sha256": "e9221b2a8074ed86a80b633c9b8b22758c7b9e34f7f631b5d038cac7066b4de8"
+   },
+   {
+    "first": "fc",
+    "length": 16,
+    "sha256": "ed0f69513467202e411ba4f659caaa584b8eb1673252c6164426505fcc374725"
+   }
+  ],
+  "neetan-font": [
+   {
+    "first": "003f",
+    "length": 64,
+    "sha256": "a1ef9a8eec3a3521a9689d2ed0992f40d91cebe8596a41b323848e99cbee076d"
+   },
+   {
+    "first": "1010",
+    "length": 64,
+    "sha256": "67c3eb3d9b409275465f9a6b57f4cffaf36b5afc96edd9b08afe06adaa7d1f64"
+   },
+   {
+    "first": "234a",
+    "length": 64,
+    "sha256": "0c5c7de3cf3d0484c90088269ab2f09033a8c240d22d4a54b5e5818d45622b60"
+   },
+   {
+    "first": "2112",
+    "length": 64,
+    "sha256": "4f2cf8237c4a1b830c8377dd4a08c1ceed70b416a93f6aed5b69137908b30a51"
+   },
+   {
+    "first": "1010",
+    "length": 64,
+    "sha256": "0f83652abd742a7c2022adb9d4d13962dbe62682238d6351bee5fa7f68e0fa6f"
+   },
+   {
+    "first": "1010",
+    "length": 64,
+    "sha256": "920e22b072196df02448f4910c609b82cee647a2217f345632f62778a7e50462"
+   },
+   {
+    "first": "027f",
+    "length": 64,
+    "sha256": "113419fb8c91068a93cfeb473366d7860c5697b7f6b6c2038be6f2ee6d1acb02"
+   },
+   {
+    "first": "1010",
+    "length": 64,
+    "sha256": "38aba04b555d35b4d94a974d67ea302d3cbb980bcef99ff5094afd3f2b023f06"
+   },
+   {
+    "first": "3803",
+    "length": 64,
+    "sha256": "45b7dbb524e08b41b37ca0dda7e43b72badd7751ee7ae53d44e8bf961dff50a3"
+   },
+   {
+    "first": "1010",
+    "length": 64,
+    "sha256": "56d265eaeabf8799fef6b579ab550a7cb41b423e6eea4ea0dd9b788d42c336dd"
+   },
+   {
+    "first": "4320",
+    "length": 64,
+    "sha256": "d8e187bbaff0ae915cc0e6af6773a9ca577c3f7438479cf7fa8d2b167b1face8"
+   },
+   {
+    "first": "0c70",
+    "length": 64,
+    "sha256": "60ea6750ec7a95c105d2da403494f0e1d399e852dd425918579f6c9cd270a8fc"
+   },
+   {
+    "first": "007b",
+    "length": 64,
+    "sha256": "873578ab17eeea78cdbaac53c6ab6919a0064b409143eb5a97efe490a12f1a99"
+   },
+   {
+    "first": "001f",
+    "length": 64,
+    "sha256": "8b093bf9633a73734a6ab526fb5dddfb8328b4e66b6ebbcb0a92076504e942c1"
+   },
+   {
+    "first": "0106",
+    "length": 64,
+    "sha256": "bc29e6d0d79152cbd157711ba053a168b1c76f2743eec646191d43aabc92c3a6"
+   },
+   {
+    "first": "2020",
+    "length": 64,
+    "sha256": "458f3ad4b0321323454ddde32aba411d4a6d8a01e2ba664822131293d59efdae"
+   },
+   {
+    "first": "0020",
+    "length": 64,
+    "sha256": "896bb7cf0313332300714e61305f65d1b11eb90a0c3332a6ce3b551f37acaad9"
+   },
+   {
+    "first": "0404",
+    "length": 64,
+    "sha256": "0e7c0425df46773b84c645e67527bb83dfe687319bbe49b908c040fed1c6e7a6"
+   },
+   {
+    "first": "1010",
+    "length": 64,
+    "sha256": "10c2fa8b0a6a4d2eed69c5849093f06739491f5f082a6d7d1f1027d627b00329"
+   },
+   {
+    "first": "0424",
+    "length": 64,
+    "sha256": "fdfb50d1cfac3aa9bbe831ebdd857ec4cbe46ddaece0a4bec5ea8ce263a53eb3"
+   },
+   {
+    "first": "0849",
+    "length": 64,
+    "sha256": "947a444a622b5b83a1280f301dfd6387badfd7d88a4071e8e7ed4ad7c79f40ae"
+   },
+   {
+    "first": "1110",
+    "length": 64,
+    "sha256": "648685e29b12f1b6c745e71462d958569ef8d3ecd16b16e4810c9fc6a88e7cab"
+   },
+   {
+    "first": "1011",
+    "length": 64,
+    "sha256": "109c616d1c9dd6cc9f2e7d119e66ab61d5e0df18b213fe3029b3394b23d9e595"
+   },
+   {
+    "first": "003b",
+    "length": 64,
+    "sha256": "8548f3d4e5259326aa64709849ae0a132f6d9b092d54839514d46b55bb67e8a2"
+   },
+   {
+    "first": "1010",
+    "length": 64,
+    "sha256": "7098e28815ee0736193ae4c678efbf2b6b5c1debbdaa0d84500fd6e782811908"
+   },
+   {
+    "first": "007d",
+    "length": 64,
+    "sha256": "9448ec023f334490fe6d6b9a89fbe931bd1a3dc8ef3cd3760ac629e57998d205"
+   },
+   {
+    "first": "2148",
+    "length": 64,
+    "sha256": "0e94b3ecbff87a9a4be2ffea71f551ff5459402ab9f6e6bcbb9d8c3ec913599c"
+   },
+   {
+    "first": "0814",
+    "length": 64,
+    "sha256": "6f75f4c23cb0b12f584a6d79f2c878216913b9296fba6f78cf60ca12def8d65a"
+   },
+   {
+    "first": "0a31",
+    "length": 64,
+    "sha256": "c0acfd4ca4eeac200be8f7019c60ac2b96fff088275d099e132c3280e9233c44"
+   },
+   {
+    "first": "ffff",
+    "length": 64,
+    "sha256": "a5de9b714accd8afaaabf1cbd6e1014c9d07ff95c2ae154d91ec68485b31e7b5"
+   },
+   {
+    "first": "127f",
+    "length": 64,
+    "sha256": "3b828ea73610328c304478731a05f3b12e9712320274214981e12cfeddcaf885"
+   },
+   {
+    "first": "0814",
+    "length": 64,
+    "sha256": "6c0d302c7f043dde174ebd92a4674e2fb2fcd83a8d206399a0e79aad158a2f82"
+   }
+  ],
+  "neetan-drums": [
+   {
+    "first": "4618",
+    "length": 32,
+    "sha256": "01812a48230c55f8bff88af7116f6f6cb46430cd99e3dfd4614573f88f2d754e"
+   },
+   {
+    "first": "21da",
+    "length": 32,
+    "sha256": "1824787241ec79bd6b2cc238bee88059cc62fff9f59fedbb70f7f5d1b9074e11"
+   },
+   {
+    "first": "32e0",
+    "length": 32,
+    "sha256": "8c349464e562055a13b918a45f11a3a69c62228b3ed6316bcf1bad37747a5731"
+   },
+   {
+    "first": "1039",
+    "length": 32,
+    "sha256": "525a23a4f247b08de155bd96bab274886f898c99183e8fc3ddd0e5f08483a038"
+   },
+   {
+    "first": "c004",
+    "length": 32,
+    "sha256": "bc99206b056b2fca4fede21cb9d27cf7aa5e8bc3d4a631003faf2124128e4481"
+   },
+   {
+    "first": "a7b0",
+    "length": 32,
+    "sha256": "3e47ce6af7dafce88cffedfe05da8af7276d71dd361e08d100bf485e794ba811"
+   },
+   {
+    "first": "5a19",
+    "length": 32,
+    "sha256": "82d34d72ebaae9ba3000dfe3de5fc981adfea825ee8b4d7489bea7f12ebb9f26"
+   },
+   {
+    "first": "92a1",
+    "length": 32,
+    "sha256": "07a6adb9d3e29b3c2cd0392e4de2b3583d2617e81aea174be7be79a3abf82524"
+   },
+   {
+    "first": "2901",
+    "length": 32,
+    "sha256": "bb6f5e3191a09288cf96d0a109d6002f74d1730ce11e8b33cbc6dff0ee619674"
+   },
+   {
+    "first": "a18f",
+    "length": 32,
+    "sha256": "d345eba897263b45160cae559e70f79959b27ee0dfe3258c3109977401d5cd85"
+   },
+   {
+    "first": "a500",
+    "length": 32,
+    "sha256": "cc089600d68db083bc966396d033f7f7d820a7263f246d0050880ffa1396379e"
+   },
+   {
+    "first": "48d9",
+    "length": 32,
+    "sha256": "ef22b42447813457e9e823f2c6f04e00fffd4d64083c99276c1fdc815fe3065e"
+   },
+   {
+    "first": "8b28",
+    "length": 32,
+    "sha256": "9c0b6bea8b3901b4bbb4fa4a22831d9fa0bb3768cd0151fff3abf3f435d8908b"
+   },
+   {
+    "first": "7b2d",
+    "length": 32,
+    "sha256": "e3ebe755efd46135831d2092e87dd0f2606af8985f78d5c40f28d3a05707db47"
+   },
+   {
+    "first": "ce70",
+    "length": 32,
+    "sha256": "b3f4a3d55532922c7f93bcbb436df129a0b7ab23d2f432aef48928b045cf5ff8"
+   },
+   {
+    "first": "cbab",
+    "length": 32,
+    "sha256": "4d316ccc58408098e5c335c8c6754ac50bca258c30d8812b02cc8659b214ec63"
+   }
+  ]
+ }
+}

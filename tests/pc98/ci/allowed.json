@@ -1,0 +1,7 @@
+{
+ "format": 1,
+ "allowed": [
+  {"rule": "rom-list", "path": "tests/pc98/ci/known.json",
+   "why": "the list of this check; the program never sees it"}
+ ]
+}
