@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Windows programs for the PC-98 under our Wine**, first version, in `pc98/wine/README.md`. The Wine for Alpha programs gets six more patches, W1 to W6. One Wine now serves both halves, and you still have to build it yourself:
+  - `AXP98_PC98=1` turns them on for one program. Without it nothing changes;
+  - installers for Windows 3.1 are no longer ended when they ask for a Japanese input method, and find the name of a floppy disk;
+  - pictures drawn with the DrawDib functions get their colours;
+  - a small program for Windows 3.1 that starts another one and ends no longer stops it;
+  - programs for Windows 3.1 no longer crash at random when they use a disk. We found this fault in Wine 12.0-rc3 while testing;
+  - seven test programs in `pc98/wine/tests/`;
+  - the answers of a real PC-98, such as its keyboard type or a screen with 640 x 400 points, are not imitated: none of the programs that we examined asks for them.
 - **PC-98 player, first parts.** They cannot run a PC-98 title yet, because the engine is not in the repository; a test pattern stands in for it:
   - `pc98play`, the window program: Wayland and X11, drawing with Vulkan, OpenGL or the processor, sound, keyboard, mouse and controllers. It was tested on private test screens with software drawing only, not with a real graphics card, sound device or controller;
   - `pc98/media`: reads, converts and patches disk images, and makes a hard disk from a folder and back;
