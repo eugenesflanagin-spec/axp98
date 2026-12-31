@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# axp98 is Copyright (C) 2026 by Eugene Flanagin.
+"""axpdlls: take libraries that Wine doesn't have from your own Windows NT or Windows 2000 disc for Alpha.
+
+  axpdlls SOURCE NAME...             copy these libraries, and the others that they need
+  axpdlls SOURCE --for PROGRAM.EXE   copy the libraries that are missing for this program
+  axpdlls --check PROGRAM.EXE...     only show what is missing for these programs
+
+SOURCE is a folder, a mounted disc or an ISO image. Files that the disc stores in compressed form (.DL_, .CAB) are
+unpacked. The libraries go to drive_c/windows/alphadlls in the Wine prefix, where only Alpha programs look for them, and
+only after all other places. A library that Wine has itself is never replaced.
+"""
+import argparse, os, re, shutil, struct, subprocess, sys, tempfile
+
+MACHINE_ALPHA = 0x184
+FOLDER = 'alphadlls'
+
+
+class Problem(Exception):
+    pass
+
+
+def expand_szdd(data):
+    """Decompress a file of the DOS program COMPRESS.EXE (LZSS with a window of 4096 bytes)."""
+    if data[:8] != b'SZDD\x88\xf0\x27\x33' or data[8:9] != b'A' or len(data) < 14:
+        raise Problem('unknown form of compression')
+    size = struct.unpack_from('<I', data, 10)[0]
+    window, pos, out, i = bytearray(b' ' * 4096), 4096 - 16, bytearray(), 14
+    while i < len(data) and len(out) < size:
+        flags = data[i]
+        i += 1
+        for bit in range(8):
+            if i >= len(data) or len(out) >= size:
+                break
+            if flags >> bit & 1:
+                chunk = data[i:i + 1]
+                i += 1
+            else:
+                if i + 1 >= len(data):
+                    break
+                start = data[i] | (data[i + 1] & 0xf0) << 4
+                count = (data[i + 1] & 15) + 3
+                i += 2
+                chunk = None
+            for n in range(1 if chunk else count):
+                byte = chunk[0] if chunk else window[(start + n) & 4095]
+                out.append(byte)
+                window[pos] = byte
+                pos = (pos + 1) & 4095
+    if len(out) < size:
+        raise Problem('compressed file is damaged')
+    return bytes(out[:size])
+
+
+class Image:
+    """The few facts about a program or library that are needed here."""
+
+    def __init__(self, data):
+        self.data = data
+        try:
+            if data[:2] != b'MZ':
+                raise Problem('not a Windows program or library')
+            pe = struct.unpack_from('<I', data, 0x3c)[0]
+            if data[pe:pe + 4] != b'PE\0\0':
+                raise Problem('not a 32-bit Windows program or library')
+            self.machine, sections, _, _, _, opt_size, self.flags = struct.unpack_from('<HHIIIHH', data, pe + 4)
+            opt = pe + 24
+            self.magic = struct.unpack_from('<H', data, opt)[0]
+            self.sections = [struct.unpack_from('<8sIIII', data, opt + opt_size + 40 * n) for n in range(sections)]
+            count = struct.unpack_from('<I', data, opt + 92)[0]
+            self.imports = []
+            if self.magic == 0x10b and count > 1:
+                pos = self.offset(struct.unpack_from('<I', data, opt + 96 + 8)[0])
+                while pos and len(self.imports) < 1000:
+                    name, thunk = struct.unpack_from('<II', data, pos + 12)
+                    if not name or not thunk:
+                        break
+                    start = self.offset(name)
+                    self.imports.append(data[start:data.index(b'\0', start)].decode('latin-1'))
+                    pos += 20
+        except (struct.error, ValueError, TypeError):
+            raise Problem('damaged file') from None
+
+    def offset(self, rva):
+        for _, vsize, start, size, pos in self.sections:
+            if rva and start <= rva < start + max(vsize, size):
+                return rva - start + pos
+        return None
+
+    def check_dll(self):
+        if self.machine != MACHINE_ALPHA:
+            raise Problem({0x14c: 'for Intel processors', 0x284: 'for the 64-bit Windows on Alpha',
+                           0x166: 'for MIPS', 0x1f0: 'for PowerPC'}.get(self.machine, 'for another processor'))
+        if self.magic != 0x10b:
+            raise Problem('not a 32-bit library')
+        if not self.flags & 0x2000:
+            raise Problem('a program, not a library')
+
+    def version(self):
+        """Number of the version resource, to choose the newer one of two files."""
+        pos = self.data.find(struct.pack('<II', 0xfeef04bd, 0x10000))
+        if pos < 0 or len(self.data) < pos + 16:
+            return (0, 0, 0, 0)
+        high, low = struct.unpack_from('<II', self.data, pos + 8)
+        return high >> 16, high & 0xffff, low >> 16, low & 0xffff
+
+
+def run(command, **kwargs):
+    if not shutil.which(command[0]):
+        raise Problem(f'the program {command[0]} is needed to unpack this and is not installed')
+    return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, **kwargs)
+
+
+class Source:
+    def __init__(self, path):
+        self.path = path
+        self.iso = os.path.isfile(path)
+        if self.iso:
+            result = run(['bsdtar', '-tf', path])
+            self.files = result.stdout.decode('utf-8', 'surrogateescape').splitlines()
+            if not self.files:
+                raise Problem(f'{path} is neither a folder nor a disc image')
+        elif os.path.isdir(path):
+            self.files = [os.path.relpath(os.path.join(base, name), path)
+                          for base, _, names in os.walk(path) for name in names]
+        else:
+            raise Problem(f'{path} does not exist')
+
+    def read(self, name):
+        if not self.iso:
+            with open(os.path.join(self.path, name), 'rb') as file:
+                return file.read()
+        # bsdtar treats these characters as a pattern
+        pattern = re.sub(r'([\\*?\[\]])', r'\\\1', name)
+        return run(['bsdtar', '-xOf', self.path, '--', pattern]).stdout
+
+    def unpack_cabinet(self, data, wanted):
+        """Yield the files of a cabinet that have one of the wanted names (or all of them for None)."""
+        with tempfile.TemporaryDirectory(prefix='axpdlls-') as folder:
+            cabinet, out = os.path.join(folder, 'in.cab'), os.path.join(folder, 'out')
+            os.mkdir(out)
+            with open(cabinet, 'wb') as file:
+                file.write(data)
+            command = ['cabextract', '-q', '-d', out]
+            if wanted:
+                command += ['-F', wanted]
+            run(command + [cabinet])
+            for base, _, names in os.walk(out):
+                for name in names:
+                    path = os.path.join(base, name)
+                    if os.path.isfile(path) and not os.path.islink(path):
+                        with open(path, 'rb') as file:
+                            yield file.read()
+
+    def candidates(self, name):
+        """Yield (place, contents) of each file on the disc that may be this library."""
+        plain, packed, cabinets = [], [], []
+        for file in self.files:
+            base = os.path.basename(file).lower()
+            if base == name:
+                plain.append(file)
+            elif base == name[:-1] + '_':
+                packed.append(file)
+            elif base.endswith('.cab'):
+                cabinets.append(file)
+        for file in plain:
+            yield file, self.read(file)
+        for file in packed:
+            data = self.read(file)
+            if data[:4] == b'MSCF':
+                for content in self.unpack_cabinet(data, None):
+                    yield file, content
+            elif data[:4] == b'SZDD':
+                yield file, expand_szdd(data)
+            else:
+                yield file, data
+        if not plain and not packed:
+            for file in cabinets:
+                for content in self.unpack_cabinet(self.read(file), name):
+                    yield f'{name} in {file}', content
+
+    def find(self, name):
+        """Return (place, contents) of the newest Alpha version; raise Problem with the reasons if there is none."""
+        best, reasons = None, []
+        for place, data in self.candidates(name):
+            try:
+                image = Image(data)
+                image.check_dll()
+            except Problem as problem:
+                reasons.append(f'{place}: {problem}')
+                continue
+            if not best or image.version() > best[0]:
+                best = image.version(), place, data
+        if best:
+            return best[1], best[2]
+        raise Problem('; '.join(reasons[:4]) if reasons else 'not on this disc')
+
+
+def folder_names(path):
+    try:
+        return {name.lower() for name in os.listdir(path)}
+    except FileNotFoundError:
+        return set()
+
+
+class Prefix:
+    def __init__(self, path):
+        self.windows = os.path.join(path, 'drive_c', 'windows')
+        self.wine = folder_names(os.path.join(self.windows, 'sysalpha'))
+        if 'ntdll.dll' not in self.wine:
+            raise Problem(f'{path} is not a Wine prefix with support for Alpha programs')
+        self.folder = os.path.join(self.windows, FOLDER)
+        self.own = folder_names(self.folder)
+
+    def missing(self, image, beside=()):
+        names = []
+        for name in image.imports:
+            name = name.lower()
+            if '.' not in name:
+                name += '.dll'
+            if name not in self.wine and name not in self.own and name not in beside and name not in names:
+                names.append(name)
+        return names
+
+    def save(self, name, data):
+        os.makedirs(self.folder, exist_ok=True)
+        handle, temporary = tempfile.mkstemp(dir=self.folder, prefix='.new-')
+        try:
+            with os.fdopen(handle, 'wb') as file:
+                file.write(data)
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, os.path.join(self.folder, name))
+        except BaseException:
+            os.unlink(temporary)
+            raise
+        self.own.add(name)
+
+
+def missing_for(prefix, program):
+    """Names of the libraries that a program needs, with those that libraries in its own folder need."""
+    folder = os.path.dirname(os.path.abspath(program))
+    files = {name.lower(): name for name in os.listdir(folder)}
+    result, seen, todo = [], set(), [os.path.basename(program)]
+    while todo:
+        name = todo.pop(0)
+        seen.add(name.lower())
+        with open(os.path.join(folder, name), 'rb') as file:
+            image = Image(file.read())
+        if name == os.path.basename(program) and image.machine != MACHINE_ALPHA:
+            raise Problem(f'{program} is not an Alpha program')
+        result += [item for item in prefix.missing(image, files) if item not in result]
+        todo += [files[item.lower()] for item in image.imports
+                 if item.lower() in files and item.lower() not in seen and item.lower() not in prefix.wine]
+    return result
+
+
+def copy(prefix, source, names):
+    """Copy libraries and what they need; return False if one that was asked for is missing."""
+    good, todo, done = True, [(name, None) for name in names], set()
+    while todo:
+        name, parent = todo.pop(0)
+        if name in done:
+            continue
+        done.add(name)
+        if name in prefix.wine:
+            print(f'{name}: Wine has this library itself, not copied')
+            continue
+        note = f' (needed by {parent})' if parent else ''
+        try:
+            place, data = source.find(name)
+        except Problem as problem:
+            print(f'{name}{note}: NOT FOUND: {problem}')
+            good = False
+            continue
+        prefix.save(name, data)
+        print(f'{name}{note}: copied from {place}')
+        todo += [(item, name) for item in prefix.missing(Image(data))]
+    return good
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='axpdlls', description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--prefix', default=os.environ.get('WINEPREFIX'), metavar='FOLDER',
+                        help='the Wine prefix (default: the variable WINEPREFIX)')
+    parser.add_argument('--for', dest='programs', action='append', default=[], metavar='PROGRAM',
+                        help='copy what is missing for this program')
+    parser.add_argument('--check', action='store_true', help='copy nothing, show what is missing for the programs')
+    parser.add_argument('source', nargs='?', metavar='SOURCE')
+    parser.add_argument('names', nargs='*', metavar='NAME')
+    args = parser.parse_args()
+
+    try:
+        if not args.prefix:
+            raise Problem('name the Wine prefix with --prefix or the variable WINEPREFIX')
+        prefix = Prefix(args.prefix)
+        if args.check:
+            programs = args.programs + ([args.source] if args.source else []) + args.names
+            if not programs:
+                raise Problem('name at least one program')
+            complete = True
+            for program in programs:
+                names = missing_for(prefix, program)
+                complete = complete and not names
+                print(f'{program}: ' + ('missing: ' + ', '.join(names) if names else 'nothing is missing'))
+            return 0 if complete else 1
+        names = []
+        for name in args.names:
+            name = name.lower() if '.' in name else name.lower() + '.dll'
+            if not re.fullmatch(r'[a-z0-9_$~-][a-z0-9_$~. -]*\.[a-z0-9]{3}', name):
+                raise Problem(f'{name} is not the name of a library')
+            names.append(name)
+        for program in args.programs:
+            names += [name for name in missing_for(prefix, program) if name not in names]
+            if not names:
+                print(f'{program}: nothing is missing')
+        if not args.source or not (args.names or args.programs):
+            raise Problem('name the disc or folder, and the libraries or a program; see --help')
+        return 0 if copy(prefix, Source(args.source), names) else 1
+    except (Problem, OSError) as problem:
+        print(f'axpdlls: {problem}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
