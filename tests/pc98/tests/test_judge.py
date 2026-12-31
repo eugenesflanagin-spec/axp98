@@ -731,6 +731,20 @@ class Store(Private):
             self.assertEqual(judge.main(["page", path, path + ".html"]), 0)
         self.assertRegex(said.getvalue(), r"\bb\b.*area")
 
+    def test_the_page_warns_of_a_screen_with_little_text(self):
+        """Other words in the same place would pass."""
+        few = BLACK.copy()
+        ImageDraw.Draw(few).text((8, 8), "Ready", fill=(255, 255, 255))
+        path = self.proposals([
+            self.item("a"), self.item("b", few),
+            self.item("c", few, area=[0, 0, 100, 32])])
+        self.assertEqual(store.nearly_empty(store.load_items(path)), ["b"])
+        with redirect_stdout(io.StringIO()), \
+                redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(judge.main(["page", path, path + ".html"]), 0)
+        self.assertRegex(said.getvalue(), r"^b: .*words")
+        self.assertEqual(said.getvalue().count("\n"), 1)
+
     def test_an_empty_picture_cannot_be_approved(self):
         page = store.load_items(self.proposals([
             self.item("a"), self.item("b", BLACK)]))

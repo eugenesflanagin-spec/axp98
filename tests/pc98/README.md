@@ -87,8 +87,10 @@ last second at which the picture may appear. A box is left, top, right, bottom.
 
 **2. Ask.** `judge.py page proposals.json page.html` makes one page with all
 pictures. Open it in a browser, answer, press the button, keep `answers.json`.
-It warns when a later screen looks so much like the title screen that the judge
-could not tell them apart: such a picture needs an `area` around the difference.
+It warns of two kinds of pictures that need an `area`: a later screen that the
+judge could not tell from the title screen (around the difference), and a screen
+with only a little text (around the line that decides, see "What the judge does
+not see").
 
 **3. Take over.** `judge.py approve proposals.json answers.json` asks once more
 in the terminal. It refuses answers for a page whose pictures were changed.

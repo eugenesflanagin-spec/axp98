@@ -177,6 +177,10 @@ def _page(args):
         print("%s: the judge cannot tell this later screen from the title "
               "screen, so it will never count. Give it an area around the "
               "difference." % name, file=sys.stderr)
+    for name in store.nearly_empty(page):
+        print("%s: this screen shows only a little text. The judge does not "
+              "read words, so give it an area around the line that decides."
+              % name, file=sys.stderr)
     print("Open this page, answer, and press the button:", args.page)
     return 0
 

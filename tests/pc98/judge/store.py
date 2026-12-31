@@ -195,6 +195,16 @@ def alike(page):
                 title for title in titles if title["title"] == item["title"]])]
 
 
+def nearly_empty(page):
+    """The ids of pictures with so little in them that L1 alone would not call
+    them drawn, and without an area. They are mostly a few lines of text, and
+    the judge does not read words."""
+    return [item["id"] for item in page["items"]
+            if page["kind"] == "approve" and not item.get("area") and
+            not look.measure(look.load(item["picture"], item.get("crop")))[
+                "draws"]]
+
+
 def number(page):
     """Changes when a picture, an area or a question changes."""
     items = [{key: value for key, value in item.items()
