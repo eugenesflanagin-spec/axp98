@@ -36,6 +36,9 @@ cd tests/pc98/tests
 NEETAN_AUTO=/path/of/neetan-auto python3 -m unittest
 ```
 
+With `AXP98_EMULATOR=xnp21kai` as well, the free disks are also started in that
+installed emulator, on a private screen, and compared with Neetan's pictures.
+
 Set `AXP98_CAPPED` to a program that limits memory and time, and `run` puts it
 in front of every part.
 

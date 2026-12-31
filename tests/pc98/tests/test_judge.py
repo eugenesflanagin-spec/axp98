@@ -377,34 +377,49 @@ class Levels(Case):
 
 
 class Engines(unittest.TestCase):
-    @staticmethod
-    def line(name, side, one, three, second=N):
-        return {"title": name, "side": side, "second": second,
-                "levels": {"L1": one, "L3": three}}
+    """Three states for a side: L1, L3, the second approved picture."""
+
+    def state(self, theirs, ours):
+        def lines(side, runs):
+            return [{"title": "a", "side": side, "second": second,
+                     "levels": {"L1": one, "L3": three}}
+                    for one, three, second in runs]
+        return levels.compare_engines(
+            lines("v1", theirs) + lines("own", ours), "own", "v1")["a"][0]
 
     def test_at_least_as_good(self):
-        line = self.line
-        found = levels.compare_engines([
-            line("a", "v1", P, P), line("a", "own", P, F),
-            line("a", "own", P, P),                 # the best run counts
-            line("b", "v1", P, P), line("b", "own", P, F),
-            line("c", "v1", P, F), line("c", "own", P, P),
-            line("d", "v1", P, N), line("d", "own", P, P),
-            line("e", "v1", P, P),
-            line("f", "v1", P, P, P), line("f", "own", P, P, F)], "own", "v1")
-        self.assertEqual({name: state for name, (state, _) in found.items()},
-                         {"a": P, "b": F, "c": P, "d": N, "e": N, "f": F})
+        for theirs, ours, wanted in (
+                ((P, P, N), (P, P, N), P), ((P, P, N), (P, F, N), F),
+                ((P, F, N), (P, P, N), P), ((F, F, N), (F, F, N), P),
+                ((P, F, N), (F, F, N), F), ((P, P, P), (P, P, F), F)):
+            self.assertEqual(self.state([theirs], [ours]), wanted,
+                             (theirs, ours))
+
+    def test_the_best_run_of_each_side_counts(self):
+        self.assertEqual(self.state([(P, P, N)], [(P, F, N), (P, P, N),
+                                                  (F, F, N)]), P)
+        self.assertEqual(self.state([(P, F, N), (P, P, N)], [(P, F, N)]), F)
+
+    def test_nothing_is_approved(self):
+        self.assertEqual(self.state([(P, N, N)], [(P, N, N)]), N)
+        self.assertEqual(self.state([(P, N, N)], [(F, N, N)]), N)
 
     def test_a_later_screen_stands_in_for_an_unknown_title_screen(self):
-        line = self.line
-        found = levels.compare_engines([
-            line("a", "v1", P, N, P), line("a", "own", P, N, P),
-            line("b", "v1", P, N, P), line("b", "own", P, N, F),
-            line("c", "v1", P, N, N), line("c", "own", P, N, P),
-            line("d", "v1", P, N, P), line("d", "own", P, P, P),
-            line("e", "v1", F, F, N), line("e", "own", F, F, N)], "own", "v1")
-        self.assertEqual({name: state for name, (state, _) in found.items()},
-                         {"a": P, "b": F, "c": N, "d": P, "e": P})
+        self.assertEqual(self.state([(P, N, P)], [(P, N, P)]), P)
+        self.assertEqual(self.state([(P, N, P)], [(P, N, F)]), F)
+
+    def test_what_is_open_on_one_side_can_be_either(self):
+        for theirs, ours, wanted in (
+                ((P, P, F), (P, N, F), N),      # ours may lack the title
+                ((P, N, F), (P, F, F), N), ((P, N, F), (P, P, F), P),
+                ((P, N, N), (P, P, N), P), ((P, P, P), (P, P, N), N),
+                ((P, P, P), (P, N, F), F)):
+            self.assertEqual(self.state([theirs], [ours]), wanted,
+                             (theirs, ours))
+
+    def test_a_side_without_a_run(self):
+        self.assertEqual(self.state([(P, P, P)], []), N)
+        self.assertEqual(self.state([], [(P, P, P)]), N)
 
     def test_lines_that_were_not_judged(self):
         with self.assertRaises(ValueError):

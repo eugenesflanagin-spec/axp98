@@ -6,6 +6,10 @@ started in neetan-auto on all three machines.
 
 Needs nasm. The runs need NEETAN_AUTO=/path/of/neetan-auto (the test runner of
 an unchanged Neetan at commit fe9cca4) and are skipped without it.
+
+With AXP98_EMULATOR=xnp21kai the disks are also started in this installed
+emulator, by pc98run on a private screen, and must look the same as in Neetan.
+That takes about two minutes and needs Xvfb, metacity, xdotool and ImageMagick.
 """
 
 import os
@@ -18,7 +22,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
-for folder in ("tests/pc98/disks", "tests/pc98/yardstick", "pc98run/src"):
+for folder in ("tests/pc98/disks", "tests/pc98/judge", "tests/pc98/yardstick",
+               "pc98run/src"):
     sys.path.insert(0, os.path.join(TOP, folder))
 
 import build                                                # noqa: E402
@@ -26,6 +31,7 @@ import headless                                             # noqa: E402
 from pc98run import detect                                  # noqa: E402
 
 RUNNER = os.environ.get("NEETAN_AUTO", "")
+EMULATOR = os.environ.get("AXP98_EMULATOR", "")
 
 
 @unittest.skipUnless(shutil.which("nasm"), "nasm is missing")
@@ -80,8 +86,7 @@ class Images(Disks):
                 self.assertIn(b"for the tests of axp98", text.stdout)
 
 
-@unittest.skipUnless(RUNNER, "NEETAN_AUTO does not name neetan-auto")
-class InNeetan(Disks):
+class Playing(Disks):
     def play(self, names, events, speed="normal", kind="floppy", own=""):
         """{second: text screen}, output of the runner. `own` is a script that
         takes the place of yard.scm."""
@@ -114,6 +119,9 @@ class InNeetan(Disks):
                     texts[int(name[:4])] = source.read().splitlines()
         return texts, done.stdout.decode("utf-8", "replace")
 
+
+@unittest.skipUnless(RUNNER, "NEETAN_AUTO does not name neetan-auto")
+class InNeetan(Playing):
     def test_text_on_all_machines(self):
         for speed in ("slow", "normal", "fast"):
             with self.subTest(speed):
@@ -213,6 +221,35 @@ class InNeetan(Disks):
     (execution-result 'OK)))
 """)
         self.assertIn("reset 3", said)
+
+
+@unittest.skipUnless(RUNNER and EMULATOR,
+                     "NEETAN_AUTO or AXP98_EMULATOR is not set")
+class InAnInstalledEmulator(Playing):
+    def test_every_disk_looks_the_same_there(self):
+        import look
+        for names, kind, second in (
+                (["text"], "floppy", 5), (["colour"], "floppy", 4),
+                (["input"], "floppy", 5), (["sound"], "floppy", 1),
+                (["drives-a", "drives-b"], "floppy", 5),
+                (["hard-310"], "sasi", 5), (["hard-8-17"], "ide", 5)):
+            with self.subTest(names[0]):
+                self.play(names, "(%d shot)" % second, kind=kind)
+                wanted = look.load(os.path.join(self.out,
+                                                "%04d.png" % second))
+                base = tempfile.mkdtemp(dir=self.folder)
+                os.makedirs(os.path.join(base, "home"))
+                shots, code = headless.run(
+                    [sys.executable, "-B", os.path.join(
+                        TOP, "pc98run/bin/pc98run"), "--no-ask", "--engine",
+                     EMULATOR, *(self.images[name] for name in names)],
+                    [(14.0, "shot", "")], base, os.path.join(base, "shot"),
+                    "metacity", folder=os.path.join(base, "home"))
+                self.assertIsNone(code)
+                screen = look.load(shots[0])
+                left, top, right, bottom = look.find_area(screen, wanted)
+                found = look.compare(screen[top:bottom, left:right], wanted)
+                self.assertTrue(found.same, found)
 
 
 if __name__ == "__main__":

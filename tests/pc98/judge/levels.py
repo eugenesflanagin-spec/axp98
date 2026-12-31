@@ -254,13 +254,17 @@ def judge(evidence, approved=(), goal="L3"):
 def compare_engines(lines, ours, theirs):
     """{title: (state, reason)}: does our side reach at least what the other
     reaches? Only what both sides can show counts: L1, L3 and the second
-    approved picture. The best run of each side counts."""
+    approved picture. The best run of each side counts.
+
+    What is open on both sides, because no picture is approved, is left out.
+    What is open on one side could be either: then the answer is given only
+    when it is the same both ways."""
     def steps(line):
         return line["levels"]["L1"], line["levels"]["L3"], line["second"]
 
-    def rank(line, use=(True, True, True)):
+    def rank(line, counted=(1, 2, 3), good=(PASSED,)):
         return max((n for n, state in enumerate(steps(line), 1)
-                    if state == PASSED and use[n - 1]), default=0)
+                    if n in counted and state in good), default=0)
     best = {}
     for line in lines:
         if "levels" not in line:
@@ -268,6 +272,7 @@ def compare_engines(lines, ours, theirs):
         key = line["title"], line["side"]
         if key not in best or rank(line) > rank(best[key]):
             best[key] = line
+    names = "nothing", "a picture", "the title screen", "the second screen"
     found = {}
     for title in sorted({title for title, _ in best}):
         mine, other = best.get((title, ours)), best.get((title, theirs))
@@ -275,16 +280,21 @@ def compare_engines(lines, ours, theirs):
             found[title] = NOT_JUDGED, "no run in " + (
                 theirs if mine else ours)
             continue
-        use = [NOT_JUDGED not in pair for pair in zip(steps(mine),
-                                                      steps(other))]
-        if not use[1] and not use[2]:
-            found[title] = NOT_JUDGED, "no picture is approved that was " \
-                "looked for on both sides"
+        counted = [n for n, pair in enumerate(zip(steps(mine), steps(other)),
+                                              1) if set(pair) != {NOT_JUDGED}]
+        if not {2, 3} & set(counted):
+            found[title] = NOT_JUDGED, "no picture is approved"
             continue
-        names = ("nothing", "a picture", "the title screen",
-                 "the second screen")
-        found[title] = (
-            PASSED if rank(mine, use) >= rank(other, use) else FAILED,
-            "%s: %s, %s: %s" % (ours, names[rank(mine, use)], theirs,
-                                names[rank(other, use)]))
+        perhaps = PASSED, NOT_JUDGED
+        if rank(mine, counted) >= rank(other, counted, perhaps):
+            state = PASSED
+        elif rank(mine, counted, perhaps) < rank(other, counted):
+            state = FAILED
+        else:
+            state = NOT_JUDGED
+        found[title] = state, "%s: %s, %s: %s%s" % (
+            ours, names[rank(mine, counted)], theirs,
+            names[rank(other, counted)],
+            "; a picture is missing at the right time"
+            if state == NOT_JUDGED else "")
     return found
