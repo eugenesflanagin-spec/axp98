@@ -39,7 +39,7 @@ These are separate programs. None of them is included here, and no code was take
 |---|---|---|---|
 | [Neko Project II kai (NP2kai)](https://github.com/AZO234/NP2kai) | AZO and the contributors; based on [Neko Project II](http://www.yui.ne.jp/np2) by Yui, with parts by NONAKA Kimihiro and from [Neko Project 21/W](https://sites.google.com/site/np21win/home) | MIT (parts of the program have other licences) | Its source files were read to learn the layout of D88, NFD, VFDD, DCP and Anex86 disk images, the DCP disk types, and the names of its settings. `images.py`, `workdir.py` and `engines.py` use these facts in newly written Python code. |
 | [DOSBox-X](https://github.com/joncampbell123/dosbox-x) | Jonathan Campbell and the DOSBox-X team; based on DOSBox by the DOSBox team | GPL-2.0-or-later | Its documentation, reference configuration and source were read to learn its PC-98 settings and commands. No code was copied. |
-| [Neetan](https://github.com/neetandev/neetan) | The Neetan developers | BSD-3-Clause | Its command-line and configuration documentation was read to write the adapter for it. No code was copied. |
+| [Neetan](https://github.com/neetandev/neetan) | The Neetan developers | BSD-3-Clause | Its documentation and source code were read for facts: options, model names and clocks, the hard disk sizes and sector sizes it accepts. No code was copied. |
 
 The licence notice of Neko Project II kai, whose source was the main reference for the disk image formats:
 
