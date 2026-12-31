@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
+[package]
+name = "pc98-media"
+description = "Disk images, patches and a hard disk made from a folder, for the PC-98 half of axp98"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+# Only our own contract: SHA-256, JSON and the names of the image forms. Nothing comes from the network.
+[dependencies]
+pc98-contract.workspace = true
+
+[lints]
+workspace = true
