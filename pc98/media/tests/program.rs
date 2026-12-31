@@ -218,6 +218,7 @@ fn plain_words() {
         (&["convert", "a.hdm", "a.zip"], "the new file cannot be written: a file with this name is already there"),
         (&["convert", "a.hdm", "missing/new"], "the new file cannot be written: its folder is not there"),
         (&["patch", "b.hdm", "a.zip", "c"], "the original cannot be read: it is not there"),
+        (&["pack", "a.hdm", "c"], "a folder cannot be read: a file is where a folder should be"),
     ] {
         let (code, text, error) = place.run(words);
         assert_eq!(code, 1);

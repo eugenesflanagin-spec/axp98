@@ -61,7 +61,7 @@ pub(crate) fn in_words(error: &io::Error) -> String {
         Fault::StorageFull | Fault::QuotaExceeded => "there is no room left",
         Fault::ReadOnlyFilesystem => "this place can only be read",
         Fault::IsADirectory => "it is a folder",
-        Fault::NotADirectory => "a folder on the way is a file",
+        Fault::NotADirectory => "a file is where a folder should be",
         Fault::CrossesDevices => "the two folders are not on the same file system",
         // The words of the system, without its number.
         _ => return error.to_string().split(" (os error").next().unwrap_or_default().to_owned(),
@@ -83,11 +83,12 @@ mod tests {
 
     #[test]
     fn faults_of_the_computer_in_words() {
-        // The numbers of Linux: not there, not allowed, already there, no room, too many links.
+        // The numbers of Linux: not there, not allowed, already there, no folder, no room, too many links.
         for (number, wanted) in [
             (2, "it is not there"),
             (13, "you do not have the right to do this"),
             (17, "a file with this name is already there"),
+            (20, "a file is where a folder should be"),
             (28, "there is no room left"),
             (40, "Too many levels of symbolic links"),
         ] {
