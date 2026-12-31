@@ -313,7 +313,10 @@ fn patches(rounds: usize, dice: &mut Dice) {
         bps.extend_from_slice(&[0; 4]);
         let last = sum(&bps).to_le_bytes();
         bps.extend_from_slice(&last);
-        measured(&format!("BPS, round {round}"), 4 << 20, || assert!(patch::apply(&original, &bps).is_err()));
+        // The sum of the new file is 0 here, which only the empty file has. A patch that makes this one is a good patch.
+        measured(&format!("BPS, round {round}"), 4 << 20, || {
+            assert!(patch::apply(&original, &bps).map_or(true, |new| new.data.is_empty()));
+        });
     }
 }
 
