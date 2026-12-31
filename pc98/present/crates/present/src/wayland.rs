@@ -47,8 +47,8 @@ fn uint(uint: u32) -> Argument {
 const NEW: Argument = Argument { all: 0 };
 
 unsafe extern "C" {
-    fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
-    fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    pub(crate) fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+    pub(crate) fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
     fn memfd_create(name: *const c_char, flags: u32) -> c_int;
     fn ftruncate(file: c_int, length: c_long) -> c_int;
     fn mmap(at: *mut c_void, length: usize, access: c_int, flags: c_int, file: c_int, offset: c_long) -> *mut c_void;
@@ -56,7 +56,7 @@ unsafe extern "C" {
     fn close(file: c_int) -> c_int;
 }
 
-const RTLD_NOW: c_int = 2;
+pub(crate) const RTLD_NOW: c_int = 2;
 const MFD_CLOEXEC: u32 = 1;
 const PROT_READ_WRITE: c_int = 1 | 2;
 const MAP_SHARED: c_int = 1;

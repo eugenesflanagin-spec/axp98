@@ -493,6 +493,16 @@ impl Window {
         (!display.is_null() && !surface.is_null()).then_some((display, surface))
     }
 
+    /// The X11 `Display` of the window. `None` without X11.
+    pub fn x11(&self) -> Option<*mut c_void> {
+        // Safety: Window pointer is valid; the name is a C string of SDL.
+        let display = unsafe {
+            let all = ffi::SDL_GetWindowProperties(self.ptr);
+            SDL_GetPointerProperty(all, ffi::SDL_PROP_WINDOW_X11_DISPLAY_POINTER, std::ptr::null_mut())
+        };
+        (!display.is_null()).then_some(display)
+    }
+
     /// Pictures in a second of the monitor on which the window is. `None` when SDL does not know it.
     pub fn refresh_rate(&self) -> Option<f32> {
         // Safety: Window pointer is valid. The mode is null or valid until the monitor changes.

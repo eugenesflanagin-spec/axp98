@@ -1,3 +1,5 @@
+# Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
+
 [package]
 name = "sdl3"
 version = "0.1.0"

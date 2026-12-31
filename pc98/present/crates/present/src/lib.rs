@@ -9,6 +9,7 @@
 #![deny(missing_docs)]
 
 mod card;
+pub mod lost;
 mod renderer;
 mod wayland;
 

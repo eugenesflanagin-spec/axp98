@@ -43,6 +43,12 @@ case $1 in
         ;;
     --check | --write)
         (cd "$work" && git init -q . && git apply --directory=crates -p1 "$patch")
+        for file in $(sed -n 's|^+++ b/||p' "$patch"); do
+            [[ $(head -n 1 "$work/crates/$file") == *"Changes are Copyright (C) 2026 by Eugene Flanagin."* ]] || {
+                echo "import.sh: the first line of $file does not say that it was changed" >&2
+                exit 1
+            }
+        done
         if [[ $1 == --write ]]; then
             cp -r "$work/crates/sdl3/." "$here/crates/sdl3/"
             echo "import.sh: crates/sdl3 is that of $COMMIT with our changes"

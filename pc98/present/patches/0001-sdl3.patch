@@ -1,8 +1,14 @@
 diff --git a/sdl3/Cargo.toml b/sdl3/Cargo.toml
-index 01498bf..1252fb9 100644
+index 01498bf..4634c62 100644
 --- a/sdl3/Cargo.toml
 +++ b/sdl3/Cargo.toml
-@@ -7,14 +7,5 @@ edition.workspace = true
+@@ -1,3 +1,5 @@
++# Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
+ [package]
+ name = "sdl3"
+ version = "0.1.0"
+@@ -7,14 +9,5 @@ edition.workspace = true
  license.workspace = true
  rust-version.workspace = true
  
@@ -579,7 +585,7 @@ index 721f555..e7bf49f 100644
      /// packed `width * height * 4` source bytes into it.
      pub fn from_rgba8(width: u32, height: u32, pixels: &[u8]) -> Result<Self, Error> {
 diff --git a/sdl3/src/video.rs b/sdl3/src/video.rs
-index e7cbe07..327e30d 100644
+index e7cbe07..df925d4 100644
 --- a/sdl3/src/video.rs
 +++ b/sdl3/src/video.rs
 @@ -1,9 +1,14 @@
@@ -616,7 +622,7 @@ index e7cbe07..327e30d 100644
      /// Whether the window system reports and accepts window positions.
      /// Wayland does neither.
      pub fn supports_window_position(&self) -> bool {
-@@ -458,9 +474,45 @@ impl Window {
+@@ -458,9 +474,55 @@ impl Window {
          Ok(())
      }
  
@@ -640,6 +646,16 @@ index e7cbe07..327e30d 100644
 +            )
 +        };
 +        (!display.is_null() && !surface.is_null()).then_some((display, surface))
++    }
++
++    /// The X11 `Display` of the window. `None` without X11.
++    pub fn x11(&self) -> Option<*mut c_void> {
++        // Safety: Window pointer is valid; the name is a C string of SDL.
++        let display = unsafe {
++            let all = ffi::SDL_GetWindowProperties(self.ptr);
++            SDL_GetPointerProperty(all, ffi::SDL_PROP_WINDOW_X11_DISPLAY_POINTER, std::ptr::null_mut())
++        };
++        (!display.is_null()).then_some(display)
 +    }
 +
 +    /// Pictures in a second of the monitor on which the window is. `None` when SDL does not know it.
