@@ -1,0 +1,28 @@
+{
+ "format": 1,
+ "titles": [
+  {
+   "id": "t01",
+   "disks": [
+    {"from": "~/pc98/Example Game/disk1.d88", "as": "1.d88"},
+    {"from": "~/pc98/Example Game/disk2.d88", "as": "2.d88"}
+   ],
+   "v1": {
+    "open": ["disk1.d88"],
+    "options": ["--engine", "xnp21kai"],
+    "events": ["12:shot", "30:shot", "32:key:Return", "40:shot"]
+   }
+  },
+  {
+   "id": "t02",
+   "disks": [
+    {"from": "~/pc98/Example Archive.zip", "member": "Example (hard disk).hdi", "as": "1.hdi"}
+   ],
+   "v1": {
+    "open": ["Example (hard disk).hdi"],
+    "options": [],
+    "events": ["30:shot"]
+   }
+  }
+ ]
+}
