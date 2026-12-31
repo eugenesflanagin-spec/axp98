@@ -1,0 +1,19 @@
+begin 1
+first 1 000000 101010 202020 303030
+change 1
+changed 1 000000 ff8000 202020 303030
+again 1
+changed-again 1 000000 ff8000 123456 789abc
+palette 1 ff8000
+other-dc-said-same 1 000000 ff8000 123456 789abc
+other-dc 1 000000 ff8000 123456 789abc
+own-colours 1 000000 101010 202020 303030
+begin-gone 1
+begin-gone-draw 1 000000 101010 202020 303030
+too-far 0
+no-entries 0
+wrong-handle 0
+cut-off 1
+not-animated 1
+not-animated-draw 1 000000 101010 202020 303030
+close 1

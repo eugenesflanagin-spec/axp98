@@ -1,0 +1,8 @@
+#!/bin/bash
+# build.sh FOLDER: builds the test programs into FOLDER. Needs MinGW-w64 for i386 and Python 3.
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
+[ $# = 1 ] || { echo "usage: $0 FOLDER" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1" && cd "$1" || exit 2
+for p in regs label ime starter second; do python3 -B "$here/makene.py" "$here/$p.S" $p.exe || exit 1; done
+${CROSS32:-i686-w64-mingw32-}gcc -O2 -Wall -o drawdib.exe "$here/drawdib.c" -lvfw32 -lgdi32 || exit 1
+echo "6 test programs built"
