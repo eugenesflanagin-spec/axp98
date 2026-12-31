@@ -141,7 +141,10 @@ pub fn play(job: Job) -> u8 {
         teller.ready("none");
         (StopReason::Failed, exit::FAILED)
     });
-    teller.tell(None, Told::Stopped { reason: why });
+    // Orders that nobody can carry out any more get their answer when they are dropped.
+    inbox.look();
+    while inbox.next().is_some() {}
+    teller.tell(Told::Stopped { reason: why });
     if let Some(control) = control {
         control.close();
     }
@@ -191,7 +194,7 @@ fn open_and_run(
         clock,
         steps,
     };
-    teller.tell(None, view.event());
+    teller.tell(view.event());
     let mut app = App {
         font: roms.font.clone(),
         panel: Panel::new(Facts::from_job(&job)),
@@ -385,7 +388,7 @@ impl App {
                 let next = self.panel.answer(outcome);
                 self.give(next);
             }
-            Token::Order(answer) => {
+            Token::Order(reply) => {
                 let event = match result {
                     Ok(event) => {
                         self.panel.did(&command);
@@ -393,7 +396,7 @@ impl App {
                     }
                     Err(trouble) => Told::Refused { reason: words(&trouble) },
                 };
-                _ = answer.send(event);
+                reply.give(event);
             }
             Token::None | Token::End(_) => match result {
                 Ok(_) => self.panel.did(&command),
@@ -501,7 +504,7 @@ impl App {
     fn message(&mut self, message: Message) {
         match message {
             Message::News(news) => self.news(news),
-            Message::Order(command, answer) => self.carry_out(command, Who::Control, Token::Order(answer)),
+            Message::Order(command, reply) => self.carry_out(command, Who::Control, Token::Order(reply)),
             Message::ControlGone => {
                 self.ask(Ask::Forget);
                 self.ask(Ask::LetGo(Who::Control, Vec::new()));
@@ -586,8 +589,8 @@ impl App {
             Answer::Ended => {
                 let why = match &token {
                     Token::End(why) => *why,
-                    Token::Order(answer) => {
-                        _ = answer.send(Told::Done);
+                    Token::Order(reply) => {
+                        reply.give(Told::Done);
                         StopReason::Quit
                     }
                     Token::Panel | Token::None => StopReason::Closed,
@@ -1058,7 +1061,7 @@ impl App {
         let (changed, shown) = self.view.draw(&layers)?;
         self.must_draw = !shown;
         if changed {
-            self.teller.tell(None, self.view.event());
+            self.teller.tell(self.view.event());
             self.tell_software();
         }
         self.tell_input_method(place);

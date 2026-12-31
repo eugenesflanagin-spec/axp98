@@ -24,6 +24,7 @@ use pc98_contract::{
 use pc98_present::sdl3::event::wake;
 
 use crate::{
+    control::Reply,
     hands::Who,
     panel::{DiskFact, Inside, Trouble},
 };
@@ -52,7 +53,7 @@ pub enum Token {
     /// The panel.
     Panel,
     /// The control socket.
-    Order(Sender<Event>),
+    Order(Arc<Reply>),
     /// The program wants to end for this reason.
     End(StopReason),
 }
@@ -154,7 +155,7 @@ pub enum Message {
     /// From the machine.
     News(News),
     /// From the control socket.
-    Order(Command, Sender<Event>),
+    Order(Command, Arc<Reply>),
     /// The control connection is gone.
     ControlGone,
     /// A helper has finished the work for someone who waits.

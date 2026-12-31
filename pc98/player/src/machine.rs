@@ -374,7 +374,7 @@ impl Machine {
                     Event::Halted { address }
                 }
             };
-            self.setup.teller.tell(None, event);
+            self.setup.teller.tell(event);
         }
         self.tell_notes(false);
     }
@@ -390,7 +390,7 @@ impl Machine {
 
     fn tell_notes(&mut self, at_once: bool) {
         if self.notes > 0 && (at_once || self.now() - self.notes_told >= 1.0) {
-            self.setup.teller.tell(None, Event::KeyOn { count: self.notes });
+            self.setup.teller.tell(Event::KeyOn { count: self.notes });
             self.notes = 0;
             self.notes_told = self.now();
         }
@@ -425,7 +425,7 @@ impl Machine {
     }
 
     fn tell_drive(&self, drive: Drive, state: DriveState) {
-        self.setup.teller.tell(None, Event::Drive { drive, state });
+        self.setup.teller.tell(Event::Drive { drive, state });
         self.tell(News::Drive(drive, state));
     }
 
@@ -456,7 +456,7 @@ impl Machine {
                     Event::Saved { file }
                 }
             };
-            self.setup.teller.tell(None, event);
+            self.setup.teller.tell(event);
         }
         let unsaved = self.disks.unsaved();
         if unsaved != self.unsaved {
@@ -539,6 +539,10 @@ impl Machine {
         }
         let answer = self.carry_out(&command, who).unwrap_or_else(Answer::Refused);
         self.ended = matches!(answer, Answer::Ended);
+        if self.ended {
+            // The machine comes no further. The time in the answer says how far it came.
+            self.reach_target();
+        }
         self.answer(command, token, answer);
     }
 

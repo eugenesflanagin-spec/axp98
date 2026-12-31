@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
-        mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, channel, sync_channel},
+        mpsc::{RecvTimeoutError, Sender, SyncSender, TrySendError, channel, sync_channel},
     },
     thread::JoinHandle,
     time::Duration,
@@ -34,6 +34,8 @@ const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The connection of the moment.
 struct Connection {
+    /// Counts the connections, so that an answer never goes to another one.
+    number: u64,
     stream: UnixStream,
     lines: SyncSender<Vec<u8>>,
 }
@@ -65,13 +67,26 @@ impl Teller {
         Self { shared: Arc::default(), clock, patient }
     }
 
-    /// Tells an event, or answers the order with this number.
-    pub fn tell(&self, id: Option<u32>, event: Event) {
+    /// Tells an event. After [`Event::Stopped`] nothing is told any more.
+    pub fn tell(&self, event: Event) {
+        self.send(None, None, event);
+    }
+
+    /// Answers the order with this number, if this connection is still there.
+    fn answer(&self, connection: u64, id: Option<u32>, event: Event) {
+        self.send(Some(connection), id, event);
+    }
+
+    fn send(&self, to: Option<u64>, id: Option<u32>, event: Event) {
         let mut connection = lock(&self.shared.connection);
         if matches!(event, Event::Window { .. }) {
             lock(&self.shared.first).1 = Some(event.clone());
         }
-        let Some(Connection { stream, lines }) = &*connection else { return };
+        let is_last = matches!(event, Event::Stopped { .. });
+        let Some(Connection { number, stream, lines }) = &*connection else { return };
+        if to.is_some_and(|to| to != *number) {
+            return;
+        }
         let notice = Notice { time: self.clock.get(), id, event };
         let mut line = match notice.to_line() {
             Ok(line) => line.into_bytes(),
@@ -92,6 +107,8 @@ impl Teller {
         };
         if !sent {
             _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        if !sent || is_last {
             *connection = None;
         }
     }
@@ -103,7 +120,7 @@ impl Teller {
         self.shared.ready.notify_all();
     }
 
-    fn connect(&self, stream: &UnixStream) -> io::Result<Option<JoinHandle<()>>> {
+    fn connect(&self, number: u64, stream: &UnixStream) -> io::Result<Option<JoinHandle<()>>> {
         let first = lock(&self.shared.first);
         let first = self
             .shared
@@ -113,7 +130,7 @@ impl Teller {
             .clone();
         let mut connection = lock(&self.shared.connection);
         let (lines, waiting) = sync_channel(WAITING);
-        *connection = Some(Connection { stream: stream.try_clone()?, lines });
+        *connection = Some(Connection { number, stream: stream.try_clone()?, lines });
         drop(connection);
         let mut writing = stream.try_clone()?;
         writing.set_write_timeout(Some(PATIENCE))?;
@@ -126,13 +143,50 @@ impl Teller {
             }
         })?;
         for event in [first.0, first.1].into_iter().flatten() {
-            self.tell(None, event);
+            self.tell(event);
         }
         Ok(Some(writer))
     }
 
     fn disconnect(&self) {
         *lock(&self.shared.connection) = None;
+    }
+}
+
+/// The answer that an order waits for. It is given once. When nobody gives it, the sender hears that too.
+#[derive(Debug)]
+pub struct Reply {
+    waiting: Mutex<Option<Waiting>>,
+}
+
+struct Waiting {
+    teller: Teller,
+    connection: u64,
+    id: Option<u32>,
+    /// The next order may come.
+    next: Sender<()>,
+}
+
+impl std::fmt::Debug for Waiting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "order {:?} of connection {}", self.id, self.connection)
+    }
+}
+
+impl Reply {
+    /// Gives the answer. An order without a number hears only when it is refused.
+    pub fn give(&self, event: Event) {
+        let Some(Waiting { teller, connection, id, next }) = lock(&self.waiting).take() else { return };
+        if id.is_some() || matches!(event, Event::Refused { .. }) {
+            teller.answer(connection, id, event);
+        }
+        _ = next.send(());
+    }
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        self.give(Event::Refused { reason: "The title ends.".into() });
     }
 }
 
@@ -179,9 +233,9 @@ impl Control {
                 let work = move || {
                     // The one before has gone, but its last orders may still be under way.
                     let _turn = lock(&busy);
-                    if let Ok(writer) = teller.connect(&stream) {
+                    if let Ok(writer) = teller.connect(count, &stream) {
                         *lock(&is_over) = writer;
-                        serve(&stream, &teller, &outbox);
+                        serve(count, &stream, &teller, &outbox);
                         teller.disconnect();
                         outbox.send(Message::ControlGone);
                         if let Some(writer) = lock(&is_over).take() {
@@ -221,7 +275,7 @@ fn read_line(input: &mut impl BufRead) -> Option<Vec<u8>> {
 }
 
 /// Takes the orders of one connection, one after the other.
-fn serve(stream: &UnixStream, teller: &Teller, outbox: &Outbox) {
+fn serve(connection: u64, stream: &UnixStream, teller: &Teller, outbox: &Outbox) {
     let mut input = BufReader::new(stream);
     while let Some(line) = read_line(&mut input) {
         if line.iter().all(u8::is_ascii_whitespace) {
@@ -229,17 +283,18 @@ fn serve(stream: &UnixStream, teller: &Teller, outbox: &Outbox) {
         }
         match Order::from_json(&line) {
             Ok(Order { id, command }) => {
-                let waits = matches!(command, Command::RunUntil { .. });
-                let (answer, answers) = channel();
-                outbox.send(Message::Order(command, answer));
-                match wait(&answers, stream, waits, outbox) {
-                    Some(event @ Event::Refused { .. }) => teller.tell(id, event),
-                    Some(event) if id.is_some() => teller.tell(id, event),
-                    Some(_) => {}
-                    None => return,
+                let can_be_given_up = matches!(command, Command::RunUntil { .. });
+                let (next, answered) = channel();
+                let waiting = Waiting { teller: teller.clone(), connection, id, next };
+                outbox.send(Message::Order(command, Arc::new(Reply { waiting: Mutex::new(Some(waiting)) })));
+                // `run-until` is given up when nobody can read the answer any more.
+                while answered.recv_timeout(Duration::from_millis(200)) == Err(RecvTimeoutError::Timeout) {
+                    if can_be_given_up && system::is_closed(stream) {
+                        return;
+                    }
                 }
             }
-            Err(error) => teller.tell(number_of(&line), Event::Refused { reason: reason(error) }),
+            Err(error) => teller.answer(connection, number_of(&line), Event::Refused { reason: reason(error) }),
         }
     }
 }
@@ -252,21 +307,6 @@ fn number_of(line: &[u8]) -> Option<u32> {
     // The contract crate reads the number: an order that is right except for the id has only this one mistake.
     let probe = Value::Object(vec![("id".into(), id.clone()), ("command".into(), "save".into())]);
     Order::from_json(probe.line().as_bytes()).ok()?.id
-}
-
-/// Waits for the answer. `run-until` is given up when nobody can read the answer any more.
-fn wait(answers: &Receiver<Event>, stream: &UnixStream, can_be_given_up: bool, outbox: &Outbox) -> Option<Event> {
-    loop {
-        match answers.recv_timeout(Duration::from_millis(200)) {
-            Ok(event) => return Some(event),
-            Err(RecvTimeoutError::Disconnected) => return None,
-            Err(RecvTimeoutError::Timeout) if can_be_given_up && system::is_closed(stream) => {
-                outbox.send(Message::ControlGone);
-                return Some(Event::Done);
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-    }
 }
 
 #[cfg(test)]
