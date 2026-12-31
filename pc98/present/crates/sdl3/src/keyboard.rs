@@ -733,6 +733,12 @@ impl Mod {
         self.0 & 0x0300 != 0
     }
 
+    /// Returns `true` while Num Lock is on.
+    #[inline]
+    pub const fn num(&self) -> bool {
+        self.0 & 0x1000 != 0
+    }
+
     /// Returns `true` if either GUI (Super/Command) key is held.
     #[inline]
     pub const fn gui(&self) -> bool {
@@ -746,6 +752,13 @@ pub fn mod_state() -> Mod {
     // Safety: SDL_GetModState takes no arguments and only reads the keyboard
     // state of SDL. It is safe to call from any thread.
     Mod(unsafe { sdl3_sys::keyboard::SDL_GetModState() }.0)
+}
+
+/// The character that the key at this place has in the keyboard layout of the desktop, without Shift. Keys without a
+/// character have a number with bit 30 set.
+pub fn key_at(place: u32) -> u32 {
+    // Safety: SDL only looks the place up in its table and gives 0 for a number that it does not know.
+    unsafe { sdl3_sys::keyboard::SDL_GetKeyFromScancode(SDL_Scancode(place as i32), sdl3_sys::keycode::SDL_Keymod(0), false) }.0
 }
 
 /// The name that SDL gives to the place of a key, for example `Right Ctrl`. Empty when it has none.

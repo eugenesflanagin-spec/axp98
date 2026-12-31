@@ -187,6 +187,8 @@ pub enum WindowEvent {
     Minimized,
     /// The window was restored from the minimized or maximized state.
     Restored,
+    /// The pointer left the window.
+    PointerLeft,
     /// The window went into fullscreen mode.
     EnteredFullscreen,
     /// The window left fullscreen mode.
@@ -306,6 +308,10 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
 
         events::SDL_EVENT_WINDOW_CLOSE_REQUESTED => Event::Window {
             win_event: WindowEvent::CloseRequested,
+        },
+
+        events::SDL_EVENT_WINDOW_MOUSE_LEAVE => Event::Window {
+            win_event: WindowEvent::PointerLeft,
         },
 
         events::SDL_EVENT_WINDOW_ENTER_FULLSCREEN => Event::Window {

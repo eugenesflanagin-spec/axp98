@@ -60,7 +60,7 @@ fn expected(picture: &[u8], width: u32, height: u32) -> Vec<u8> {
 /// Mixed points may differ by one or two steps, because every driver rounds in its own way.
 fn compare(name: &str, shot: &Shot, picture: &[u8]) {
     let wanted = expected(picture, shot.width, shot.height);
-    for (at, (have, want)) in shot.rgba.chunks_exact(4).zip(wanted.chunks_exact(4)).enumerate() {
+    for (at, (have, want)) in shot.rgba.as_chunks::<4>().0.iter().zip(wanted.as_chunks::<4>().0).enumerate() {
         let (x, y) = (at as u32 % shot.width, at as u32 / shot.width);
         let slack = if x >= 26 && y < 10 { 2 } else { 0 };
         let near = have.iter().zip(want).all(|(have, want)| have.abs_diff(*want) <= slack);
@@ -101,7 +101,7 @@ fn the_same_points_in_every_way() {
         // Fewer layers, another size and another content of the same slot.
         let red = [255, 0, 0, 255];
         let all = Layer { place: Place { x: 0, y: 0, width: 64, height: 48 }, rgba: &red, stamp: 2, ..layers[1] };
-        assert!(presenter.shot(&[all]).unwrap().rgba.chunks_exact(4).all(|point| point == red), "{name}");
+        assert!(presenter.shot(&[all]).unwrap().rgba.as_chunks::<4>().0.iter().all(|point| *point == red), "{name}");
         window = presenter.into_window();
     }
 }

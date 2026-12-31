@@ -18,7 +18,7 @@ index 01498bf..1252fb9 100644
  [dependencies]
  sdl3-sys.workspace = true
 diff --git a/sdl3/src/event.rs b/sdl3/src/event.rs
-index 8f04afe..f1a8169 100644
+index 8f04afe..da9d508 100644
 --- a/sdl3/src/event.rs
 +++ b/sdl3/src/event.rs
 @@ -1,7 +1,11 @@
@@ -73,16 +73,18 @@ index 8f04afe..f1a8169 100644
      /// The window was resized to the given logical dimensions.
      Resized(i32, i32),
      /// The window's pixel size changed.
-@@ -166,6 +187,8 @@ pub enum WindowEvent {
+@@ -166,6 +187,10 @@ pub enum WindowEvent {
      Minimized,
      /// The window was restored from the minimized or maximized state.
      Restored,
++    /// The pointer left the window.
++    PointerLeft,
 +    /// The window went into fullscreen mode.
 +    EnteredFullscreen,
      /// The window left fullscreen mode.
      LeftFullscreen,
      /// The window is fully covered by other windows.
-@@ -182,6 +205,25 @@ pub enum DisplayEvent {
+@@ -182,6 +207,25 @@ pub enum DisplayEvent {
      Other,
  }
  
@@ -108,7 +110,7 @@ index 8f04afe..f1a8169 100644
  /// The nanoseconds of one millisecond.
  const NANOSECONDS_PER_MILLISECOND: u128 = 1_000_000;
  
-@@ -253,6 +295,23 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
+@@ -253,6 +297,27 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
      match event_type {
          events::SDL_EVENT_QUIT => Event::Quit,
  
@@ -125,6 +127,10 @@ index 8f04afe..f1a8169 100644
 +            win_event: WindowEvent::CloseRequested,
 +        },
 +
++        events::SDL_EVENT_WINDOW_MOUSE_LEAVE => Event::Window {
++            win_event: WindowEvent::PointerLeft,
++        },
++
 +        events::SDL_EVENT_WINDOW_ENTER_FULLSCREEN => Event::Window {
 +            win_event: WindowEvent::EnteredFullscreen,
 +        },
@@ -132,7 +138,7 @@ index 8f04afe..f1a8169 100644
          events::SDL_EVENT_WINDOW_RESIZED => {
              // Safety: We checked the event type matches a window event.
              let w = unsafe { raw.window.data1 };
-@@ -317,6 +376,8 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
+@@ -317,6 +382,8 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
          events::SDL_EVENT_KEY_DOWN => {
              let key = unsafe { &raw.key };
              Event::KeyDown {
@@ -141,7 +147,7 @@ index 8f04afe..f1a8169 100644
                  scancode: Scancode::from_raw(key.scancode),
                  keymod: Mod(key.r#mod.0),
                  repeat: key.repeat,
-@@ -326,6 +387,7 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
+@@ -326,6 +393,7 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
          events::SDL_EVENT_KEY_UP => {
              let key = unsafe { &raw.key };
              Event::KeyUp {
@@ -150,7 +156,7 @@ index 8f04afe..f1a8169 100644
                  keymod: Mod(key.r#mod.0),
                  repeat: key.repeat,
 diff --git a/sdl3/src/gamepad.rs b/sdl3/src/gamepad.rs
-index 33d005e..6e4033f 100644
+index 33d005e..c4c66f5 100644
 --- a/sdl3/src/gamepad.rs
 +++ b/sdl3/src/gamepad.rs
 @@ -1,3 +1,5 @@
@@ -179,6 +185,22 @@ index 33d005e..6e4033f 100644
              x if x == ffi::SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0 => Self::LeftShoulder,
              x if x == ffi::SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0 => Self::RightShoulder,
              x if x == ffi::SDL_GAMEPAD_BUTTON_DPAD_UP.0 => Self::DpadUp,
+@@ -143,6 +151,15 @@ impl Gamepad {
+     pub fn instance_id(&self) -> u32 {
+         self.instance_id
+     }
++
++    /// Its name for people. Empty when SDL does not know one.
++    pub fn name(&self) -> String {
++        // Safety: The handle is valid. SDL gives null or a C string that lives as long as the gamepad.
++        unsafe {
++            let name = ffi::SDL_GetGamepadName(self.handle);
++            if name.is_null() { String::new() } else { std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned() }
++        }
++    }
+ }
+ 
+ impl Drop for Gamepad {
 diff --git a/sdl3/src/gpu.rs b/sdl3/src/gpu.rs
 index 3979a37..a9187b8 100644
 --- a/sdl3/src/gpu.rs
@@ -282,7 +304,7 @@ index 3979a37..a9187b8 100644
      pub fn bind_fragment_samplers(&self, first_slot: u32, bindings: &[TextureSamplerBinding<'_>]) {
          // Build a stack-friendly FFI slice. The present pass uses 2 bindings;
 diff --git a/sdl3/src/keyboard.rs b/sdl3/src/keyboard.rs
-index dd34a0c..c4aaf16 100644
+index dd34a0c..f79831b 100644
 --- a/sdl3/src/keyboard.rs
 +++ b/sdl3/src/keyboard.rs
 @@ -1,3 +1,5 @@
@@ -291,10 +313,30 @@ index dd34a0c..c4aaf16 100644
  use sdl3_sys::scancode::SDL_Scancode;
  
  /// A physical keyboard key.
-@@ -745,3 +747,23 @@ pub fn mod_state() -> Mod {
+@@ -731,6 +733,12 @@ impl Mod {
+         self.0 & 0x0300 != 0
+     }
+ 
++    /// Returns `true` while Num Lock is on.
++    #[inline]
++    pub const fn num(&self) -> bool {
++        self.0 & 0x1000 != 0
++    }
++
+     /// Returns `true` if either GUI (Super/Command) key is held.
+     #[inline]
+     pub const fn gui(&self) -> bool {
+@@ -745,3 +753,30 @@ pub fn mod_state() -> Mod {
      // state of SDL. It is safe to call from any thread.
      Mod(unsafe { sdl3_sys::keyboard::SDL_GetModState() }.0)
  }
++
++/// The character that the key at this place has in the keyboard layout of the desktop, without Shift. Keys without a
++/// character have a number with bit 30 set.
++pub fn key_at(place: u32) -> u32 {
++    // Safety: SDL only looks the place up in its table and gives 0 for a number that it does not know.
++    unsafe { sdl3_sys::keyboard::SDL_GetKeyFromScancode(SDL_Scancode(place as i32), sdl3_sys::keycode::SDL_Keymod(0), false) }.0
++}
 +
 +/// The name that SDL gives to the place of a key, for example `Right Ctrl`. Empty when it has none.
 +pub fn place_name(place: u32) -> String {

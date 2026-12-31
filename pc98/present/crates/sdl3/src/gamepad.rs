@@ -151,6 +151,15 @@ impl Gamepad {
     pub fn instance_id(&self) -> u32 {
         self.instance_id
     }
+
+    /// Its name for people. Empty when SDL does not know one.
+    pub fn name(&self) -> String {
+        // Safety: The handle is valid. SDL gives null or a C string that lives as long as the gamepad.
+        unsafe {
+            let name = ffi::SDL_GetGamepadName(self.handle);
+            if name.is_null() { String::new() } else { std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned() }
+        }
+    }
 }
 
 impl Drop for Gamepad {
