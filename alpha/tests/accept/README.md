@@ -64,7 +64,7 @@ The files have no path, user name or computer name in them. Pictures and logs st
 | --- | --- | --- |
 | `m00.sh` | engine without Wine | qemu-alpha, tools of the PC |
 | `m03.sh` | fresh Windows folder, a program with only `ntdll`, a moved DLL | i386 build of the same source |
-| `m04.sh` | the builder's scripts `console.sh` and `system.sh`; original `cat`, `wc`, `sleep`, `wait`; your own `msvcrt.dll`; every program without relocations at its own address | our test tool `axprun`, byte for byte |
+| `m04.sh` | the builder's scripts `console.sh`, `system.sh`, `libs.sh` and `rules.sh`; original `cat`, `wc`, `sleep`, `wait`; your own `msvcrt.dll`; every program without relocations at its own address | our test tool `axprun`, byte for byte |
 | `m05.sh` | message box of our own program | i386 build |
 | `m07.sh` | original `winver` and `winmine` | the original i386 program in the same Wine, pixel by pixel |
 | `m08.sh` | original `calc`, `notepad`, `freecell`, `sol`, `clock`, `charmap`, and `cmd` with a script | the same |

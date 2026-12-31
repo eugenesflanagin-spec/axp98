@@ -150,7 +150,7 @@ The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. 
 
 ### 2.4 What these tests do not show
 
-- **Few real programs were tried:** on the Alpha side 13 small tools without Wine and 16 programs with it, on the PC-98 side 14 titles. Other programs do more surprising things.
+- **Few real programs were tried:** on the Alpha side 13 small tools without Wine and 17 programs with it, on the PC-98 side 14 titles. Other programs do more surprising things.
 - **Recognition can be wrong.** How often `pc98run` is right about real old disks has not been counted.
 - **Without Wine, only two threads were tested at a time.**
 - **The Alpha engine was not compared with a real Alpha computer.** No test ran on a real Windows NT either.
