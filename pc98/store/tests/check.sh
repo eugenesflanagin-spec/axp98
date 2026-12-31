@@ -5,8 +5,8 @@
 # check.sh FOLDER [--long]    builds the store and runs its tests.
 #
 # FOLDER is a scratch folder on a real disk, best on the kind of file system that the user's titles are on. With --long
-# the two slow tests run too: every single system call (every_call.py, 7 minutes, needs strace) and power failures in a
-# virtual machine (power_cut.py, 30 minutes, needs QEMU and /dev/kvm).
+# the two slow tests run too, about 15 minutes together: every single system call (every_call.py, needs strace) and power
+# failures in a virtual machine (power_cut.py, needs QEMU and /dev/kvm).
 # It needs the private Rust (tools/private-rust.sh install). rustfmt and clippy are used if they are there.
 set -euo pipefail
 [ $# -ge 1 ] || { echo "check.sh FOLDER [--long]"; exit 2; }
