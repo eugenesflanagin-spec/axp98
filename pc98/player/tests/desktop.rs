@@ -83,7 +83,7 @@ fn wait_for_the_window() {
     let until = Instant::now() + Duration::from_secs(20);
     loop {
         let picture = look();
-        if picture.chunks_exact(4).any(|point| point != &picture[..4]) {
+        if picture.as_chunks::<4>().0.iter().any(|point| point != &picture[..4]) {
             break;
         }
         assert!(Instant::now() < until, "there is no window");
