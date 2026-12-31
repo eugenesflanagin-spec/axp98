@@ -22,6 +22,17 @@
   - shows everything it would do with `--dry-run`;
   - has limits against damaged disk images, with tests;
   - comes with a menu entry, an icon and file types, which are not installed automatically.
+- **Alpha programs under Wine**, first version. There is no package, you have to build it yourself:
+  - patches for Wine 12.0-rc3 in `alpha/wine/` and a CPU module in `alpha/wow64axp/` run 32-bit Windows programs for Alpha, also with windows;
+  - `alpha/tools/axpdlls` takes libraries that Wine does not have from your own Windows disc;
+  - `AXP98_CPUS` limits how many processors a program sees, and `AXP98_OWN_DLLS` names a folder with libraries for one program;
+  - tests of Alpha programs under Wine, in a closed box with a private screen, in `alpha/tests/wine/`;
+  - not tested: sound, printing, 3D graphics, a real graphics card;
+  - known faults: a list of parts of Wine that do not build for Alpha, a missing function `__rsqrtf`, and some calls between programs. See `alpha/wine/README.md`.
+- New page `docs/how-the-alpha-rules-were-found.md`: how the rules for Alpha programs were found, how the code for them was written again, and what is not proven.
+- Alpha: the engine has a limit for addresses, and knows the instructions that move numbers in VAX formats.
+- Alpha: comments in the engine name public documents instead of Microsoft's C library.
+- Credits: Wine, its authors, and all sources of the Wine part.
 - Credits page lists every project that was used or learned from.
 - Project started: goals, licence and credits page.
 - Alpha: processor engine with integer and IEEE floating point instructions, disassembler, and loader for 32-bit Alpha Windows programs and DLLs, all with tests.

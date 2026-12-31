@@ -6,7 +6,9 @@ If something is missing or wrong here, please open an [issue](https://github.com
 
 ## Code from other projects inside this repository
 
-None so far. Every file in `alpha/` and `pc98run/` was written for this project. When code from another project is added, it will keep its original copyright lines, changes to it will be marked, and it will be listed here with its licence.
+- **[Wine](https://www.winehq.org/)**, by the Wine authors, LGPL-2.1-or-later. The patches in `alpha/wine/patches/` change Wine 12.0-rc3 and contain parts of its files. Some new files in them, and the CPU module in `alpha/wow64axp/`, are based on Wine's code. Details and names are in the section [Alpha programs under Wine](#alpha-programs-under-wine-alphawine-alphawow64axp).
+
+Every other file in `alpha/` and `pc98run/` was written for this project. Code from another project keeps its original copyright lines, changes to it are marked, and it is listed here with its licence.
 
 ## Alpha interpreter, disassembler and loader (`alpha/`)
 
@@ -15,7 +17,7 @@ The code is our own. It was written from these public sources:
 - *Alpha Architecture Reference Manual*, 4th edition, and *Alpha Architecture Handbook*, version 4 (Compaq): instruction encodings and behaviour, load locked and store conditional.
 - *Microsoft Portable Executable and Common Object File Format Specification*, revision 6.0 (Microsoft, 1999): file headers, relocations, imports, exports and `.pdata`.
 
-Facts about Windows NT that no document gives, such as the place of the software floating point enables, were observed in the original programs. None of those programs is included.
+A few facts about Windows NT were first found in the original programs, by running them and by reading their machine code. Where a public document has the same fact, the source files name the document. None of those programs is included. For the part that belongs to Wine, the page [How the Alpha rules were found](docs/how-the-alpha-rules-were-found.md) tells the whole story.
 
 ## Alpha floating point (`alpha/src/fp.c`)
 
@@ -26,12 +28,57 @@ The code is our own. It was written from these public sources:
 
 The test program can use [GNU MPFR](https://www.mpfr.org/) (LGPL-3.0-or-later) as a second opinion when it is installed. It is not included and not needed.
 
-## Programs used to test the Alpha engine
+## Alpha programs under Wine (`alpha/wine/`, `alpha/wow64axp/`)
+
+**[Wine](https://www.winehq.org/)** does nearly all of the work here: windows, menus, files, the registry and thousands of other functions of Windows. It is Copyright (C) 1993-2026 the Wine project authors, who are named in Wine's file `AUTHORS`, and licensed under LGPL-2.1-or-later. Our changes to it are Copyright (C) 2026 by Eugene Flanagin and have the same licence. Wine itself is not included: the patches are applied to the source code of Wine 12.0-rc3. The Wine project has not checked these changes and is not responsible for them.
+
+New files that are based on code of Wine:
+
+| New file in Wine | Based on | Copyright of the earlier code |
+|---|---|---|
+| `dlls/ntdll/signal_alpha.c` | the version for ARM processors | 2002 Marcus Meissner, SuSE Linux AG; 2010-2013, 2015 André Hentschel |
+| `dlls/ntdll/compiler_alpha.c` (`setjmp` and `longjmp`) | `signal_x86_64.c` and `libs/winecrt0/setjmp.c` | 1999, 2005, 2010 Alexandre Julliard |
+| the same file (`_OtsCSpecificHandler`, in part) | `__C_specific_handler` in `unwind.c` | 1999, 2005, 2019, 2024 Alexandre Julliard; 2021 Martin Storsjö |
+| `dlls/rpcrt4/compiler_alpha.c` (reading of the format strings) | `ndr_stubless.c` | 2001 Ove Kåven, TransGaming Technologies; 2003-5 Robert Shearman (for CodeWeavers) |
+| `dlls/msvcrt/except_alpha.c` | `except.c` and the versions for other processors | 2000 Jon Griffiths; 2005 Juan Lang; 2002, 2011 Alexandre Julliard; 2013 André Hentschel |
+| `dlls/dbghelp/cpu_alpha.c` | the version for ARM processors | 2009 Eric Pouech; 2010, 2011 André Hentschel |
+
+Other parts of Wine that we followed:
+
+- **`server/context_alpha.c` of Wine 1.0**, Copyright (C) 2004 Vincent Béron: which Alpha register belongs to which part of a CONTEXT, the block of data that holds all registers of a thread. Our copies of a CONTEXT use the same groups in the same order (in `alpha/wow64axp/wow64axp.c`, and in `dlls/ntdll/unix/signal_x86_64.c` and `dlls/ntdll/unix/thread.c` of Wine). Early versions of Wine ran on Alpha computers, and that work helped us many years later.
+- **`include/winnt.h` of Wine 1.0**, Copyright 1996 Alexandre Julliard: the layout of the Alpha CONTEXT.
+- **`wow64cpu.dll` of Wine**, Copyright 2021 Alexandre Julliard: the interface between Wine and a CPU module. `alpha/wow64axp/wow64axp.c` follows it.
+
+**[nt31toolchain](https://github.com/nt31toolchain)** 0.1.0, Copyright (c) 2026 NT 3.1 Toolchain maintainers, MIT licence: its text `internals.md` and its library for C++ exceptions explain how Alpha programs handle C++ exceptions. We used these facts and wrote our own code. Its compiler and linker also build Wine's libraries and our test programs for Alpha. They come from [LLVM, Clang and LLD](https://llvm.org/) (Apache-2.0 with LLVM exceptions). The part of the compiler for Alpha is the one of LLVM 2.9 (University of Illinois/NCSA licence), which [dfyz/llvm-project](https://github.com/dfyz/llvm-project) had kept alive. Without this compiler there would be no Alpha version of Wine's libraries.
+
+Public documents:
+
+- *Windows NT for Alpha Systems Calling Standard*, version 1.11 (Microsoft and Digital, published in the MSDN Library): stack frames, unwinding, exception handlers, passing of arguments.
+- *Alpha Architecture Reference Manual*, 4th edition (Compaq, 2002): instructions, traps and the chapters about Windows NT.
+- *Microsoft Portable Executable and Common Object File Format Specification*, revision 6.0 (Microsoft, 1999): program files, relocations and unwind tables.
+- *Tru64 UNIX Calling Standard for Alpha Systems* (Compaq, later Hewlett-Packard, August 2000): numbers of the traps that a program raises itself.
+- The Alpha assembler manual 3.04 in the MSDN Library (Microsoft): behaviour of divisions.
+- Two header files, `winfile.h` and `mpr.h`, in the source code of the [File Manager](https://github.com/microsoft/winfile) that Microsoft published under the MIT licence: how many arguments some old network functions have. No text was copied.
+- Header files that Microsoft published with Visual C++ 4.0 for Alpha (`SETJMP.H`, `STDARG.H`, `RPCNDR.H`, `KSALPHA.H`): only numbers, declarations and the order of fields. No text was copied and the headers are not included.
+
+Projects that we compared our results with. We used facts from them and no code:
+
+- **[test-windows-dec-alpha-builds](https://github.com/ytrezq/test-windows-dec-alpha-builds)** by ytrezq, MIT licence: arguments of the compiler's helper functions for memory and strings.
+- **[gcc-alpha-pe](https://github.com/jfabienke/gcc-alpha-pe)** by jfabienke, GPL-3.0-or-later: arguments of the compiler's helper functions for divisions.
+- **[geoip-api-mscom](https://github.com/maxmind/geoip-api-mscom)** by MaxMind, no licence is named there: its file `GeoIpComEx_p.c`, made by Microsoft's MIDL compiler, shows how Alpha programs call the RPC library.
+- **[virtuoso-opensource](https://github.com/openlink/virtuoso-opensource)** by OpenLink Software, GPL-2.0: its file `SmtpEvent_p.c`, made by the same compiler, shows one number of an older data format. We used it only to understand a fault. Our code does not contain it.
+- **[Chromium](https://github.com/chromium/chromium)** by the Chromium authors, BSD-3-Clause: one of its interface files was read while a fault in calls between programs was repaired. Our code does not contain it.
+
+Some rules are in no public document. How we found them, and what we cannot prove, is on the page [How the Alpha rules were found](docs/how-the-alpha-rules-were-found.md).
+
+## Programs used to test the Alpha part
 
 These are separate programs. None of them is included here, and no code was taken from them.
 
 - **[QEMU](https://www.qemu.org/)** (`qemu-alpha`), by Fabrice Bellard and the QEMU contributors, GPL-2.0: the results of our engine are compared with it.
-- **[nt31toolchain](https://github.com/nt31toolchain)**, a version of [LLVM, Clang and LLD](https://llvm.org/) that can build Windows programs for Alpha: used to compile the C test programs. LLVM is under the Apache-2.0 licence with LLVM exceptions; nt31toolchain's own parts are under the MIT licence.
+- **[nt31toolchain](https://github.com/nt31toolchain)**: used to compile the C test programs, and Wine's libraries for Alpha. See [above](#alpha-programs-under-wine-alphawine-alphawow64axp) for its parts and licences.
+- For the tests under Wine: [bubblewrap](https://github.com/containers/bubblewrap) (a closed box for the tests), Xvfb, xprop and xwininfo from [X.Org](https://www.x.org/), [xdotool](https://github.com/jordansissel/xdotool), [xclip](https://github.com/astrand/xclip), [ImageMagick](https://imagemagick.org/), the window manager [Metacity](https://gitlab.gnome.org/GNOME/metacity), [GCC](https://gcc.gnu.org/) and [MinGW-w64](https://www.mingw-w64.org/). [FFmpeg](https://ffmpeg.org/) is used for one test if it is installed.
+- `alpha/tools/axpdlls` uses [cabextract](https://www.cabextract.org.uk/), and bsdtar from [libarchive](https://www.libarchive.org/), to take libraries from the user's own Windows disc.
 
 ## Projects pc98run learned from
 

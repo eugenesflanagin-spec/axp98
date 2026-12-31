@@ -2,7 +2,7 @@
 
 Run Windows programs made for **DEC Alpha** and programs and games made for the **NEC PC-98** on an ordinary x86-64 Linux PC, each in its own window, without setting up an emulated computer first.
 
-> **Status: early development (December 2026). There are no packages to install yet.** The PC-98 side has a first working part, [pc98run](pc98run/README.md), which opens PC-98 disk images and programs in a window with an emulator that you have installed. On the Alpha side the processor engine and program loader exist, and a test tool runs simple text programs. Alpha programs with windows do not run yet.
+> **Status: early development (December 2026). There are no packages to install yet.** The PC-98 side has a first working part, [pc98run](pc98run/README.md), which opens PC-98 disk images and programs in a window with an emulator that you have installed. On the Alpha side, [a changed version of Wine](alpha/wine/README.md) runs the first programs with windows, such as Notepad and Solitaire of Windows NT 4 for Alpha. **You have to build this Wine yourself, together with a special compiler for Alpha.** It was tested almost only in a closed test box on one PC, and it has no simple way yet to open a program on your own desktop.
 
 ## The goal
 
@@ -12,27 +12,33 @@ Double-click an old program and it opens like any other program.
 |---|---|---|
 | **Processor code** | Alpha instructions, which a PC cannot run, so they have to be translated | x86 instructions, which a PC can already run |
 | **What is missing** | A translator, and a bridge between the translated program and Windows functions | NEC's own graphics, sound, keyboard and BIOS functions |
-| **Idea being studied** | Let [Wine](https://www.winehq.org/) handle windows, menus and files, and translate only the program's own code | Supply the PC-98 parts in software and start a program or disk image straight into a window; try Windows programs for PC-98 in Wine first |
+| **How it works, or is meant to work** | [Wine](https://www.winehq.org/) handles windows, menus and files. Its own libraries are built for Alpha too, and our engine carries out the Alpha instructions | Supply the PC-98 parts in software and start a program or disk image straight into a window; try Windows programs for PC-98 in Wine first |
 
-These ideas may change as the research is finished.
+The PC-98 column, and everything that is not in the next table, may still change.
 
 ## What works today
 
-Tested on 30 December 2026, on one PC with an AMD Ryzen processor:
+Tested on 30 and 31 December 2026, on one PC with an AMD Ryzen processor:
 
 | Part | State |
 |---|---|
 | Alpha processor engine (integer and IEEE floating point) | Works in its tests. Whole-number results match those of QEMU, another Alpha emulator, in millions of random cases. Not compared with a real Alpha computer. |
 | Loader for 32-bit Alpha Windows programs and DLLs | Works in its tests, including real Windows NT 4 and Windows 2000 C libraries. |
 | Alpha text programs, with the test tool `axprun` | `sleep`, `cat`, `wc` and `now` from the Windows NT 4 Resource Kit ran correctly. Many others stop with a message that names the Windows function they need. |
-| Alpha programs with windows, sound or graphics | Not yet. This needs the Wine part. |
+| Alpha programs with windows, under [Wine with our patches](alpha/wine/README.md) | First version, to be built by yourself. Minesweeper, Solitaire, Calculator, Notepad, Pinball, Paint and WordPad of Windows NT 4 started on a private test screen and looked right. Typing, menus, saving and the clipboard passed their tests with some of them. Nine text programs of Windows NT 4 and its Resource Kit gave the right results. |
+| The same on a real desktop | Seen once: Minesweeper ran in its own window on one KDE desktop with Wayland, drawn by the processor. That was an earlier build, made with scripts that are not in this repository yet. |
+| Sound, printing, 3D graphics and a real graphics card for Alpha programs | Not tested. |
 | PC-98 disk images and programs, with [pc98run](pc98run/README.md) | First version. 14 titles were tried and 13 started, in a window on a test screen. It needs an installed emulator (Neko Project II kai, Neko Project II or DOSBox-X). Sound, game controllers and double click have not been tested. |
 
-To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`.
+To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`. How to build Wine for Alpha programs is in two short texts: [the patches](alpha/wine/README.md) and [the build and its tests](alpha/tests/wine/README.md).
 
 ## Guide
 
 The guide explains in plain words what axp98 is, what works today and how to try it: [read it here](docs/GUIDE.md) or as a [PDF](docs/axp98-Guide.pdf). You do not need to be a programmer.
+
+## How we know what Alpha programs expect
+
+Some rules that old Alpha programs follow are in no public document. They were first found by reading the machine code of Windows and of old programs. The code for them was then written again by others, who got a description of the facts and not the machine code. All this was done by AI agents, and there are things that we cannot prove. The page [How the Alpha rules were found](docs/how-the-alpha-rules-were-found.md) tells the whole story.
 
 ## What this project will not include
 
@@ -46,6 +52,6 @@ Contact: eflanagin@pm.me
 
 ## Licence
 
-axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU Lesser General Public License, version 2.1 or later. See [LICENSE](LICENSE). Any code used from other projects keeps its own licence and is listed in [CREDITS.md](CREDITS.md).
+axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU Lesser General Public License, version 2.1 or later. See [LICENSE](LICENSE). The patches for Wine contain parts of Wine and have the same licence as Wine. Any code used from other projects keeps its own licence and is listed in [CREDITS.md](CREDITS.md).
 
 This is an independent project. It is not connected with or endorsed by NEC, Microsoft, HP or the Wine project. Product names belong to their owners.
