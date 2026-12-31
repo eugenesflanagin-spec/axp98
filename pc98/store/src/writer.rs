@@ -25,7 +25,7 @@ use std::{
 
 use crate::{
     error::{Kind, Result, SaveError},
-    store::{Saved, Store, WentBack},
+    store::{Saved, Sizes, Store, WentBack},
 };
 
 /// When files are saved. The values are starting values and were not measured with real titles.
@@ -95,7 +95,6 @@ pub enum Outcome {
 
 #[derive(Default)]
 struct Disk {
-    size: usize,
     /// First and last write of the machine that is not in `bytes`.
     written: Option<(Instant, Instant)>,
     /// Handed over and not saved.
@@ -118,6 +117,7 @@ struct Shared {
     /// The thread has finished something.
     done: Condvar,
     store: Mutex<Store>,
+    sizes: Sizes,
     timing: Timing,
 }
 
@@ -147,6 +147,7 @@ impl Writer {
             state: Mutex::default(),
             work: Condvar::new(),
             done: Condvar::new(),
+            sizes: store.sizes(),
             store: Mutex::new(store),
             timing,
         });
@@ -165,9 +166,7 @@ impl Writer {
     ///
     /// Those of [`Store::load`].
     pub fn load(&self, file: &Path) -> Result<Vec<u8>> {
-        let bytes = open(&self.shared.store).load(file)?;
-        self.state().disks.entry(file.to_owned()).or_default().size = bytes.len();
-        Ok(bytes)
+        open(&self.shared.store).load(file)
     }
 
     /// The machine wrote to this file.
@@ -183,19 +182,26 @@ impl Writer {
         let is_due = |disk: &Disk| {
             let Some((first, last)) = disk.written else { return false };
             moment == Moment::Pause
-                || disk.size <= timing.large
-                    && (now.saturating_duration_since(last) >= timing.quiet
-                        || now.saturating_duration_since(first) >= timing.longest)
+                || now.saturating_duration_since(last) >= timing.quiet
+                || now.saturating_duration_since(first) >= timing.longest
         };
-        self.state().disks.iter().filter(|(_, disk)| is_due(disk)).map(|(file, _)| file.clone()).collect()
+        let state = self.state();
+        let mut due: Vec<_> =
+            state.disks.iter().filter(|(_, disk)| is_due(disk)).map(|(file, _)| file.clone()).collect();
+        drop(state);
+        if moment == Moment::Running {
+            let sizes = open(&self.shared.sizes);
+            due.retain(|file| sizes.get(file).is_none_or(|size| *size <= timing.large));
+        }
+        due
     }
 
     /// Hands over the whole image of a file, with everything that the machine has written. It replaces an older one
     /// that is not saved yet, and it is tried at once, also after a failure.
     pub fn give(&self, file: &Path, bytes: Vec<u8>) {
+        open(&self.shared.sizes).insert(file.to_owned(), bytes.len());
         let mut state = self.state();
         let disk = state.disks.entry(file.to_owned()).or_default();
-        disk.size = bytes.len();
         disk.written = None;
         disk.bytes = Some(Arc::new(bytes));
         self.try_again_now(&mut state);

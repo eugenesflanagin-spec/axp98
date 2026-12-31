@@ -23,7 +23,7 @@ use pc98_contract::{
     keys, pattern,
     roms::RomSet,
 };
-use pc98_store::{Kind, Moment, Options, Outcome, Store, Timing, Writer};
+use pc98_store::{Kind, Limits, Moment, Options, Outcome, Store, Timing, Writer};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_pc98-practice");
 const TOOL: &str = env!("CARGO_BIN_EXE_pc98-store");
@@ -165,6 +165,9 @@ fn a_second_program_is_refused() {
     out.lines().for_each(drop);
     assert!(first.wait().unwrap().success());
     assert!(lock.try_lock().is_ok());
+    // Now this test has it, as the launcher has while one of its own engines runs.
+    assert_eq!(list().status.code(), Some(4));
+    drop(lock);
     assert!(list().status.success());
 }
 
@@ -264,6 +267,297 @@ fn a_link_in_the_private_folder() {
     let copy = store.sessions().unwrap()[0].copies[0].at.clone();
     assert!(fs::symlink_metadata(&copy).unwrap().is_file());
     assert_eq!(fs::read(&copy).unwrap(), b"old");
+}
+
+fn run(words: &[&Path], input: &str) -> (Option<i32>, String) {
+    use std::io::Write;
+    let mut tool = Command::new(TOOL);
+    tool.args(words).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = tool.spawn().unwrap();
+    // A program that refuses does not read it.
+    _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+    let done = child.wait_with_output().unwrap();
+    (done.status.code(), String::from_utf8([done.stdout, done.stderr].concat()).unwrap())
+}
+
+fn inside(folder: &Path) -> Vec<String> {
+    let names = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    names
+}
+
+/// Links that someone made inside `history`, to the disks themselves or to a folder elsewhere. What they lead to is
+/// never read as an earlier state, and above all never removed.
+///
+/// Every link in this test stays in the folder of the test. Do not add one that leads out of it, least of all
+/// `original` to `/`: if the store ever followed it again, this test would remove the files of whoever runs it.
+#[test]
+fn links_in_the_history() {
+    let folder = Folder::new("history-links");
+    let (title, history, other) = (folder.title(), folder.title().join("history"), folder.0.join("other"));
+    let disks = ["a.hdm", "b.hdm"].map(|name| folder.media(name));
+    disks.iter().for_each(|disk| fs::write(disk, "0").unwrap());
+    fs::create_dir(&other).unwrap();
+    for name in ["a.hdm", "x.part", ".hidden", "session.json"] {
+        fs::write(other.join(name), "mine").unwrap();
+    }
+    fs::create_dir(title.join("drive_c")).unwrap();
+    fs::write(title.join("drive_c/a.hdm"), "0").unwrap();
+    let save = |version: u32| {
+        let mut store = Store::open(&title, Options::default()).unwrap();
+        let session = store.save(&disks[0], version.to_string().as_bytes()).unwrap().kept.unwrap();
+        disks.iter().for_each(|disk| assert!(disk.exists(), "{disk:?} is gone after save {version}"));
+        history.join(session)
+    };
+    // In a session of ours, which is tidied away later: a link beside the copies and one among them.
+    let session = save(1);
+    symlink("../../media", session.join("drive_c")).unwrap();
+    symlink(&other, session.join("media/deeper")).unwrap();
+    // In folders that only look like sessions.
+    for (name, inside, to) in [
+        ("0001 mine", "media", Path::new("../../media")),
+        ("0002 mine", "media", &other),
+        ("0002 mine", "original", &other),
+        (".removing-0001 mine", "media", Path::new("../../media")),
+    ] {
+        fs::create_dir_all(history.join(name)).unwrap();
+        symlink(to, history.join(name).join(inside)).unwrap();
+    }
+    for (name, to) in [("0003 mine", "../media"), (".removing-0003 mine", "../../other"), (".removing-4", "../media")] {
+        symlink(to, history.join(name)).unwrap();
+    }
+    for version in 2..10 {
+        save(version);
+    }
+    let mut store = Store::open(&title, Options::default()).unwrap();
+    let sessions = store.sessions().unwrap();
+    assert_eq!(sessions.len(), 5, "{sessions:#?}");
+    assert!(sessions.iter().all(|session| session.copies.len() == 1), "{sessions:#?}");
+    store.make_room().unwrap();
+    store.go_back(&sessions[4].name).unwrap();
+    assert_eq!(fs::read(&disks[0]).unwrap(), b"8");
+    assert_eq!(fs::read(&disks[1]).unwrap(), b"0");
+    assert_eq!(inside(&other), [".hidden", "a.hdm", "session.json", "x.part"]);
+    assert_eq!(inside(&title.join("media")), ["a.hdm", "b.hdm"]);
+    // The links are the user's, so they are still somewhere.
+    assert!(history.join("own files of 0001 mine/media").is_symlink());
+    let name = session.file_name().unwrap().to_str().unwrap();
+    assert_eq!(inside(&history.join(format!("own files of {name}"))), ["drive_c", "media"]);
+}
+
+/// The same with a mounted folder, which no look at a name can tell from a real one. The session that seems to be there
+/// is the oldest one, so it would be tidied away.
+#[test]
+fn a_mounted_folder_in_the_history() {
+    let folder = Folder::new("history-mount");
+    let (title, disk) = (folder.title(), folder.media("a.hdm"));
+    let point = title.join("history/0001 mine/media");
+    fs::write(&disk, "0").unwrap();
+    fs::write(folder.media("b.hdm"), "0").unwrap();
+    fs::create_dir_all(&point).unwrap();
+    let script = "mount --bind \"$1/media\" \"$2\" || exit 99
+        for version in 1 2 3 4 5 6 7; do echo $version | \"$0\" save \"$1\" \"$1/media/a.hdm\" || exit; done
+        ! \"$0\" list \"$1\" | grep mine";
+    let mut words = Command::new("unshare");
+    words.args(["--user", "--map-root-user", "--mount", "sh", "-c", script]).args([Path::new(TOOL), &title, &point]);
+    match words.output() {
+        Ok(done) if done.status.code() != Some(99) && !done.stderr.starts_with(b"unshare") => {
+            assert!(done.status.success(), "{done:?}");
+            assert_eq!(
+                (fs::read(&disk).unwrap(), inside(&title.join("media"))),
+                (b"7\n".to_vec(), vec!["a.hdm".into(), "b.hdm".into()])
+            );
+            assert_eq!(Store::open(&title, Options::default()).unwrap().sessions().unwrap().len(), 5);
+        }
+        other => println!("not tested: this system does not let a user mount a folder: {other:?}"),
+    }
+}
+
+/// The folder `history` itself is a link. Earlier states are then not kept, and the user is told why.
+#[test]
+fn the_history_is_a_link() {
+    let folder = Folder::new("history-is-link");
+    let (title, disk, other) = (folder.title(), folder.media("a.hdm"), folder.0.join("other"));
+    fs::create_dir_all(other.join("0001 mine/media")).unwrap();
+    fs::write(other.join("0001 mine/media/a.hdm"), "mine").unwrap();
+    fs::write(&disk, "old").unwrap();
+    symlink(&other, title.join("history")).unwrap();
+    let mut store =
+        Store::open(&title, Options { limits: Limits { sessions: 1, bytes: 0 }, ..Options::default() }).unwrap();
+    let saved = store.save(&disk, b"new").unwrap();
+    assert_eq!(saved.not_kept.unwrap().kind, Kind::WrongPlace);
+    assert_eq!(store.sessions().unwrap_err().kind, Kind::WrongPlace);
+    assert_eq!(store.go_back("0001 mine").unwrap_err().kind, Kind::WrongPlace);
+    assert_eq!(fs::read(&disk).unwrap(), b"new");
+    assert_eq!(inside(&other), ["0001 mine"]);
+    assert_eq!(fs::read(other.join("0001 mine/media/a.hdm")).unwrap(), b"mine");
+}
+
+/// A folder in the title that is a link leads out of it. With private copies nothing is written there.
+#[test]
+fn a_link_that_leads_out_of_the_title() {
+    let folder = Folder::new("links-out");
+    let (title, outside) = (folder.title(), folder.0.join("outside"));
+    fs::create_dir_all(outside.join("deep")).unwrap();
+    fs::create_dir(title.join("drive_c")).unwrap();
+    fs::write(outside.join("GAME.DAT"), "original").unwrap();
+    symlink(&outside, title.join("drive_c/sub")).unwrap();
+    symlink("../media", title.join("drive_c/same")).unwrap();
+    let file = title.join("drive_c/sub/GAME.DAT");
+    let mut store = Store::open(&title, Options::default()).unwrap();
+    for name in ["GAME.DAT", "NEW.DAT", "deep/NEW.DAT", "other/NEW.DAT"] {
+        let file = title.join("drive_c/sub").join(name);
+        assert_eq!(store.save(&file, b"changed").unwrap_err().kind, Kind::WrongPlace, "{name}");
+        assert_eq!(store.check(&file).unwrap_err().kind, Kind::WrongPlace, "{name}");
+        assert_eq!(store.load(&file).unwrap_err().kind, Kind::WrongPlace, "{name}");
+    }
+    assert_eq!((inside(&outside), inside(&outside.join("deep"))), (vec!["GAME.DAT".into(), "deep".into()], vec![]));
+    assert_eq!(fs::read(outside.join("GAME.DAT")).unwrap(), b"original");
+    // A link that stays in the title leads to the same file, and that is one file for the store as well.
+    fs::write(folder.media("a.hdm"), "0").unwrap();
+    store.save(&title.join("drive_c/same/a.hdm"), b"1").unwrap();
+    assert_eq!(store.save(&folder.media("a.hdm"), b"2").unwrap().kept, None);
+    assert_eq!(store.sessions().unwrap()[0].copies[0].of, folder.media("a.hdm"));
+    drop(store);
+
+    // Whoever chose the originals gets them, with a lock and with a history.
+    let options = Options { saves: Saves::Original, ..Options::default() };
+    let mut store = Store::open(&title, options).unwrap();
+    store.save(&file, b"chosen").unwrap();
+    assert_eq!(fs::read(outside.join("GAME.DAT")).unwrap(), b"chosen");
+    let session = store.sessions().unwrap().pop().unwrap();
+    assert_eq!(session.copies[0].of, fs::canonicalize(&outside).unwrap().join("GAME.DAT"));
+    drop(store);
+    // It was a real folder in those days, and its state is not brought back through the link now.
+    let copy = title.join("history").join(&session.name).join("drive_c/sub/deeper/GAME.DAT");
+    fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    fs::write(copy, "earlier").unwrap();
+    let mut store = Store::open(&title, Options::default()).unwrap();
+    assert_eq!(store.go_back(&session.name).unwrap_err().kind, Kind::WrongPlace);
+    assert_eq!(inside(&outside), ["GAME.DAT", "deep"]);
+    drop(store);
+
+    // Going back through a link that stays in the title: it fails at the second disk, and the first is put back.
+    let session = {
+        let mut store = Store::open(&title, Options::default()).unwrap();
+        store.save(&folder.media("a.hdm"), b"3").unwrap();
+        store.save(&folder.media("b.hdm"), b"b").unwrap();
+        store.save(&folder.media("b.hdm"), b"b 2").unwrap();
+        store.sessions().unwrap().pop().unwrap().name
+    };
+    let session_folder = title.join("history").join(&session);
+    fs::create_dir_all(session_folder.join("drive_c/same")).unwrap();
+    fs::rename(session_folder.join("media/a.hdm"), session_folder.join("drive_c/same/a.hdm")).unwrap();
+    fs::write(session_folder.join("media/b.hdm"), "").unwrap();
+    let mut store = Store::open(&title, Options::default()).unwrap();
+    assert_eq!(store.go_back(&session).unwrap_err().kind, Kind::EmptyImage);
+    assert_eq!(fs::read(folder.media("a.hdm")).unwrap(), b"3");
+    assert!(store.unfinished().is_none());
+    drop(store);
+    fs::remove_file(session_folder.join("media/b.hdm")).unwrap();
+
+    // The whole media folder is such a link: a new disk does not go there either.
+    fs::rename(title.join("media"), folder.0.join("media")).unwrap();
+    symlink("../media", title.join("media")).unwrap();
+    let mut store = Store::open(&title, Options::default()).unwrap();
+    assert_eq!(store.add("new.hdm".as_ref(), b"new").unwrap_err().kind, Kind::WrongPlace);
+    assert_eq!(inside(&folder.0.join("media")), ["a.hdm", "b.hdm"]);
+    drop(store);
+
+    // A link to the whole folder of the title is a good way to have it on another disk.
+    let way = folder.0.join("way");
+    symlink("title", &way).unwrap();
+    fs::remove_file(title.join("media")).unwrap();
+    fs::rename(folder.0.join("media"), title.join("media")).unwrap();
+    let mut store = Store::open(&way, Options::default()).unwrap();
+    store.save(&way.join("media/a.hdm"), b"4").unwrap();
+    assert_eq!(fs::read(folder.media("a.hdm")).unwrap(), b"4");
+}
+
+/// With `--originals`, a link of the user leads back into the title. The same places are forbidden as without it.
+#[test]
+fn an_original_that_leads_into_the_title() {
+    let folder = Folder::new("links-in");
+    let title = folder.title();
+    fs::write(title.join("manifest.json"), "{\"format\": 1}").unwrap();
+    fs::write(folder.media("a.hdm"), "0").unwrap();
+    symlink(title.join("manifest.json"), folder.0.join("list.hdm")).unwrap();
+    symlink(folder.media("a.hdm"), folder.0.join("disk.hdm")).unwrap();
+    symlink(&title, folder.0.join("way")).unwrap();
+    let options = Options { saves: Saves::Original, ..Options::default() };
+    let mut store = Store::open(&title, options).unwrap();
+    for name in ["list.hdm", "way/manifest.json", "way/new.hdm", "way/history/new.hdm", "way/lock"] {
+        assert_eq!(store.save(&folder.0.join(name), b"rubbish").unwrap_err().kind, Kind::WrongPlace, "{name}");
+    }
+    assert_eq!(fs::read(title.join("manifest.json")).unwrap(), b"{\"format\": 1}");
+    store.save(&folder.0.join("disk.hdm"), b"1").unwrap();
+    assert_eq!(
+        (fs::read(folder.media("a.hdm")).unwrap(), folder.0.join("disk.hdm").is_symlink()),
+        (b"1".to_vec(), true)
+    );
+    let copy = store.sessions().unwrap()[0].copies[0].clone();
+    assert_eq!((copy.of, copy.at.parent().unwrap().file_name().unwrap()), (folder.media("a.hdm"), "media".as_ref()));
+}
+
+/// `pc98run` 0.1.1 runs a title with one of its own engines, which writes into the disk itself. It holds its lock. The
+/// command line then changes nothing, or the next save of that engine would go into the file that is now history.
+#[test]
+fn the_launcher_runs_the_title() {
+    let folder = Folder::new("launcher-runs");
+    let (title, disk) = (folder.title(), folder.media("a.hdm"));
+    fs::write(&disk, "old").unwrap();
+    let session = {
+        let mut store = Store::open(&title, Options::default()).unwrap();
+        store.save(&disk, b"new").unwrap().kept.unwrap()
+    };
+    let lock = fs::File::create(title.join("lock")).unwrap();
+    lock.try_lock().unwrap();
+    let number = fs::metadata(&disk).unwrap().ino();
+    let told = (Some(4), "pc98-store: This title is already running.\n".to_owned());
+    assert_eq!(run(&["go-back".as_ref(), &title, session.as_ref()], ""), told);
+    assert_eq!(run(&["save".as_ref(), &title, &disk], "newer"), told);
+    assert_eq!(run(&["--originals".as_ref(), "save".as_ref(), &title, &disk], "newer"), told);
+    assert_eq!((fs::read(&disk).unwrap(), fs::metadata(&disk).unwrap().ino()), (b"new".to_vec(), number));
+    drop(lock);
+    assert_eq!(run(&["go-back".as_ref(), &title, session.as_ref()], "").0, Some(0));
+    assert_eq!(fs::read(&disk).unwrap(), b"old");
+}
+
+/// A typing mistake names a folder that is no title. Nothing is written there.
+#[test]
+fn a_folder_that_is_no_title() {
+    let folder = Folder::new("no-title");
+    let other = folder.0.join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("letter.txt"), "mine").unwrap();
+    let file = other.join("media/a.hdm");
+    let commands: [&[&Path]; 3] =
+        [&["list".as_ref(), &other], &["go-back".as_ref(), &other, "0001".as_ref()], &["save".as_ref(), &other, &file]];
+    for words in commands {
+        let (code, told) = run(words, "new");
+        assert_eq!(code, Some(1), "{told}");
+        assert!(told.starts_with("pc98-store: This is not the folder of a title"), "{told}");
+        assert_eq!(inside(&other), ["letter.txt"], "{words:?}");
+    }
+    // A title without any disk yet is one.
+    fs::write(other.join("manifest.json"), "{}").unwrap();
+    assert_eq!(run(&["list".as_ref(), &other], ""), (Some(0), String::new()));
+}
+
+/// Only a disk that was gone comes back, so there was no state from before. That is not "nothing".
+#[test]
+fn a_disk_comes_back_alone() {
+    let folder = Folder::new("alone");
+    let (title, disk) = (folder.title(), folder.media("a.hdm"));
+    fs::write(&disk, "old").unwrap();
+    let session = Store::open(&title, Options::default()).unwrap().save(&disk, b"new").unwrap().kept.unwrap();
+    fs::remove_file(&disk).unwrap();
+    let (code, told) = run(&["go-back".as_ref(), &title, session.as_ref()], "");
+    assert_eq!((code, fs::read(&disk).unwrap()), (Some(0), b"old".to_vec()));
+    assert!(told.contains("a.hdm") && !told.contains("Nothing was different"), "{told}");
+    let (_, told) = run(&["go-back".as_ref(), &title, session.as_ref()], "");
+    assert!(told.contains("Nothing was different"), "{told}");
 }
 
 /// Names of old Japanese files are often no UTF-8.

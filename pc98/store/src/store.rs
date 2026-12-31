@@ -8,11 +8,12 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     path::{Component, Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
     thread,
     time::Duration,
 };
 
-use pc98_contract::{job::Saves, sha256};
+use pc98_contract::job::Saves;
 
 use crate::{
     error::{Kind, Result, SaveError},
@@ -34,11 +35,15 @@ pub struct Options {
     pub utc_offset: Option<i32>,
     /// How much history is kept.
     pub limits: Limits,
+    /// This program is the one that `pc98run` has started and waits for. `pc98run` holds its lock then, and that is
+    /// right. For every other program a lock that is held means that the title is running, perhaps with an engine that
+    /// writes into the disks themselves, so [`Store::open`] refuses.
+    pub is_player: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { saves: Saves::Copy, utc_offset: None, limits: Limits::default() }
+        Self { saves: Saves::Copy, utc_offset: None, limits: Limits::default(), is_player: false }
     }
 }
 
@@ -70,8 +75,11 @@ pub struct Returned {
 pub struct WentBack {
     /// The files that have an earlier state now.
     pub files: Vec<Returned>,
-    /// The session that holds the state from before. `None` when nothing was different.
+    /// The session that holds the state from before. `None` when there was none to keep: nothing was different, or only
+    /// files came back that were gone.
     pub before: Option<String>,
+    /// False when nothing was different.
+    pub is_changed: bool,
     /// The user's own files, which were left alone because this title now saves into private copies.
     pub left_alone: Vec<PathBuf>,
 }
@@ -90,6 +98,10 @@ const TWIN: &str = ".axp98-twin-";
 
 /// How often something is tried again when another program is quicker.
 const TRIES: usize = 20;
+
+/// The size of each file that was loaded or made, by the path that the caller knows. The writer needs it, and cannot
+/// wait for the store.
+pub(crate) type Sizes = Arc<Mutex<HashMap<PathBuf, usize>>>;
 
 /// The session that is written now.
 struct Current {
@@ -117,6 +129,7 @@ pub struct Store {
     /// error only once.
     unsure: HashSet<PathBuf>,
     originals: HashMap<PathBuf, Lock>,
+    sizes: Sizes,
     launcher: Option<Lock>,
     _lock: Lock,
 }
@@ -126,7 +139,8 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`Kind::InUse`] when another program has this title open. Otherwise when the folder cannot be written.
+    /// [`Kind::InUse`] when another program has this title open, or when `pc98run` runs it and did not start this
+    /// program ([`Options::is_player`]). Otherwise when the folder cannot be written.
     pub fn open(title: &Path, options: Options) -> Result<Self> {
         Self::open_on(Box::new(Linux), title, options)
     }
@@ -135,6 +149,11 @@ impl Store {
         if !title.is_absolute() {
             return Err(SaveError::new(Kind::WrongPlace, "The folder of the title has no full path."));
         }
+        // First that of the launcher. In the other order, a player that it has just started could find ours taken.
+        let launcher = match options.is_player {
+            true => None,
+            false => Some(Self::lock_title(&*files, &title.join(LAUNCHER_LOCK))?),
+        };
         let lock = Self::lock_title(&*files, &title.join(LOCK))?;
         let mut store = Self {
             files,
@@ -146,7 +165,8 @@ impl Store {
             doubtful: HashMap::new(),
             unsure: HashSet::new(),
             originals: HashMap::new(),
-            launcher: None,
+            sizes: Sizes::default(),
+            launcher,
             _lock: lock,
         };
         store.guard();
@@ -180,11 +200,7 @@ impl Store {
     }
 
     fn remove_unfinished(&self, folder: &Path) -> io::Result<()> {
-        let names = match self.files.list(folder) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            names => names?,
-        };
-        for name in names.iter().filter(|name| is_ours(name)) {
+        for name in history::names_in(&*self.files, folder)?.iter().filter(|name| is_unfinished(name)) {
             self.discard(&folder.join(name))?;
         }
         Ok(())
@@ -202,7 +218,7 @@ impl Store {
         let folder = temporary.parent().unwrap_or(Path::new("/"));
         let is_twin = |name: &OsString| {
             let path = folder.join(name);
-            !history::is_temporary(name)
+            !history::is_own_name(name)
                 && self.files.stat(&path).is_ok_and(|stat| stat.what == What::File && stat.size == size)
                 && self.files.read(temporary).is_ok_and(|bytes| self.files.holds(&path, &bytes).unwrap_or(false))
         };
@@ -225,8 +241,8 @@ impl Store {
         Err(io::ErrorKind::AlreadyExists.into())
     }
 
-    /// The launcher holds its lock while we run. If it was ended, its lock is free, and it would start the title a
-    /// second time. So we take the lock as soon as we can get it.
+    /// The launcher holds its lock while the player runs. If it was ended, its lock is free, and it would start the
+    /// title a second time. So the player takes the lock as soon as it can get it. Other programs have it already.
     fn guard(&mut self) {
         if self.launcher.is_none() {
             self.launcher = self.files.lock(&self.title.join(LAUNCHER_LOCK), true).ok().map(|(lock, _)| lock);
@@ -238,28 +254,66 @@ impl Store {
         &self.title
     }
 
-    /// Where this file really lies, when saves may go there.
+    pub(crate) fn sizes(&self) -> Sizes {
+        self.sizes.clone()
+    }
+
+    fn note_size(&self, file: &Path, size: usize) {
+        self.sizes.lock().unwrap_or_else(PoisonError::into_inner).insert(file.to_owned(), size);
+    }
+
+    /// The path of a file with all links in its folders followed. The file itself can be missing, and folders too.
+    fn real_place(&self, file: &Path) -> io::Result<PathBuf> {
+        for above in file.ancestors().skip(1) {
+            match self.files.real_path(above) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                real => return Ok(real?.join(file.strip_prefix(above).unwrap_or(file))),
+            }
+        }
+        Err(io::ErrorKind::NotFound.into())
+    }
+
+    /// A path that begins in the folder of the title, when saves may go there.
+    fn in_title(&self, inside: &Path) -> Result<PathBuf> {
+        let mut parts = inside.components().map(Component::as_os_str);
+        let is_good = parts.next().is_some_and(|place| history::PLACES.iter().any(|good| place == *good));
+        if is_good && parts.next().is_some() {
+            return Ok(self.title.join(inside));
+        }
+        Err(SaveError::new(Kind::WrongPlace, "Saves do not go to this place in the folder of the title."))
+    }
+
+    /// Where this file really lies, when saves may go there. What counts is the place to which the links in the path
+    /// lead, not the path: a folder in the title can be a link to the originals of the user.
     fn target(&self, file: &Path) -> Result<PathBuf> {
         let wrong = |reason: &str| Err(SaveError::new(Kind::WrongPlace, reason));
         let is_plain = |part: Component| matches!(part, Component::Normal(_) | Component::RootDir);
         if !file.is_absolute() || !file.components().all(is_plain) || file.file_name().is_none() {
             return wrong("This is not the full path of a file.");
         }
-        if let Ok(inside) = file.strip_prefix(&self.title) {
-            let place = inside.components().next().map(Component::as_os_str);
-            let is_good = place.is_some_and(|place| history::PLACES.iter().any(|good| place == *good));
-            return if is_good && inside.components().count() > 1 {
-                Ok(file.to_owned())
-            } else {
-                wrong("Saves do not go to this place in the folder of the title.")
-            };
+        if file.file_name().is_some_and(history::is_own_name) {
+            return wrong("Only files that are not finished have such a name, and they are removed at the next start.");
+        }
+        let title = self.files.real_path(&self.title)?;
+        let place = self.real_place(file)?;
+        if let Ok(inside) = place.strip_prefix(&title) {
+            return self.in_title(inside);
         }
         if self.options.saves != Saves::Original {
-            return wrong("This title saves into private copies, and this file is not one.");
+            return wrong(if file.starts_with(&self.title) {
+                "A folder of this title is a link to another place, and this title saves into private copies only."
+            } else {
+                "This title saves into private copies, and this file is not one."
+            });
         }
-        match self.files.real_path(file) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(file.to_owned()),
-            path => Ok(path?),
+        let real = match self.files.real_path(file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => place,
+            real => real?,
+        };
+        // The user's file can be a link that leads back to us.
+        match real.strip_prefix(&title) {
+            Ok(inside) => self.in_title(inside),
+            Err(_) => Ok(real),
         }
     }
 
@@ -309,6 +363,7 @@ impl Store {
             let bytes = self.files.read(&target)?;
             if self.files.stat(&target)?.is_unchanged(&before) {
                 self.known.insert(target, before);
+                self.note_size(file, bytes.len());
                 return Ok(bytes);
             }
         }
@@ -360,7 +415,7 @@ impl Store {
     /// disk. The digits keep two titles apart that write originals in one folder.
     fn temporary(&self, target: &Path) -> PathBuf {
         let whose = [self.title.as_os_str().as_encoded_bytes(), target.as_os_str().as_encoded_bytes()].join(&0);
-        target.with_file_name(format!(".axp98-{}.part", &sha256::hex(&whose)[..16]))
+        target.with_file_name(history::own_name(&whose))
     }
 
     fn write_new(
@@ -552,6 +607,18 @@ impl Store {
         Ok(name)
     }
 
+    /// The folder of the history. When it is a link, it is not used at all, because nobody knows whose files are there.
+    fn history(&self) -> Result<PathBuf> {
+        let history = self.title.join(history::FOLDER);
+        if self.files.stat(&history).is_ok_and(|stat| stat.what == What::Link) {
+            return Err(SaveError::new(
+                Kind::WrongPlace,
+                "The folder \"history\" is a link, and earlier states are only kept in a real folder.",
+            ));
+        }
+        Ok(history)
+    }
+
     fn end_session(&mut self) -> Option<Current> {
         self.settled.clear();
         self.current.take()
@@ -559,7 +626,7 @@ impl Store {
 
     fn session(&mut self, why: Why) -> Result<&Current> {
         if self.current.is_none() {
-            let history = self.title.join(history::FOLDER);
+            let history = self.history()?;
             self.make_folders(&history)?;
             let last = history::all(&*self.files, &self.title)?.last().map_or(0, |session| session.number);
             let now = self.files.now();
@@ -588,10 +655,13 @@ impl Store {
     ///
     /// When it cannot be written. Then there is no new file.
     pub fn add(&mut self, name: &OsStr, bytes: &[u8]) -> Result<PathBuf> {
-        let media = self.title.join(history::PLACES[0]);
-        self.make_folders(&media)?;
-        let (path, stat) = self.add_in(&media, name, bytes)?;
+        check_name(name)?;
+        let target = self.target(&self.title.join(history::PLACES[0]).join(name))?;
+        let media = target.parent().unwrap_or(Path::new("/"));
+        self.make_folders(media)?;
+        let (path, stat) = self.add_in(media, name, bytes)?;
         self.known.insert(path.clone(), stat);
+        self.note_size(&path, bytes.len());
         Ok(path)
     }
 
@@ -606,9 +676,7 @@ impl Store {
     }
 
     fn add_in(&self, folder: &Path, name: &OsStr, bytes: &[u8]) -> Result<(PathBuf, Stat)> {
-        if Path::new(name).file_name() != Some(name) || is_ours(name) {
-            return Err(SaveError::new(Kind::WrongPlace, "This cannot be the name of a file."));
-        }
+        check_name(name)?;
         let temporary = self.temporary(&folder.join(name));
         _ = self.discard(&temporary);
         let result = self.write_new(&temporary, bytes, None, false).and_then(|(stat, _)| {
@@ -654,6 +722,7 @@ impl Store {
     ///
     /// When the folder cannot be read.
     pub fn sessions(&self) -> Result<Vec<Session>> {
+        self.history()?;
         Ok(history::read(&*self.files, &self.title)?)
     }
 
@@ -668,7 +737,7 @@ impl Store {
     /// it was. If not even that works, [`unfinished`](Self::unfinished) tells so from then on.
     pub fn go_back(&mut self, session: &str) -> Result<WentBack> {
         self.guard();
-        let sessions = history::read(&*self.files, &self.title)?;
+        let sessions = self.sessions()?;
         let Some(state) = history::state_at(&sessions, session) else {
             return Err(SaveError::new(Kind::NoSuchSession, "This earlier session is no longer there."));
         };
@@ -680,8 +749,8 @@ impl Store {
                 result.left_alone.push(copy.of);
                 continue;
             }
-            self.check_place(&copy.of)?;
-            wanted.push(copy);
+            // Its folder can be a link by now, so the place can be another one.
+            wanted.push(history::Copy { of: self.check_place(&copy.of)?, ..copy });
         }
 
         self.end_session();
@@ -691,7 +760,7 @@ impl Store {
         self.options.limits = limits;
         // The next save begins a new session, which keeps the state that was just brought back.
         result.before = self.end_session().map(|current| current.name);
-        done?;
+        result.is_changed = done?;
         result.files = wanted
             .into_iter()
             .map(|copy| Returned { is_later: began.is_some_and(|began| copy.written > began), file: copy.of })
@@ -699,13 +768,16 @@ impl Store {
         Ok(result)
     }
 
-    /// Like [`check`](Self::check), but the folder of a private file may be missing.
-    fn check_place(&mut self, file: &Path) -> Result<()> {
-        self.make_folders(file.parent().unwrap_or(Path::new("/")))?;
-        self.check(file)
+    /// Like [`check`](Self::check), but the folder of a private file may be missing. Returns where the file really lies.
+    fn check_place(&mut self, file: &Path) -> Result<PathBuf> {
+        let target = self.target(file)?;
+        self.make_folders(target.parent().unwrap_or(Path::new("/")))?;
+        self.check(&target)?;
+        Ok(target)
     }
 
-    fn go_back_to(&mut self, session: &str, wanted: &[history::Copy]) -> Result<()> {
+    /// Tells whether anything was different.
+    fn go_back_to(&mut self, session: &str, wanted: &[history::Copy]) -> Result<bool> {
         let sign = self.title.join(history::FOLDER).join(history::GOING_BACK);
         _ = self.files.remove(&sign);
         let begun = self
@@ -715,18 +787,21 @@ impl Store {
             self.end_sign(&sign);
             return Err(error.into());
         }
-        let mut touched = Vec::new();
+        let (mut touched, mut is_changed) = (Vec::new(), false);
         for copy in wanted {
             touched.push(&copy.of);
             let bytes = self.files.read(&copy.at).map_err(SaveError::from);
-            if let Err(error) = bytes.and_then(|bytes| self.replace(&copy.of, &bytes, Purpose::GoBack)) {
-                self.undo(&touched)?;
-                self.end_sign(&sign);
-                return Err(error);
+            match bytes.and_then(|bytes| self.replace(&copy.of, &bytes, Purpose::GoBack)) {
+                Ok(done) => is_changed |= done.written,
+                Err(error) => {
+                    self.undo(&touched)?;
+                    self.end_sign(&sign);
+                    return Err(error);
+                }
             }
         }
         self.end_sign(&sign);
-        Ok(())
+        Ok(is_changed)
     }
 
     /// Gives files the state that this session has kept.
@@ -785,9 +860,16 @@ impl Store {
     }
 }
 
-fn is_ours(name: &OsStr) -> bool {
-    let name = name.as_encoded_bytes();
-    name.starts_with(b".axp98-") && name.ends_with(b".part") && !name.starts_with(TWIN.as_bytes())
+/// A file of ours that can go, unlike a twin.
+fn is_unfinished(name: &OsStr) -> bool {
+    history::is_own_name(name) && !name.as_encoded_bytes().starts_with(TWIN.as_bytes())
+}
+
+fn check_name(name: &OsStr) -> Result<()> {
+    if Path::new(name).file_name() != Some(name) || history::is_own_name(name) {
+        return Err(SaveError::new(Kind::WrongPlace, "This cannot be the name of a file."));
+    }
+    Ok(())
 }
 
 /// `Disk.hdm`, `Disk (2).hdm`, `Disk (3).hdm`.

@@ -117,7 +117,9 @@ fn run(
 ) -> Result<ExitCode, SaveError> {
     ending::watch();
     let folder = std::path::absolute(folder)?;
-    let (media, options) = place(&folder);
+    let (media, mut options) = place(&folder);
+    // It stands for the player, so the launcher may hold its lock.
+    options.is_player = true;
     let path = |disk: u64| media.join(format!("Disk {:02} - Practice.hdm", disk + 1));
     let mut store = Store::open(&folder, options)?;
     let mut versions = BTreeMap::new();

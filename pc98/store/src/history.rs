@@ -10,6 +10,12 @@
 //!
 //! The number in front orders the sessions. The date does not, because a clock can be wrong.
 //!
+//! A session with ` last copies` at the end of its name is the rest of one that was tidied away. It has only the last
+//! copies of files that are gone, and says nothing about any other file.
+//!
+//! **No link is followed in here.** A link can lead to the disks themselves, and whoever tidies up behind it removes
+//! them.
+//!
 //! The files are ordinary disk images. A user can copy them by hand with any file manager.
 
 use std::{
@@ -23,6 +29,7 @@ use std::{
 use pc98_contract::{
     form::Word,
     json::{self, Value},
+    sha256,
 };
 
 use crate::files::{Files, Stat, What};
@@ -39,6 +46,8 @@ pub(crate) const PLACES: [&str; 2] = ["media", "drive_c"];
 pub(crate) const GOING_BACK: &str = "going-back";
 /// A session with this in front of its name is being removed.
 const REMOVING: &str = ".removing-";
+/// A session with this at the end of its name has only the last copies of files that are gone.
+const REST: &str = " last copies";
 
 /// Why a session was begun.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,21 +91,46 @@ pub struct Session {
     pub why: Option<Why>,
     /// The files that were changed in it, as they were before.
     pub copies: Vec<Copy>,
+    /// The session itself was tidied away. Only the last copies of files that are gone are left of it. Going back to
+    /// it brings back these files and changes no other.
+    pub is_rest: bool,
 }
 
 /// All sessions of a title, the oldest first. Those without any copy are left out.
 pub(crate) fn read(files: &dyn Files, title: &Path) -> io::Result<Vec<Session>> {
     let mut sessions = all(files, title)?;
+    for session in sessions.iter_mut().filter(|session| session.is_rest) {
+        // The others were to be removed, and after a power failure nobody knows what is in them.
+        session.copies.retain(|copy| is_gone(files, copy));
+    }
     sessions.retain(|session| !session.copies.is_empty());
     Ok(sessions)
 }
 
-/// The same with empty ones.
+fn is_gone(files: &dyn Files, copy: &Copy) -> bool {
+    files.stat(&copy.of).is_err()
+}
+
+/// What has this name, without following a link. `None` when nothing has it.
+fn what(files: &dyn Files, path: &Path) -> io::Result<Option<What>> {
+    match files.stat(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        stat => Ok(Some(stat?.what)),
+    }
+}
+
+/// The names in a folder, or none when there is no folder with this name. A link to a folder is not one.
+pub(crate) fn names_in(files: &dyn Files, folder: &Path) -> io::Result<Vec<OsString>> {
+    if what(files, folder)? == Some(What::Folder) { files.list(folder) } else { Ok(Vec::new()) }
+}
+
+/// Every session as it is on the disk, with empty ones and with everything that is in a rest.
 pub(crate) fn all(files: &dyn Files, title: &Path) -> io::Result<Vec<Session>> {
     let history = title.join(FOLDER);
-    let names = match files.list(&history) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        names => names?,
+    let names = match what(files, &history)? {
+        None => return Ok(Vec::new()),
+        Some(What::Folder) => files.list(&history)?,
+        Some(_) => return Err(io::ErrorKind::NotADirectory.into()),
     };
     let mut sessions = Vec::new();
     for name in names {
@@ -111,7 +145,7 @@ pub(crate) fn all(files: &dyn Files, title: &Path) -> io::Result<Vec<Session>> {
         }
         collect(files, &folder.join(ORIGINAL), Path::new("/"), &mut copies)?;
         let (began, why) = note(files, &folder);
-        sessions.push(Session { name: name.to_owned(), number, began, why, copies });
+        sessions.push(Session { name: name.to_owned(), number, began, why, copies, is_rest: name.ends_with(REST) });
     }
     sessions.sort_by(|a, b| (a.number, &a.name).cmp(&(b.number, &b.name)));
     Ok(sessions)
@@ -126,18 +160,23 @@ fn number(name: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// Is this file in the history not a copy at all, but the disk, which has only this one name? Then the path leads out of
+/// the history without a link that could be seen, for example because a folder is mounted here. Whoever removes such a
+/// "copy" removes the disk.
+fn is_the_disk(files: &dyn Files, at: &Stat, of: &Path) -> bool {
+    at.names < 2 && files.stat(of).is_ok_and(|disk| disk.is_same_file(at))
+}
+
 fn collect(files: &dyn Files, folder: &Path, of: &Path, out: &mut Vec<Copy>) -> io::Result<()> {
-    let names = match files.list(folder) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        names => names?,
-    };
+    let names = names_in(files, folder)?;
     for name in &names {
-        if is_temporary(name) || names.contains(&mark(name)) {
+        if is_own_name(name) || names.contains(&mark(name)) {
             continue;
         }
         let (at, of) = (folder.join(name), of.join(name));
         let stat = files.stat(&at)?;
         match stat.what {
+            What::File if is_the_disk(files, &stat, &of) => {}
             What::File => out.push(Copy { of, at, size: stat.size, written: stat.modified }),
             What::Folder => collect(files, &at, &of, out)?,
             What::Link | What::Other => {}
@@ -177,8 +216,10 @@ pub(crate) fn note_text(began: SystemTime, why: Why) -> String {
 /// session.
 pub(crate) fn state_at(sessions: &[Session], name: &str) -> Option<BTreeMap<PathBuf, Copy>> {
     let first = sessions.iter().position(|session| session.name == name)?;
+    // After a rest, sessions are missing. So nobody knows the state of any other file in those days.
+    let end = if sessions[first].is_rest { first + 1 } else { sessions.len() };
     let mut state = BTreeMap::new();
-    for copy in sessions[first..].iter().flat_map(|session| &session.copies) {
+    for copy in sessions[first..end].iter().flat_map(|session| &session.copies) {
         state.entry(copy.of.clone()).or_insert_with(|| copy.clone());
     }
     Some(state)
@@ -195,9 +236,16 @@ pub(crate) fn place(title: &Path, file: &Path) -> PathBuf {
     }
 }
 
-/// A file that was not finished, by us or by `pc98run`, which gives such files the same ending.
-pub(crate) fn is_temporary(name: &OsStr) -> bool {
-    name.as_encoded_bytes().ends_with(b".part")
+/// A name that only our own files have, those that are not finished. The ending alone says nothing: a program in
+/// `drive_c` can have a file `data.part`.
+pub(crate) fn is_own_name(name: &OsStr) -> bool {
+    let name = name.as_encoded_bytes();
+    name.starts_with(b".axp98-") && name.ends_with(b".part")
+}
+
+/// The name of a file of ours that belongs to something with the name `whose`.
+pub(crate) fn own_name(whose: &[u8]) -> OsString {
+    format!(".axp98-{}.part", &sha256::hex(whose)[..16]).into()
 }
 
 /// As long as a file with this name lies beside a copy, the copy is not complete.
@@ -205,7 +253,7 @@ pub(crate) fn is_temporary(name: &OsStr) -> bool {
 /// A copy is not renamed when it is complete, as the disks are. After a power failure on FAT, both names could lead to
 /// the same blocks, and removing one file would destroy the other. This mark is empty, so it has no blocks.
 pub(crate) fn mark(name: &OsStr) -> OsString {
-    [name, OsStr::new(".part")].into_iter().collect()
+    own_name(name.as_encoded_bytes())
 }
 
 /// Copies the state of a file into the history. The copy is complete and its content is on the disk itself, but its
@@ -230,15 +278,18 @@ pub(crate) fn forget_copy(files: &dyn Files, copy: &Path) -> io::Result<()> {
     if is_missing(copy) && is_missing(&mark) {
         return Ok(());
     }
-    let remove = |path: &Path| match files.remove(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        done => done,
-    };
-    remove(copy)?;
+    remove_if_there(files, copy)?;
     // The mark goes last, so the copy is never without it.
     files.sync_folder(folder)?;
-    remove(&mark)?;
+    remove_if_there(files, &mark)?;
     files.sync_folder(folder)
+}
+
+fn remove_if_there(files: &dyn Files, path: &Path) -> io::Result<()> {
+    match files.remove(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    }
 }
 
 fn beside(copy: &Path) -> (&Path, PathBuf) {
@@ -277,19 +328,17 @@ pub(crate) fn name(number: u32, now: SystemTime, utc_offset: Option<i32>) -> Str
 /// Tidies up what an interrupted run left, before anything else happens in this title.
 pub(crate) fn repair(files: &dyn Files, title: &Path) -> io::Result<()> {
     let history = title.join(FOLDER);
-    let names = match files.list(&history) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        names => names?,
-    };
-    for name in names {
-        if name.to_str().is_some_and(|name| name.starts_with(REMOVING)) {
-            empty(files, &history.join(name))?;
-        } else if is_temporary(&name) {
-            files.remove(&history.join(name))?;
+    if what(files, &history)? != Some(What::Folder) {
+        return Ok(());
+    }
+    for name in files.list(&history)? {
+        let path = history.join(&name);
+        if name.to_str().is_some_and(|name| name.starts_with(REMOVING)) && files.stat(&path)?.what == What::Folder {
+            empty(files, &path)?;
         }
     }
-    for session in all(files, title)? {
-        let folder = history.join(&session.name);
+    let sessions = all(files, title)?;
+    for (place, session) in sessions.iter().enumerate() {
         let mut left = session.copies.len();
         for copy in &session.copies {
             // The run was stopped after the old state had got its second name and before the new one was in place. The
@@ -300,25 +349,31 @@ pub(crate) fn repair(files: &dyn Files, title: &Path) -> io::Result<()> {
                 left -= 1;
             }
         }
-        remove_temporary(files, &folder)?;
+        remove_incomplete(files, &history.join(&session.name))?;
         if left == 0 {
             remove(files, &history, &session.name)?;
+        } else if session.is_rest {
+            retire(files, &history, &sessions, place)?;
         }
     }
     Ok(())
 }
 
 /// Copies that are not complete, with their marks.
-fn remove_temporary(files: &dyn Files, folder: &Path) -> io::Result<()> {
-    for name in files.list(folder)? {
-        let path = folder.join(&name);
+fn remove_incomplete(files: &dyn Files, folder: &Path) -> io::Result<()> {
+    let names = names_in(files, folder)?;
+    let mut marks = Vec::new();
+    for name in &names {
+        let path = folder.join(name);
         match files.stat(&path)?.what {
-            What::Folder => remove_temporary(files, &path)?,
-            What::File if is_temporary(&name) => forget_copy(files, &path.with_extension(""))?,
+            What::Folder => remove_incomplete(files, &path)?,
+            What::File if is_own_name(name) => marks.push(path),
+            What::File if names.contains(&mark(name)) => forget_copy(files, &path)?,
             _ => {}
         }
     }
-    Ok(())
+    // Those that are left have no copy.
+    marks.iter().try_for_each(|mark| remove_if_there(files, mark))
 }
 
 /// Takes a session away. Its new name says that it is no longer whole, and that is on the disk before the first file
@@ -333,9 +388,11 @@ pub(crate) fn remove(files: &dyn Files, history: &Path, name: &str) -> io::Resul
 /// Removes our own files in a folder, and the folder when nothing else is in it. Whatever a user has put there stays,
 /// under a name that is no session.
 fn empty(files: &dyn Files, leaving: &Path) -> io::Result<()> {
-    for place in PLACES.into_iter().chain([ORIGINAL]) {
-        remove_tree(files, &leaving.join(place))?;
+    let title = leaving.parent().and_then(Path::parent).unwrap_or(Path::new("/"));
+    for place in PLACES {
+        remove_tree(files, &leaving.join(place), &title.join(place))?;
     }
+    remove_tree(files, &leaving.join(ORIGINAL), Path::new("/"))?;
     for name in files.list(leaving)? {
         let path = leaving.join(&name);
         // File managers leave hidden files of their own.
@@ -352,22 +409,29 @@ fn empty(files: &dyn Files, leaving: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn remove_tree(files: &dyn Files, folder: &Path) -> io::Result<()> {
-    let names = match files.list(folder) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        names => names?,
-    };
-    for name in names {
-        let path = folder.join(name);
-        match files.stat(&path)?.what {
-            What::Folder => remove_tree(files, &path)?,
-            _ => files.remove(&path)?,
+/// Removes the copies of the files in the folder `of`. Links stay, because they are not ours. Then their folder stays
+/// too.
+fn remove_tree(files: &dyn Files, folder: &Path, of: &Path) -> io::Result<()> {
+    if what(files, folder)? != Some(What::Folder) {
+        return Ok(());
+    }
+    for name in files.list(folder)? {
+        let (path, of) = (folder.join(&name), of.join(&name));
+        let stat = files.stat(&path)?;
+        match stat.what {
+            What::Folder => remove_tree(files, &path, &of)?,
+            What::File if !is_the_disk(files, &stat, &of) => files.remove(&path)?,
+            _ => {}
         }
     }
-    files.remove_folder(folder)
+    match files.remove_folder(folder) {
+        Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
+        done => done,
+    }
 }
 
-/// How much history a title may have.
+/// How much history a title may have. What is left of older sessions, because it is the last copy of a file that is
+/// gone, comes on top of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Sessions.
@@ -382,28 +446,51 @@ impl Default for Limits {
     }
 }
 
-/// Removes the oldest sessions until the rest is within the limits, and returns how many bytes they had. It goes
+/// Removes the oldest sessions until the others are within the limits, and returns how many bytes they had. It goes
 /// strictly from the oldest on, because an earlier state can lie in a later session. Two things always stay: the
 /// newest session, and a copy that is the last one of a file that is gone.
 pub(crate) fn clean(files: &dyn Files, title: &Path, limits: Limits) -> io::Result<u64> {
-    let sessions = read(files, title)?;
+    let mut sessions = all(files, title)?;
+    sessions.retain(|session| !session.copies.is_empty());
     let size = |session: &Session| session.copies.iter().map(|copy| copy.size).sum::<u64>();
-    let (mut count, mut bytes, mut freed) = (sessions.len(), sessions.iter().map(size).sum::<u64>(), 0);
+    let whole: Vec<_> = sessions.iter().filter(|session| !session.is_rest).collect();
+    let (mut count, mut bytes, mut freed) = (whole.len(), whole.into_iter().map(size).sum::<u64>(), 0);
     for (place, session) in sessions.iter().enumerate() {
-        if count <= 1 || (count <= limits.sessions && bytes <= limits.bytes) {
-            break;
+        if !session.is_rest {
+            if count <= 1 || (count <= limits.sessions && bytes <= limits.bytes) {
+                break;
+            }
+            count -= 1;
+            bytes -= size(session);
         }
-        let is_last = |copy: &Copy| {
-            files.stat(&copy.of).is_err()
-                && !sessions[place + 1..].iter().flat_map(|later| &later.copies).any(|later| later.of == copy.of)
-        };
-        if session.copies.iter().any(is_last) {
-            break;
-        }
-        remove(files, &title.join(FOLDER), &session.name)?;
-        count -= 1;
-        bytes -= size(session);
-        freed += size(session);
+        freed += retire(files, &title.join(FOLDER), &sessions, place)?;
     }
     Ok(freed)
+}
+
+/// Takes a session away, but for the last copies of files that are gone. Returns how many bytes that gave back.
+fn retire(files: &dyn Files, history: &Path, sessions: &[Session], place: usize) -> io::Result<u64> {
+    let session = &sessions[place];
+    let is_last = |copy: &&Copy| {
+        is_gone(files, copy)
+            && !sessions[place + 1..].iter().flat_map(|later| &later.copies).any(|later| later.of == copy.of)
+    };
+    let (last, others): (Vec<_>, Vec<_>) = session.copies.iter().partition(is_last);
+    if last.is_empty() {
+        remove(files, history, &session.name)?;
+    } else {
+        let old = history.join(&session.name);
+        let mut rest = old.clone();
+        if !session.is_rest {
+            // From now on, nobody takes it for a whole session.
+            rest = history.join(format!("{}{REST}", session.name));
+            files.rename(&old, &rest)?;
+            files.sync_folder(history)?;
+        }
+        for copy in &others {
+            // If the power fails now, some can come back. The next start removes them again.
+            remove_if_there(files, &rest.join(copy.at.strip_prefix(&old).unwrap_or(&copy.at)))?;
+        }
+    }
+    Ok(others.iter().map(|copy| copy.size).sum())
 }

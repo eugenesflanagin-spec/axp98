@@ -245,11 +245,17 @@ fn the_lock_of_a_launcher_that_was_ended() {
     use crate::files::Files;
     let model = title();
     let launcher = model.lock(Path::new("/t/lock"), true).unwrap();
-    let mut store = open(&model);
+    // Every other program has to wait until the title has ended.
+    assert_eq!(kind(open_with(&model, Options::default())), Kind::InUse);
+    let mut store = open_with(&model, Options { is_player: true, ..Options::default() }).unwrap();
     save(&mut store, A, "one");
     drop(launcher);
     save(&mut store, A, "two");
     assert!(model.lock(Path::new("/t/lock"), true).is_err());
+    drop(store);
+    let mut store = open(&model);
+    assert!(model.lock(Path::new("/t/lock"), true).is_err(), "the launcher does not start the title meanwhile");
+    save(&mut store, A, "three");
     drop(store);
     assert!(model.lock(Path::new("/t/lock"), true).is_ok());
 }
@@ -316,9 +322,157 @@ fn the_last_copy_of_a_lost_disk_is_not_tidied_away() {
     let mut store = open(&model);
     let first = store.sessions().unwrap()[0].clone();
     assert_eq!(told(&model, &first), [format!("{B}=old")]);
-    assert_eq!(store.make_room().unwrap(), 0);
+    // Three sessions with one byte each go. The newest stays, and so does the last copy.
+    assert_eq!(store.make_room().unwrap(), 4);
+    assert_eq!(all(&model, &store).len(), 2);
     store.go_back(&first.name).unwrap();
     assert_eq!(model.get(B).unwrap(), b"old");
+}
+
+/// A disk that is gone does not stop the tidying up. Its last copy stays, alone, and brings back only that disk.
+#[test]
+fn a_lost_disk_does_not_stop_the_limit() {
+    use crate::files::Files;
+    for fat in [false, true] {
+        let model = title();
+        model.plan(Plan { fat, ..Plan::default() });
+        let mut store = open(&model);
+        save(&mut store, A, "0");
+        save(&mut store, B, "b");
+        drop(store);
+        model.remove(Path::new(B)).unwrap();
+        for version in 1..30 {
+            save(&mut open(&model), A, &format!("{version}"));
+        }
+        let mut store = open(&model);
+        let sessions = store.sessions().unwrap();
+        assert_eq!(sessions.len(), 6, "{sessions:#?}");
+        assert_eq!(sessions.iter().filter(|session| session.is_rest).count(), 1);
+        assert!(sessions[0].is_rest && sessions[0].name.ends_with(" last copies"), "{}", sessions[0].name);
+        assert_eq!(told(&model, &sessions[0]), [format!("{B}=old")]);
+        assert_eq!(model.paths().iter().filter(|path| path.contains("/history/0001")).count(), 2, "and its note");
+        // Only this disk, although the other one had another state in those days too.
+        let done = store.go_back(&sessions[0].name).unwrap();
+        assert_eq!(done.files.iter().map(|file| file.file.to_str().unwrap()).collect::<Vec<_>>(), [B]);
+        assert_eq!((model.get(A).unwrap(), model.get(B).unwrap()), (b"29".to_vec(), b"old".to_vec()));
+        // It is not gone any more, so it needs no last copy.
+        assert_eq!(store.sessions().unwrap().len(), 5);
+        drop(store);
+        assert_eq!(open(&model).sessions().unwrap().len(), 5);
+        assert!(!model.paths().iter().any(|path| path.contains("last copies")));
+    }
+}
+
+/// Two disks are gone, one after the other. Each keeps one copy, the newest one.
+#[test]
+fn several_lost_disks() {
+    use crate::files::Files;
+    let model = title();
+    let limits = Limits { sessions: 2, bytes: u64::MAX };
+    let start = || open_with(&model, Options { limits, ..Options::default() }).unwrap();
+    let c = "/t/media/c.hdm";
+    model.put(c, b"old");
+    for version in 1..4 {
+        let mut store = start();
+        [A, B, c].iter().for_each(|file| _ = save(&mut store, file, &format!("{version}")));
+    }
+    model.remove(Path::new(B)).unwrap();
+    for version in 4..8 {
+        let mut store = start();
+        [A, c].iter().for_each(|file| _ = save(&mut store, file, &format!("{version}")));
+    }
+    model.remove(Path::new(c)).unwrap();
+    (8..12).for_each(|version| _ = save(&mut start(), A, &format!("{version}")));
+    let store = start();
+    let kept: Vec<_> = store.sessions().unwrap().iter().map(|session| told(&model, session)).collect();
+    let wanted = [format!("{B}=2"), format!("{c}=6"), format!("{A}=9"), format!("{A}=10")];
+    assert_eq!(kept, wanted.map(|one| vec![one]));
+}
+
+/// The power fails, or the program is ended, while a session becomes one that has only the last copy of a lost disk.
+/// That copy is always there and whole, and so is what is shown of every other state.
+#[test]
+fn a_stop_while_a_last_copy_is_put_aside() {
+    use crate::files::Files;
+    let limits = Limits { sessions: 1, bytes: u64::MAX };
+    let start = |model: &Model| open_with(model, Options { limits, ..Options::default() }).unwrap();
+    for fat in [false, true] {
+        let mut looked = 0;
+        for stop in 0.. {
+            let model = title();
+            model.plan(Plan { fat, ..Plan::default() });
+            let mut store = start(&model);
+            save(&mut store, B, "b");
+            save(&mut store, A, "one");
+            drop(store);
+            model.remove(Path::new(B)).unwrap();
+            model.settle();
+            let mut store = start(&model);
+            model.plan(Plan { stop_at: Some(stop), fat, ..Plan::default() });
+            _ = store.save(Path::new(A), b"two");
+            let is_over = !model.was_stopped();
+            for disk in model.after_power_failure().into_iter().chain([model.after_kill()]) {
+                looked += 1;
+                for again in 0..2 {
+                    let mut store = start(&disk);
+                    let sessions = store.sessions().unwrap();
+                    let copies: Vec<_> = sessions.iter().flat_map(|session| told(&disk, session)).collect();
+                    assert!(copies.contains(&format!("{B}=old")), "{stop} {again} {copies:?}");
+                    let good = ["old", "one"].map(|state| format!("{A}={state}"));
+                    assert!(copies.iter().all(|copy| copy.starts_with(B) || good.contains(copy)), "{stop} {copies:?}");
+                    if again == 1 {
+                        store.go_back(&sessions[0].name).unwrap();
+                        assert_eq!(disk.get(B).unwrap(), b"old", "{stop}");
+                    }
+                }
+            }
+            if is_over {
+                break;
+            }
+        }
+        assert!(looked > 40, "{looked}");
+    }
+}
+
+/// Programs in `drive_c` can call their files what they like. Such a file is not taken for an unfinished one of ours.
+#[test]
+fn a_file_with_the_ending_part() {
+    for fat in [false, true] {
+        for files in [["data", "data.part"], ["data.part", "data"]] {
+            let model = title();
+            model.plan(Plan { fat, ..Plan::default() });
+            let paths = files.map(|name| format!("/t/drive_c/{name}"));
+            for path in &paths {
+                model.put(path, format!("{path} old").as_bytes());
+            }
+            for path in &paths {
+                save(&mut open(&model), path, &format!("{path} new"));
+            }
+            for _ in 0..2 {
+                let store = open(&model);
+                let wanted = paths.each_ref().map(|path| (Some(Why::Start), vec![format!("{path}={path} old")]));
+                assert_eq!(all(&model, &store), wanted, "fat {fat}");
+            }
+            let mut store = open(&model);
+            let first = store.sessions().unwrap()[0].name.clone();
+            store.go_back(&first).unwrap();
+            for path in &paths {
+                assert_eq!(model.get(path).unwrap(), format!("{path} old").as_bytes(), "fat {fat}");
+            }
+        }
+    }
+}
+
+/// Files with our own names are removed at the next start. So nothing is saved under such a name and called good.
+#[test]
+fn no_save_gets_the_name_of_an_unfinished_file() {
+    let model = title();
+    let mut store = open(&model);
+    for name in [".axp98-1.part", ".axp98-twin-1.part", ".axp98-0123456789abcdef.part"] {
+        for folder in ["/t/media", "/t/drive_c", "/t/drive_c/sub"] {
+            assert_eq!(kind(store.save(&Path::new(folder).join(name), b"new")), Kind::WrongPlace, "{folder} {name}");
+        }
+    }
 }
 
 #[test]
@@ -329,6 +483,13 @@ fn files_of_the_user_in_a_session_stay() {
     model.put(&format!("/t/history/{session}/notes.txt"), b"mine");
     model.put(&format!("/t/history/{session}/.directory"), b"of a file manager");
     drop(store);
+    crate::files::Files::make_folder(&model, Path::new(&format!("/t/history/{session}/mine"))).unwrap();
+    let own = ["mine/list", "mine/list.part"].map(|name| format!("/t/history/{session}/{name}"));
+    own.iter().for_each(|path| model.put(path, b"mine"));
+    model.put("/t/history/backup.part", b"mine");
+    drop(open(&model));
+    assert!(own.iter().all(|path| model.get(path).is_some()), "{:#?}", model.paths());
+    assert!(model.get("/t/history/backup.part").is_some());
     save(&mut open(&model), A, "two");
     let mut store = open(&model);
     store.make_room().unwrap();
@@ -554,6 +715,27 @@ fn when_a_file_is_due() {
     assert_eq!(writer.due(after(900), Moment::Running), [b]);
     assert_eq!(writer.due(after(900), Moment::Pause), [a, b]);
     assert_eq!(writer.unsaved(), [a, b]);
+}
+
+/// Whoever loads the disks before the writer is made, as a player has to when it asks `check` first, or afterwards
+/// through the store: the size of an image is known from the start.
+#[test]
+fn a_large_image_that_was_loaded_by_the_store() {
+    let model = title();
+    let (a, b, own) = (Path::new(A), Path::new(B), Path::new(OWN));
+    let new = Path::new("/t/media/new.hdi");
+    model.put(A, &[1; 101]);
+    model.put(OWN, &[1; 101]);
+    let mut store = open_with(&model, originals()).unwrap();
+    store.load(a).unwrap();
+    store.load(b).unwrap();
+    let writer = Writer::new(store, Timing { large: 100, ..Timing::default() }).unwrap();
+    writer.store().load(own).unwrap();
+    assert_eq!(writer.store().add("new.hdi".as_ref(), &[1; 101]).unwrap(), new);
+    let start = Instant::now();
+    [a, b, own, new].iter().for_each(|file| writer.wrote(file, start));
+    assert_eq!(writer.due(start + SECOND * 60, Moment::Running), [b]);
+    assert_eq!(writer.due(start, Moment::Pause), [own, a, b, new]);
 }
 
 #[test]

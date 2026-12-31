@@ -183,7 +183,8 @@ class Together(test_saves.Case):
             player.stdout.read()
         self.assertNotEqual(code, 0)
         self.assertIn("running", told)
-        # pc98run holds its lock while the player runs. The store works all the same, because it is the player.
+        # pc98run holds its lock while an engine runs. The command line then changes nothing, because the engine may
+        # write into the disks themselves. The player saves all the same, because pc98run waits for it.
         self.install("xnp21kai", "dosbox-x", script="sleep 2")
         code = "import sys; from pc98run import cli; sys.exit(cli.main(sys.argv[1:]))"
         environment = dict(os.environ, PYTHONPATH=os.path.join(LAUNCHER, "src"), PATH=self.bin + ":/usr/bin:/bin")
@@ -191,9 +192,17 @@ class Together(test_saves.Case):
                               stderr=subprocess.DEVNULL) as launcher:
             time.sleep(1)
             copy = self.copy(disks[0], *disks)
-            self.store_save(title, copy, b"WHILE THE LAUNCHER WAITS")
+            before = test_saves.read(copy)
+            self.store("list", self.folder(title), code=4)
+            self.store("save", self.folder(title), copy, stdin=self.played(copy, b"NOT NOW"), code=4)
+            self.assertEqual(test_saves.read(copy), before)
+            player = subprocess.run([os.path.join(PROGRAMS, "pc98-practice"), "run", self.folder(title), "1", "20000",
+                                     "3"], capture_output=True)
+            self.assertEqual((player.returncode, player.stdout.count(b"saved")), (0, 3), player.stdout)
+            self.assertIsNone(launcher.poll(), "the launcher was to run all the time")
             self.assertEqual(launcher.wait(), 0)
-        self.assertSaved(copy, b"WHILE THE LAUNCHER WAITS")
+        self.store_save(title, copy, b"AFTER THE LAUNCHER")
+        self.assertSaved(copy, b"AFTER THE LAUNCHER")
 
 
 if __name__ == "__main__":

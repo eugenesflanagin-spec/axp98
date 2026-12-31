@@ -22,7 +22,9 @@ pc98-store save FOLDER FILE        replaces one disk with the bytes from the sta
 With --originals as the first word, the last two also write to the user's own disk images outside FOLDER. That is right
 for a title that saves into the originals. Without it they are left alone.
 
-FOLDER is the folder of the title, with media in it. The title must not be running.
+FOLDER is the folder of the title, with media in it. The title must not be running, neither in a window of axp98 nor in
+an emulator that pc98run has started. Nothing is done then.
+A session with \"last copies\" in its name brings back only the disks that it has, those that are gone from the title.
 Going back keeps the present state first, as a session of its own, so it can be taken back.
 Exit codes: 0 good, 1 failed, 2 wrong command line, 4 the title is running.";
 
@@ -62,6 +64,13 @@ fn full(path: &Path) -> Result<PathBuf, SaveError> {
 }
 
 fn open(folder: &Path, saves: Saves) -> Result<Store, SaveError> {
+    // The store makes its locks in every folder that it gets. After a typing mistake that is the wrong one.
+    if !["manifest.json", "media", "drive_c", "history"].iter().any(|name| folder.join(name).exists()) {
+        return Err(SaveError::new(
+            Kind::WrongPlace,
+            "This is not the folder of a title: it has no manifest.json, media or drive_c.",
+        ));
+    }
     Store::open(&full(folder)?, Options { saves, ..Options::default() })
 }
 
@@ -100,6 +109,7 @@ fn go_back(folder: &Path, session: &Path, saves: Saves) -> Result<(), SaveError>
     }
     match done.before {
         Some(name) => println!("The state from before is kept as \"{name}\"."),
+        None if done.is_changed => println!("There was no state from before to keep."),
         None => println!("Nothing was different."),
     }
     Ok(())
