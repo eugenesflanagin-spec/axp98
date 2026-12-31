@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **PC-98 player, first parts.** They cannot run a PC-98 title yet, because the engine is not in the repository; a test pattern stands in for it:
+  - `pc98play`, the window program: Wayland and X11, drawing with Vulkan, OpenGL or the processor, sound, keyboard, mouse and controllers. It was tested on private test screens with software drawing only, not with a real graphics card, sound device or controller;
+  - `pc98/media`: reads, converts and patches disk images, and makes a hard disk from a folder and back;
+  - `pc98/store`: writes saves so that a crash or a power failure leaves the old or the new state, and keeps earlier states;
+  - `pc98/panel`: disks, saves, settings and questions, in English and Japanese. Player, media, store and panel are not connected with each other yet;
+  - `pc98/contract`: what these parts and an engine expect of each other;
+  - `tests/pc98`: free test disks, a judge that compares screens with pictures that a person approved, and a check for parts that must not be in the repository.
 - **pc98run 0.1.1**, which cures two faults with saves:
   - a save made with one disk open is found when the full set is opened, and the other way round. Before, the private copy got another name;
   - a title is known by all its disks, not by the first one. The order and the place of the files no longer matter. An original and a translated set that share disks stay two titles;

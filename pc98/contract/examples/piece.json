@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "example",
+  "version": "1",
+  "licence": "0BSD",
+  "file": "piece.bin",
+  "sha256": "bba70d6bee89f92b4ae965a7303e2a90d1f3170895afd5b98eaf2ecb0c557baf",
+  "address": "0xF9900",
+  "vectors": [
+    {"number": "0xA0", "segment": "0xF990", "offset": "0x0000"},
+    {"number": "0xA1", "segment": "0xF990", "offset": "0x0008"}
+  ]
+}

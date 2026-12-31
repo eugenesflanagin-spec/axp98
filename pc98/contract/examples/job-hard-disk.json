@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "title": {
+    "id": "example-shooter-ba9876543210",
+    "name": "Example Shooter",
+    "app_id": "pc98run-example-shooter-ba9876543210"
+  },
+  "title_folder": "/path/of/titles/example-shooter-ba9876543210",
+  "machine": {"model": "pc9821as", "boot": "hdd1"},
+  "hard_disks": [{"file": "/path/of/games/example.hdi", "label": "example", "drive": "hdd1"}],
+  "saves": "original",
+  "notes": ["This disk image needs the PC-9821 class."]
+}

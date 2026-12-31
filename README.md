@@ -27,8 +27,9 @@ Tested on 30 and 31 December 2026, on one PC with an AMD Ryzen processor:
 | Alpha text programs, with the test tool `axprun` | `sleep`, `cat`, `wc` and `now` from the Windows NT 4 Resource Kit ran correctly. Many others stop with a message that names the Windows function they need. |
 | Alpha programs with windows, under [Wine with our patches](alpha/wine/README.md) | First version, to be built by yourself. Minesweeper, Solitaire, Calculator, Notepad, Pinball, Paint and WordPad of Windows NT 4 started on a private test screen and looked right. Typing, menus, saving and the clipboard passed their tests with some of them. Nine text programs of Windows NT 4 and its Resource Kit gave the right results. |
 | The same on a real desktop | Seen once: Minesweeper ran in its own window on one KDE desktop with Wayland, drawn by the processor. That was an earlier build, made with scripts that are not in this repository yet. |
-| Sound, printing, 3D graphics and a real graphics card for Alpha programs | Not tested. |
+| Sound, printing, 3D graphics and a real graphics card for Alpha programs | Not tested. The build that we describe leaves them out. |
 | PC-98 disk images and programs, with [pc98run](pc98run/README.md) | First version. 14 titles were tried and 13 started, in a window on a test screen. It needs an installed emulator (Neko Project II kai, Neko Project II or DOSBox-X). Sound, game controllers and double click have not been tested. |
+| Our own PC-98 player (`pc98/`) | Not usable yet. The window, disk images, saves and settings panel each pass their tests, but they are not connected and the engine that runs PC-98 programs is not in the repository yet. |
 
 To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`. How to build Wine for Alpha programs is in two short texts: [the patches](alpha/wine/README.md) and [the build and its tests](alpha/tests/wine/README.md).
 

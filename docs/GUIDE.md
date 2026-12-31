@@ -578,7 +578,7 @@ export AXP98_ORIG=~/Games/alpha
 alpha/tests/wine/wbox.sh env WM=1 wsession.sh look.sh /work/run/shots 30 /orig/notepad.exe
 ```
 
-First Wine itself starts. Then the program gets 30 seconds. After that the picture is in `WORK/run/shots/notepad.png`, and the program is closed. If the picture is black, take a larger number in the place of `30`. The start is slow: in our test with a small window of our own, Wine took about 20 seconds and the window another 11 to 13. The PC was busy with other work at that time. In the box your folder has the name `/orig`, and `WORK` has the name `/work`.
+First Wine itself starts. Then the program gets 30 seconds. After that the picture is in `WORK/run/shots/notepad.png`, and the program is closed. If the picture is black, take a larger number in the place of `30`. The start is slow: in our tests with Notepad and with a small window of our own, Wine took about 20 seconds and the window another 11 to 13. The PC was busy with other work at that time. In the box your folder has the name `/orig`, and `WORK` has the name `/work`.
 
 You cannot use the program with the mouse in this way. That needs a real desktop, and there is no finished script for it yet.
 
@@ -1225,7 +1225,7 @@ There is no warranty. Keep a backup of files that matter to you.
 
 ### 14.2 Credits
 
-axp98 contains changes to Wine, and new files that are based on Wine's code. All other code is the project's own. The file [CREDITS.md](../CREDITS.md) is the complete list. If this chapter and that file differ, the file is right.
+axp98 contains changes to Wine, and new files that are based on Wine's code. The unfinished PC-98 player in `pc98/` contains code from Neetan and the crate sdl3-sys. All other code is the project's own. The file [CREDITS.md](../CREDITS.md) is the complete list. If this chapter and that file differ, the file is right.
 
 **The Alpha engine:** this is the project's own code. It was written from public sources:
 

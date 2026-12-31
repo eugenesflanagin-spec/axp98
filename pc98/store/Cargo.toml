@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
+[package]
+name = "pc98-store"
+description = "Writes the saves of PC-98 titles so that none is lost or half written, and keeps earlier ones"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+# On purpose there is no crate from outside: the standard library has file locks, hard links and copies with shared
+# blocks, and a save should not depend on more than that.
+[dependencies]
+pc98-contract.workspace = true
+
+[lints]
+workspace = true

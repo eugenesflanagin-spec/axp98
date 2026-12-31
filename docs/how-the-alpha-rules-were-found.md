@@ -83,14 +83,14 @@ While the description was written and checked, we also looked for public sources
 - **The separation had one gap.** After the first round of writing, the tester put some original program files into a folder that the writers could reach. In the second round one writer saw the names of the folders there. It opened none of the original files.
 - A second agent, which had not written any of the code, searched the same records and came to the same result. Most of the thoughts of the writers are not recorded, so nobody can check those.
 
-**Tests.** On 31 December 2026 Wine was built again from the patches in this repository, and the tests were run with this final code. All 17 groups of tests under Wine passed. The tests in this table have to do with the 21 rules:
+**Tests.** On 30 and 31 December 2026 Wine was built again from the patches in this repository, and on 31 December the tests were run with this final code. All 17 groups of tests under Wine passed. The tests in this table have to do with the 21 rules:
 
 | Test | Checks | Result |
 |---|---:|---|
 | Exceptions, stack unwinding, `setjmp` (`rules.c`) | 375 | all passed |
 | C++ exceptions (`cxxeh.c`) | 46 | all passed |
 | C library, results compared with known numbers and with an original library (`crtcmp.c`) | 2,593 | all passed |
-| Helper functions of the compiler, the same calls also made to an original library | 12,056,117 | all passed |
+| Helper functions of the compiler; most of the calls were also made to an original library | 12,056,117 | all passed |
 | Leaving `__try` blocks and all kinds of `longjmp` | 2,679 | all passed |
 | Error numbers of processor traps | 365 | all passed |
 | Calls through `NdrClientCall2` | 44 | all passed |
@@ -100,10 +100,11 @@ The first three tests are in this repository, the others are not. "Compared with
 
 One of the 17 groups, `input`, failed at first: its script typed before the first window was there. The script now waits longer. Nothing in Wine was changed for this.
 
-The same tests had also been run when the writers had finished. All 17 groups passed then too, and the numbers in the table were the same except for two:
+The same tests had also been run when the writers had finished. All 17 groups passed then too, and the numbers in the table were the same except for these:
 
 - 11 of the 81 calls in the last row failed. The faults were in other files of Wine that were not part of this work. They have been repaired since, see [What was changed after the checks](#what-was-changed-after-the-checks).
 - The test of the helper functions made 12,188,345 checks. It also counts every register that a helper changes, and some helpers were changed later and now use fewer registers.
+- For the error numbers of processor traps we have a record of 109 of the 365 checks from that time.
 
 **Comparison of the new text with the old text.** A program compared the words of each new file with the old version, without the licence text at the top. 100 % would mean the same text. These are the numbers of the final files.
 

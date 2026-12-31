@@ -1,0 +1,393 @@
+==== 1-disks
+  Example Adventure                                        PC-9801RA, 20 MHz
+  Drive 1     Disk 1 Master Disk      write-protected, read last  [Take out]
+  Drive 2     Disk 2 Scenario 1                                   [Take out]
+  Everything is saved.
+  A disk goes into:    [● Drive 1][○ Drive 2]
+ [  1 Master Disk                                                 in Drive 1]
+ [  2 Scenario 1                                                  in Drive 2]
+ >  3 Scenario 2                                 ← the screen says "disk 3"<
+ [  4 Opening                                                               ]
+ [  5 Save disk                                                             ]
+  [N New save disk] [A Add a disk image] [E Earlier saves] [T Copy text]
+  [S Speed] [O Sound] [P Picture] [K Keys] [M More] [G Go on]
+  Digit: into Drive 1   Shift+digit: into Drive 2   Arrows, Enter: choose
+
+==== 2-new-disk
+  New save disk                                            Example Adventure
+  This makes an empty, formatted disk in the folder of this title. Some
+  titles ask for one in drive 2.
+  Size:                >● 1.2 MB (2HD)<[○ 640 KB (2DD)]
+  Goes into:           [○ Drive 1][● Drive 2][○ no drive yet]
+  [Make the disk]
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== 3-speed
+  Speed                                                    Example Adventure
+  This title runs on a PC-9801RA with 20 MHz.
+  The computer is chosen when the title starts. To choose another one, start
+  the title once like this:
+  pc98run --speed fast --remember FILE
+  Instead of "fast" you can write "slow", "normal" or a number of MHz.
+  Waiting for disks:   >● short<[○ as on the real computer]
+  Some copy-protected disks need the times of the real computer.
+  Smooth at 60 Hz:     [● off][○ on]
+  "On" makes movement smooth on a monitor with 60 Hz, but the title then
+  runs 6.3 % too fast.
+  These choices hold until the window is closed.
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== 4-sound
+  Sound                                                    Example Adventure
+  Volume in percent:   [○   0][○  10][○  20][○  30][○  40][○  50]
+                       [○  60][○  70][○  80][○  90]>● 100<
+  The volume is 100 % now.
+  Sound board: PC-9801-86
+  MIDI music cannot be played yet. If a title stays silent, choose FM sound
+  in its own settings.
+  These choices hold until the window is closed.
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== 5-picture
+  Picture                                                  Example Adventure
+  Size:                >● automatic<[○ 1x][○ 2x][○ 3x][○ 4x][○ 5x]
+                       [○ 6x]
+  Shape:               [● square points, sharp][○ 4:3, like old monitors]
+  Full screen:         [● off][○ on]
+  Alt+Enter does the same at any time.
+  Language:            [○ as on the desktop][● English]
+                       [○ 日本語 (Japanese)]
+  These choices hold until the window is closed.
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== 6-keys
+  Keys                                                     Example Adventure
+  Keyboard:            >● by place, for games<[○ by character, for text]
+  With "by character" the desktop's Japanese input works too, in programs
+  that read characters and not single keys.
+  Key for this panel:  [● Right Ctrl][○ Right Alt][○ F11][○ F12]
+                       [○ Scroll Lock][○ Menu]
+  Ctrl+Alt+Enter always opens the panel too.
+  Controller:          [● is a joystick][○ presses keys][○ not used]
+  No controller is connected.
+  [Special PC-98 keys...]
+  These choices hold until the window is closed.
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== 7-special-keys
+  Special PC-98 keys                                       Example Adventure
+  Most keyboards do not have these keys. When you choose one, the title goes
+  on and receives it. A key of your keyboard that does the same stands
+  beside it.
+  >STOP = Pause< [COPY = Print Screen] [HELP = End] [XFER] [NFER] [HOME CLR]
+  [ROLL UP] [ROLL DOWN] [INS] [DEL] [vf.1] [vf.2] [vf.3] [vf.4] [vf.5]
+  These stay down until you choose them again:
+  [KANA] [CAPS] [GRPH = Left Alt]
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== 8-saves
+  Earlier saves                                            Example Adventure
+  Before you go back, the present saves are added to this list. So nothing
+  is lost.
+ >2026-12-03 20:15                                                          <
+ [2026-12-02 20:15                                                          ]
+ [2026-12-01 20:15                                                          ]
+  A quick save keeps the whole computer as it is now, but only until this
+  window is closed.
+  [Quick save]
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== 9-more
+  More                                                     Example Adventure
+  >Paste text<
+  [Special PC-98 keys]
+  [Save now]
+  [Save a report]
+  A report helps to find a fault. It holds versions, settings and the last
+  calls of the program, but no names, no paths and no data of the title.
+  [About axp98]
+  [Close the title]
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== 10-about
+  About axp98                                              Example Adventure
+  This window belongs to axp98, free software for PC-98 programs on Linux.
+  The computer inside: test pattern 0.1.0
+  axp98 is Copyright (C) 2026 by Eugene Flanagin.
+  Licensed under LGPL-2.1-or-later.
+  pc98-panel 0.1.0
+  https://github.com/eugenesflanagin-spec/axp98
+  >Back<
+  Arrows and Enter: choose   Esc: back
+
+==== 11-go-back
+  Example Adventure
+  Go back to the saves of 2026-12-03 20:15?
+  The present saves are added to the list first.
+  >1  Go back to them                                                      <
+  [2  No                                                                   ]
+  Arrows and Enter, or a digit: choose   Esc: cancel
+
+==== 12-stop
+  Example Adventure
+  Disk 1 could not be saved. The changes are still in memory.
+  No space left on device
+  Keep the window open. Make room on the drive or plug it in again, then try
+  again.
+  >   OK                                                                   <
+  Arrows and Enter: choose   Esc: back
+
+==== 13-close-unsaved
+  Example Adventure
+  The title cannot be closed safely, because Disk 1 could not be saved.
+  No space left on device
+  Make room on the drive or plug it in again, then try again.
+  >1  Try again, then close                                                <
+  [2  Go on with the title                                                 ]
+  [3  Close and lose the changes                                           ]
+  Arrows or a digit: go to an answer   Enter: choose it   Esc: cancel
+
+==== full-1-disks
+  とても長い名前のタイトル、第三巻 〜 and an even longe…  PC-9821Ap, 66 MHz
+  Drive 1     名前 名前 名前 名前 …  write-protected, read last  [Take out]
+  Drive 2     empty
+  CD drive    CD 😀 Ünïcödé                                       [Take out]
+  名前名前名前名前名… could not be saved. The changes are sti… [Try again]
+  A disk goes into:    [● Drive 1][○ Drive 2]
+ >  1 Disk 1 長い名前のディスク with a long label that never ends and goe… <
+ [  2 Disk 2 長い名前のディスク with a long label that never ends and goe… ]
+ [  3 Disk 3 長い名前のディスク with a long label that never ends and goe… ]
+ [  4 Disk 4 長い名前のディスク with a long label that never ends and goe… ]
+ [  5 Disk 5 長い名前のディスク with a long label that never ends and goe… ]
+ [    ▼ 7 more                                                             ]
+  [N New save disk] [A Add a disk image] [C Add a CD image]
+  [E Earlier saves] [T Copy text] [S Speed] [O Sound] [P Picture] [K Keys]
+  [M More] [G Go on]
+  Digit: into Drive 1   Shift+digit: into Drive 2   Arrows, Enter: choose
+
+==== full-2-new-disk
+  New save disk                        とても長い名前のタイトル、第三巻 〜…
+  This makes an empty, formatted disk in the folder of this title. Some
+  titles ask for one in drive 2.
+  Size:                >● 1.2 MB (2HD)<[○ 640 KB (2DD)]
+  Goes into:           [○ Drive 1][● Drive 2][○ no drive yet]
+  [Make the disk]
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== full-3-speed
+  Speed                                とても長い名前のタイトル、第三巻 〜…
+  This title runs on a PC-9821Ap with 66 MHz.
+  The computer is chosen when the title starts. To choose another one, start
+  the title once like this:
+  pc98run --speed fast --remember FILE
+  Instead of "fast" you can write "slow", "normal" or a number of MHz.
+  Waiting for disks:   >● short<[○ as on the real computer]
+  Some copy-protected disks need the times of the real computer.
+  Smooth at 60 Hz:     [● off][○ on]
+  "On" makes movement smooth on a monitor with 60 Hz, but the title then
+  runs 6.3 % too fast.
+  These choices hold until the window is closed.
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== full-4-sound
+  Sound                                とても長い名前のタイトル、第三巻 〜…
+  Volume in percent:   [○   0][○  10][○  20][○  30][○  40][○  50]
+                       [○  60][○  70][○  80]>●  85<[○  90][○ 100]
+  The volume is 85 % now.
+  Sound board: PC-9801-86
+  MIDI music cannot be played yet. If a title stays silent, choose FM sound
+  in its own settings.
+  These choices hold until the window is closed.
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== full-5-picture
+  Picture                              とても長い名前のタイトル、第三巻 〜…
+  Size:                [○ automatic][○ 1x][○ 2x][○ 3x][○ 4x][○ 5x]
+                       [○ 6x]>● 16x<
+  Shape:               [● square points, sharp][○ 4:3, like old monitors]
+  Full screen:         [● off][○ on]
+  Alt+Enter does the same at any time.
+  Language:            [○ as on the desktop][● English]
+                       [○ 日本語 (Japanese)]
+  These choices hold until the window is closed.
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== full-6-keys
+  Keys                                 とても長い名前のタイトル、第三巻 〜…
+  Keyboard:            >● by place, for games<[○ by character, for text]
+  With "by character" the desktop's Japanese input works too, in programs
+  that read characters and not single keys.
+  Key for this panel:  [○ Right Ctrl][○ Right Alt][○ F11][○ F12]
+                       [○ Scroll Lock][○ Pause][○ Menu]
+                       [● Keypad MemMultiply and more words than…]
+  Ctrl+Alt+Enter always opens the panel too.
+  Controller:          [● is a joystick][○ presses keys][○ not used]
+  Connected: Some Controller with a very long name, Some Controller with a…
+  [Special PC-98 keys...]
+  These choices hold until the window is closed.
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== full-7-special-keys
+  Special PC-98 keys                   とても長い名前のタイトル、第三巻 〜…
+  Most keyboards do not have these keys. When you choose one, the title goes
+  on and receives it. A key of your keyboard that does the same stands
+  beside it.
+  >STOP = Some long ke…< [COPY = Some long ke…] [HELP = Some long ke…]
+  [XFER = Some long ke…] [NFER = Some long ke…]
+  [HOME CLR = Some long ke…] [ROLL UP = Some long ke…]
+  [ROLL DOWN = Some long ke…] [INS = Some long ke…] [DEL = Some long ke…]
+  [vf.1 = Some long ke…] [vf.2 = Some long ke…] [vf.3 = Some long ke…]
+  [vf.4 = Some long ke…] [vf.5 = Some long ke…]
+  These stay down until you choose them again:
+  [KANA = Some long ke…: held down] [CAPS = Some long ke…]
+  [GRPH = Some long ke…]
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== full-8-saves
+  Earlier saves                        とても長い名前のタイトル、第三巻 〜…
+  Before you go back, the present saves are added to this list. So nothing
+  is lost.
+ >1 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…<
+ [2 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [3 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [4 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [5 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [6 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [7 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [8 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [    ▼ 32 more                                                            ]
+  A quick save keeps the whole computer as it is now, but only until this
+  window is closed.
+  [Quick save] [Go back to the quick save]
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== full-9-more
+  More                                 とても長い名前のタイトル、第三巻 〜…
+  >Paste text<
+  [Special PC-98 keys]
+  [Save now]
+  [Save a report]
+  A report helps to find a fault. It holds versions, settings and the last
+  calls of the program, but no names, no paths and no data of the title.
+  [About axp98]
+  [Close the title]
+  [Back]
+  Arrows and Enter: choose   Esc: back
+
+==== full-10-about
+  About axp98                          とても長い名前のタイトル、第三巻 〜…
+  This window belongs to axp98, free software for PC-98 programs on Linux.
+  The computer inside: test pattern 0.1.0
+  axp98 is Copyright (C) 2026 by Eugene Flanagin.
+  Licensed under LGPL-2.1-or-later.
+  pc98-panel 0.1.0
+  https://github.com/eugenesflanagin-spec/axp98
+  >Back<
+  Arrows and Enter: choose   Esc: back
+
+==== full-11-go-back
+  とても長い名前のタイトル、第三巻 〜 and an even longer second name of it…
+  Go back to the saves of 1 長い長い長い長い長い長い長い長い長い長い長い長い
+  長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長
+  い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い
+  長い?
+  The present saves are added to the list first.
+  >1  Go back to them                                                      <
+  [2  No                                                                   ]
+  Arrows and Enter, or a digit: choose   Esc: cancel
+
+==== full-12-stop
+  とても長い名前のタイトル、第三巻 〜 and an even longer second name of it…
+  Disk 1 could not be saved. The changes are still in memory.
+  No space left on device
+  Keep the window open. Make room on the drive or plug it in again, then try
+  again.
+  >   OK                                                                   <
+  Arrows and Enter: choose   Esc: back
+
+==== full-13-close-unsaved
+  とても長い名前のタイトル、第三巻 〜 and an even longer second name of it…
+  The title cannot be closed safely, because Disk 1 could not be saved.
+  No space left on device
+  Make room on the drive or plug it in again, then try again.
+  >1  Try again, then close                                                <
+  [2  Go on with the title                                                 ]
+  [3  Close and lose the changes                                           ]
+  Arrows or a digit: go to an answer   Enter: choose it   Esc: cancel
+
+==== 20-ask
+  Example Adventure
+  This is disk B of the set. Disk A was not found in this folder.
+  Choose disk A, or go on without it.
+  >1  Choose disk A...                                                       <
+  [2  Go on without it                                                       ]
+  Arrows and Enter, or a digit: choose   Esc: cancel
+
+==== 21-ask-program
+  Example Adventure
+  Which program starts this title?
+  The answer is remembered.
+  >1  GAME1.EXE                                                              <
+  [2  GAME2.EXE                                                              ]
+  [3  GAME3.EXE                                                              ]
+  Arrows and Enter, or a digit: choose   Esc: cancel
+
+==== 22-ask-many
+  Example Adventure
+  Which program starts this title?
+  The answer is remembered.
+  >1  GAME1.EXE                                                              <
+  [2  GAME2.EXE                                                              ]
+  [3  GAME3.EXE                                                              ]
+  [4  GAME4.EXE                                                              ]
+  [5  GAME5.EXE                                                              ]
+  [6  GAME6.EXE                                                              ]
+  [7  GAME7.EXE                                                              ]
+  [8  GAME8.EXE                                                              ]
+  [9  GAME9.EXE                                                              ]
+  [   GAME10.EXE                                                             ]
+  [   ▼ 20                                                                  ]
+  Arrows and Enter, or a digit: choose   Esc: cancel
+
+==== 23-message
+  Example Adventure
+  This is a packed file.
+  Unpack it, then open the folder or the first disk.
+  >   OK                                                                     <
+
+==== 24-ask-long
+  Example Adventure
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text…
+  [1  長い答え 長い答え 長い答え 長い答え 長い答え 長い答え 長い答え 長い答え]
+      長い答え 長い答え 長い答え 長い答え 長い答え 長い答え 長い答え 長い答え
+      長い答え 長い答え 長い答え 長い答え
+  >2  A long answer that needs more than one line. A long answer that needs  <
+      more than one line. A long answer that needs more than one line.
+  Arrows and Enter, or a digit: choose   Esc: cancel
+

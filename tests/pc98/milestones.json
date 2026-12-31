@@ -1,0 +1,147 @@
+{
+ "$comment": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later. What tests/pc98/run checks. How to add a part: see README.md beside this file.",
+ "format": 1,
+ "M0": {
+  "name": "Ground: the saves are safe, the yardstick stands",
+  "lines": [
+   {"text": "Saves: a changed copy is used again, whichever disk is opened first; two titles that share a disk do not mix; two starts make one folder", "parts": [
+    {"what": "built disks", "tests": "pc98run/tests", "names": ["test_saves.SameTitle", "test_saves.TwoTitles", "test_saves.Asking"]},
+    {"what": "real titles, patched and unpatched", "private": "M0.1"}]},
+   {"text": "Folders of version 0.1.0 open with their saves", "parts": [
+    {"what": "built folders", "tests": "pc98run/tests", "names": ["test_saves.Version010"]}]},
+   {"text": "A dry run names the right class for the 25 titles and finds all disks", "parts": [
+    {"what": "real titles", "private": "M0.3"}]},
+   {"text": "The judge passes the test with 60 screens", "parts": [
+    {"what": "its own tests", "tests": "tests/pc98/tests", "names": ["test_judge"]},
+    {"what": "60 real screens, labelled by a person", "own": "sixty"}]},
+   {"text": "All gate titles have a result line of version 1", "parts": [
+    {"what": "result lines", "own": "gate_v1"}]},
+   {"text": "The scan and trial scripts are in the repository, limited to two processes (private paths: line 0)", "parts": [
+    {"what": "their tests", "tests": "tests/pc98/yardstick/tests", "names": ["test_scan", "test_yardstick", "test_runs", "test_runner"]}]},
+   {"text": "Stop 0: Neetan, unchanged, reaches at least 8 title screens of 14; the originals are the same before and after", "parts": [
+    {"what": "Neetan builds unchanged with Rust 1.101", "private": "M0.7-build"},
+    {"what": "title screens", "own": "stop0"},
+    {"what": "checksums of the originals", "private": "M0.7-originals"}]}
+  ]
+ },
+ "M1": {
+  "name": "Our engine starts, first window",
+  "lines": [
+   {"text": "The trimmed engine builds without network and its tests pass; nothing is in it that may not be", "parts": [
+    {"what": "engine tests", "cargo": "pc98/engine", "packages": []},
+    {"what": "what is in the engine", "command": ["{python}", "-B", "tests/pc98/ci/clean.py"], "needs": "pc98/engine/Cargo.toml"}]},
+   {"text": "A free start disk prints a line that is read back from text memory; two runs are equal, also after a reset", "parts": [
+    {"what": "free start disks, built twice", "tests": "tests/pc98/tests", "names": ["test_disks.Images"]},
+    {"what": "in our engine", "later": "needs a program that runs a disk in our engine without a window (P1)"}]},
+   {"text": "Hard-disk images with 4 heads and 17 sectors, 320/4/33 and 310/4/33 are opened and stay unchanged", "parts": [
+    {"what": "in our engine", "later": "the images hard-4-17, hard-320 and hard-310 are ready; needs the engine without a window (P1)"}]},
+   {"text": "Neetan's free test programs give their approved pictures", "parts": [
+    {"what": "in our engine", "later": "needs the engine without a window (P1) and approved pictures"}]},
+   {"text": "LIO: the table is right byte for byte; seven functions draw the same as PC98PLAYER", "parts": [
+    {"what": "table, size, two equal builds", "tests": "pc98/firmware/lio/tests", "names": ["test_build"]},
+    {"what": "pictures of the functions", "private": "M1.5"}]},
+   {"text": "pc98run opens four titles in our own window, and they react (L4)", "parts": [
+    {"what": "real titles", "private": "M1.6"}]},
+   {"text": "The window with the test pattern: sharp pixels in all cases, on Wayland and X11", "parts": [
+    {"what": "ways of drawing", "cargo": "pc98/present", "packages": []},
+    {"what": "the player", "cargo": "pc98", "packages": ["pc98play"], "needs": "pc98/player/Cargo.toml"}]}
+  ]
+ },
+ "M2": {
+  "name": "The gate",
+  "lines": [
+   {"text": "All forms of disk images are read or converted; the sector sum equals that of an independent reader", "parts": [
+    {"what": "built images", "cargo": "pc98", "packages": ["pc98-media"], "needs": "pc98/media/Cargo.toml"},
+    {"what": "real images", "private": "M2.1"}]},
+   {"text": "Stop 1: at least 11 of 14 titles not below version 1, and at least 60 % of its title screens in the sample of 100", "parts": [
+    {"what": "14 titles", "own": "stop1"},
+    {"what": "sample of 100", "own": "sample"}]},
+   {"text": "All 16 LIO functions pass their pictures", "parts": [
+    {"what": "pictures of the functions", "private": "M2.3"}]},
+   {"text": "No original file has changed", "parts": [
+    {"what": "checksums of the originals", "private": "M2.4"}]}
+  ]
+ },
+ "M3": {
+  "name": "Disks and saves: the first version for daily use",
+  "lines": [
+   {"text": "A disk change through the panel works (L6); the test disk sees \"not ready\", then the new disk", "parts": [
+    {"what": "the test disk itself", "tests": "tests/pc98/tests", "names": ["test_disks.InNeetan.test_drives_see_a_change_and_keep_a_number"]},
+    {"what": "through our panel", "later": "the disks drives-a, drives-b and drives-c are ready; needs pc98play (P5, P6)"},
+    {"what": "real titles", "private": "M3.1"}]},
+   {"text": "A title keeps its saved game (L7)", "parts": [
+    {"what": "real title", "private": "M3.2"}]},
+   {"text": "Killed at 50 moments while writing: the old or the new image is complete; nothing is lost after SIGTERM", "parts": [
+    {"what": "saves", "cargo": "pc98", "packages": ["pc98-store"], "needs": "pc98/store/Cargo.toml"}]},
+   {"text": "A write that fails refuses the disk change and says so; a late write is not lost", "parts": [
+    {"what": "saves", "cargo": "pc98", "packages": ["pc98-store"], "needs": "pc98/store/Cargo.toml"},
+    {"what": "in the window", "later": "needs pc98play (P5, P6)"}]},
+   {"text": "Versions 1 and 2 open each other's folders and saves", "parts": [
+    {"what": "both programs", "later": "needs pc98play (P5) and its launcher part (P8)"}]},
+   {"text": "Cleaning the history never removes the newest state", "parts": [
+    {"what": "saves", "cargo": "pc98", "packages": ["pc98-store"], "needs": "pc98/store/Cargo.toml"}]},
+   {"text": "Without a terminal and without PySide6 a question is seen and can be answered", "parts": [
+    {"what": "pc98play --ask", "later": "needs pc98play (P5)"}]},
+   {"text": "\"Save a report\" holds no path, user name or host name", "parts": [
+    {"what": "the report", "later": "needs pc98play (P5, P6)"}]}
+  ]
+ },
+ "M4": {
+  "name": "The desktop",
+  "lines": [
+   {"text": "Scaling, full screen and moving between monitors change neither the picture before scaling nor the sound", "parts": [
+    {"what": "with a real title", "private": "M4.1"}]},
+   {"text": "Text comes out through the clipboard; Japanese input arrives as correct Shift-JIS; another keyboard layout works", "parts": [
+    {"what": "in the window", "later": "the disks text and input are ready; needs pc98play (P5)"},
+    {"what": "Wayland session", "private": "M4.2-wayland"},
+    {"what": "X11 session", "private": "M4.2-x11"}]},
+   {"text": "Controller, file dialog, opening from the file manager, menu entries, patches, freeing the mouse", "parts": [
+    {"what": "in the window", "later": "the disk input is ready; needs pc98play (P5, P6) and the launcher (P8)"},
+    {"what": "Wayland session", "private": "M4.3-wayland"},
+    {"what": "X11 session", "private": "M4.3-x11"}]},
+   {"text": "Ten emulated minutes without a gap in the sound; threads on and off are equal; the sound device may disappear", "parts": [
+    {"what": "in the window", "later": "needs pc98play (P5)"}]},
+   {"text": "Picture rate as computed within 0.02; a tone of 440 Hz within 0.5 %", "parts": [
+    {"what": "in our engine", "later": "the disk sound is ready; needs pc98play (P5)"}]}
+  ]
+ },
+ "M5": {
+  "name": "Folders, installers, CD, 386",
+  "lines": [
+   {"text": "A title starts from its folder and saves back into it, also with Japanese and long names", "parts": [
+    {"what": "a disk made from a folder", "cargo": "pc98", "packages": ["pc98-media"], "needs": "pc98/media/Cargo.toml"},
+    {"what": "real title", "private": "M5.1"}]},
+   {"text": "Two titles are installed by a script and start from the hard disk", "parts": [
+    {"what": "real titles", "private": "M5.2"}]},
+   {"text": "CD titles reach their title screen, with CD music; a Windows program is recognised", "parts": [
+    {"what": "real titles", "private": "M5.3"}]}
+  ]
+ },
+ "M6": {
+  "name": "BASIC, sound BIOS, our own BIOS",
+  "lines": [
+   {"text": "Every BIOS function has a sheet, a test and a line about its origin", "parts": [
+    {"what": "sheets and origins", "tests": "pc98/firmware/audit", "names": ["test_check_firmware"]},
+    {"what": "the functions", "later": "needs our own BIOS (P2a)"}]},
+   {"text": "Our own BIOS starts from floppy and both kinds of hard disk and survives a reset", "parts": [
+    {"what": "in our engine", "later": "the free disks are ready; needs our own BIOS (P2a)"}]},
+   {"text": "A BASIC title reaches its title screen; the number of all that do is published", "parts": [
+    {"what": "real titles", "private": "M6.3"}]}
+  ]
+ },
+ "M7": {
+  "name": "Release",
+  "lines": [
+   {"text": "A clean container installs the package and starts the free test disk; NOTICE holds every licence", "parts": [
+    {"what": "the package", "later": "needs packaging/pc98 (P10)"}]},
+   {"text": "A sample of 200 gives a table by class; no title is below version 1", "parts": [
+    {"what": "real titles", "private": "M7.2"}]},
+   {"text": "One run in a real Wayland login and one in a real X11 login", "parts": [
+    {"what": "Wayland", "private": "M7.3-wayland"}, {"what": "X11", "private": "M7.3-x11"}]},
+   {"text": "Printed text appears in the PDF", "parts": [
+    {"what": "printing", "later": "needs pc98play (P5)"}]},
+   {"text": "Independent review, the owner's own test and approval", "parts": [
+    {"what": "review", "private": "M7.5-review"}, {"what": "owner", "private": "M7.5-owner"}]}
+  ]
+ }
+}
