@@ -9,6 +9,8 @@ use pc98_contract::{engine::ImageKind, form::Word};
 
 /// Larger files are not read. A hard-disk image may have 512 MB.
 const LARGEST: u64 = 600 << 20;
+/// So many floppies of a file are used.
+const MOST_DISKS: usize = 64;
 
 /// Why an image cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +37,8 @@ pub struct Image {
 fn d88_disks(file: &[u8]) -> Vec<Range<usize>> {
     let mut disks = Vec::new();
     let mut at = 0;
-    while let Some(&size) = file.get(at + 0x1C..).and_then(|rest| rest.first_chunk())
+    while disks.len() < MOST_DISKS
+        && let Some(&size) = file.get(at + 0x1C..).and_then(|rest| rest.first_chunk())
         && let size = u32::from_le_bytes(size) as usize
         && (0x2A0..=file.len() - at).contains(&size)
     {
@@ -285,6 +288,9 @@ mod tests {
             assert_eq!(Image::from_bytes(file, "d88").unwrap().disks(), 1, "{size:#x}");
         }
         assert_eq!(Image::from_bytes(vec![0; 3], "d88").unwrap().disks(), 1);
+        let mut small = vec![0; 0x2A0];
+        small[0x1C..0x1E].copy_from_slice(&[0xA0, 0x02]);
+        assert_eq!(Image::from_bytes(small.repeat(1000), "d88").unwrap().disks(), MOST_DISKS);
     }
 
     #[test]
