@@ -1,0 +1,700 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] rpcrt4, widl: Calls of remote procedures on Alpha.
+
+Every argument has 8 bytes; the first six are in registers.
+---
+ dlls/rpcrt4/ndr_stubless.c | 117 +++++++++++++++++++++++++++++-
+ dlls/rpcrt4/ndr_stubless.h |   9 +++
+ dlls/rpcrt4/ndr_typelib.c  |  33 +++++++--
+ dlls/rpcrt4/rpcrt4.spec    |   5 +-
+ dlls/rpcrt4/thunks.c       | 145 +++++++++++++++++++++++++++++++++++++
+ include/rpcndr.h           |   4 +
+ tools/widl/typegen.c       |  52 +++++++++----
+ 7 files changed, 339 insertions(+), 26 deletions(-)
+
+diff --git a/dlls/rpcrt4/ndr_stubless.c b/dlls/rpcrt4/ndr_stubless.c
+index ee1e399..a7f61f1 100644
+--- a/dlls/rpcrt4/ndr_stubless.c
++++ b/dlls/rpcrt4/ndr_stubless.c
+@@ -558,7 +558,7 @@ static unsigned int type_stack_size(unsigned char fc)
+     case FC_FLOAT:
+     case FC_ERROR_STATUS_T:
+     case FC_IGNORE:
+-        return sizeof(void *);
++        return STACK_SLOT_SIZE;
+     case FC_DOUBLE:
+         return sizeof(double);
+     case FC_HYPER:
+@@ -591,7 +591,7 @@ PFORMAT_STRING convert_old_args( PMIDL_STUB_MESSAGE pStubMsg, PFORMAT_STRING pFo
+                                  void *buffer, unsigned int size, unsigned int *count )
+ {
+     NDR_PARAM_OIF *args = buffer;
+-    unsigned int i, stack_offset = object_proc ? sizeof(void *) : 0;
++    unsigned int i, stack_offset = object_proc ? STACK_SLOT_SIZE : 0;
+ 
+     for (i = 0; stack_offset < stack_size; i++)
+     {
+@@ -649,7 +649,12 @@ PFORMAT_STRING convert_old_args( PMIDL_STUB_MESSAGE pStubMsg, PFORMAT_STRING pFo
+         {
+             args[i].u.type_offset = other->type_offset;
+             args[i].attr.IsByValue = is_by_value( &pStubMsg->StubDesc->pFormatTypes[other->type_offset] );
+-            stack_offset += other->stack_size * sizeof(void *);
++#ifdef __alpha__
++            /* the size is in units of 4 bytes, and every argument starts in a new slot of 8 bytes */
++            stack_offset += (other->stack_size * sizeof(int) + STACK_SLOT_SIZE - 1) & ~(STACK_SLOT_SIZE - 1);
++#else
++            stack_offset += other->stack_size * STACK_SLOT_SIZE;
++#endif
+             pFormat += sizeof(NDR_PARAM_OI_OTHER);
+         }
+     }
+@@ -914,6 +919,7 @@ LONG_PTR WINAPI NdrpClientCall2( PMIDL_STUB_DESC pStubDesc, PFORMAT_STRING pForm
+     }
+     else
+     {
++        stubMsg.StubDesc = pStubDesc;  /* needed for the types in convert_old_args() */
+         pFormat = convert_old_args( &stubMsg, pFormat, stack_size,
+                                     pProcHeader->Oi_flags & Oi_OBJECT_PROC,
+                                     old_args, sizeof(old_args), &number_of_params );
+@@ -984,6 +990,41 @@ LONG_PTR WINAPI NdrpClientCall2( PMIDL_STUB_DESC pStubDesc, PFORMAT_STRING pForm
+     return RetVal;
+ }
+ 
++#ifdef __alpha__
++/* 2 bits for each argument register: 1 = float, 2 = double */
++unsigned short get_fpu_mask( PMIDL_STUB_DESC desc, PFORMAT_STRING format )
++{
++    const NDR_PROC_HEADER *proc = (const NDR_PROC_HEADER *)format;
++    unsigned int hdr_size = (proc->Oi_flags & Oi_HAS_RPCFLAGS) ? sizeof(NDR_PROC_HEADER_RPC) : sizeof(NDR_PROC_HEADER);
++    const NDR_PROC_PARTIAL_OIF_HEADER *hdr;
++    const NDR_PROC_HEADER_EXTS *ext;
++
++    if (!is_oicf_stubdesc( desc )) return 0;
++    format += hdr_size;
++    if (!proc->handle_type) format += (*format == FC_BIND_PRIMITIVE) ? 4 : 6;  /* explicit handle */
++    hdr = (const NDR_PROC_PARTIAL_OIF_HEADER *)format;
++    ext = (const NDR_PROC_HEADER_EXTS *)(hdr + 1);
++    if (!hdr->Oi2Flags.HasExtensions || ext->Size <= sizeof(*ext)) return 0;
++    return *(const unsigned short *)(ext + 1);
++}
++
++/* variable floating point arguments are only stored in the floating point registers, as doubles */
++static void set_fpu_args( PMIDL_STUB_DESC desc, PFORMAT_STRING format, ULONGLONG *args, const ULONGLONG *fpu_regs )
++{
++    unsigned short mask = get_fpu_mask( desc, format );
++    unsigned int i;
++
++    for (i = 0; i < 4; i++, mask >>= 2) if (mask & 3) args[i] = fpu_regs[i];
++}
++
++LONG_PTR CDECL ndr_client_call_regs( PMIDL_STUB_DESC desc, PFORMAT_STRING format,
++                                     ULONGLONG *args, const ULONGLONG *fpu_regs )
++{
++    set_fpu_args( desc, format, args, fpu_regs );
++    return NdrpClientCall2( desc, format, (void **)args, FALSE );
++}
++#endif
++
+ #ifdef __aarch64__
+ __ASM_GLOBAL_FUNC( NdrClientCall2,
+                    "stp x29, x30, [sp, #-0x40]!\n\t"
+@@ -1025,6 +1066,27 @@ __ASM_GLOBAL_FUNC( NdrClientCall2,
+                    "pop {fp,lr}\n\t"
+                    "add sp, #8\n\t"
+                    "bx lr" )
++#elif defined(__alpha__)
++__ASM_GLOBAL_FUNC( __wine_ndr_client_call,
++                   "lda $30,-80($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("__wine_ndr_client_call")
++                   "stt $f18,16($30)\n\t"
++                   "stt $f19,24($30)\n\t"
++                   "stt $f20,32($30)\n\t"
++                   "stt $f21,40($30)\n\t"
++                   "stq $18,48($30)\n\t"
++                   "stq $19,56($30)\n\t"
++                   "stq $20,64($30)\n\t"
++                   "stq $21,72($30)\n\t"
++                   "lda $18,48($30)\n\t"   /* stack */
++                   "lda $19,16($30)\n\t"   /* fpu_regs */
++                   "bsr $26,ndr_client_call_regs\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,80($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("__wine_ndr_client_call", "0", "0") )
++
+ #elif defined(__x86_64__)
+ __ASM_GLOBAL_FUNC( NdrClientCall2,
+                    "subq $0x28,%rsp\n\t"
+@@ -1092,8 +1154,14 @@ static void **args_regs_to_stack( void **regs, void **fpu_regs, const NDR_PROC_P
+ }
+ #endif
+ 
++#ifdef __alpha__
++/* the types of the arguments are needed for old format strings too, which don't have the header */
++extern LONG_PTR __cdecl call_server_func(SERVER_ROUTINE func, unsigned char * args, unsigned int stack_size,
++                                         const NDR_PARAM_OIF *params, unsigned int number_of_params, PFORMAT_STRING types);
++#else
+ extern LONG_PTR __cdecl call_server_func(SERVER_ROUTINE func, unsigned char * args, unsigned int stack_size,
+                                          const NDR_PROC_PARTIAL_OIF_HEADER *header);
++#endif
+ 
+ #ifndef __i386__
+ LONG_PTR WINAPI ndr_stubless_client_call( unsigned int index, void **args, void **fpu_regs )
+@@ -1119,6 +1187,13 @@ LONG_PTR WINAPI ndr_stubless_client_call( unsigned int index, void **args, void
+ #ifdef __x86_64__
+                 unsigned short fpu_mask = *(unsigned short *)(ext + 1);
+                 for (int i = 0; i < 4; i++, fpu_mask >>= 2) if (fpu_mask & 3) args[i] = fpu_regs[i];
++#elif defined(__alpha__)
++                unsigned short fpu_mask = *(unsigned short *)(ext + 1);
++                for (int i = 0; i < 6; i++, fpu_mask >>= 2)
++                {
++                    if ((fpu_mask & 3) == 1) *(float *)((ULONGLONG *)args + i) = *(double *)((ULONGLONG *)fpu_regs + i);
++                    else if (fpu_mask & 3) ((ULONGLONG *)args)[i] = ((ULONGLONG *)fpu_regs)[i];
++                }
+ #else
+                 stack_top = args_regs_to_stack( args, fpu_regs, hdr );
+ #endif
+@@ -1409,7 +1484,12 @@ LONG WINAPI NdrStubCall2(
+                 else
+                     func = pServerInfo->DispatchTable[pRpcMsg->ProcNum];
+ 
++#ifdef __alpha__
++                retval = call_server_func(func, args, stack_size, (const NDR_PARAM_OIF *)pFormat, number_of_params,
++                                          pStubDesc->pFormatTypes);
++#else
+                 retval = call_server_func(func, args, stack_size, pOIFHeader);
++#endif
+ 
+                 if (retval_ptr)
+                 {
+@@ -1859,6 +1939,32 @@ __ASM_GLOBAL_FUNC( NdrAsyncClientCall,
+                    "pop {fp,lr}\n\t"
+                    "add sp, #8\n\t"
+                    "bx lr" )
++#elif defined(__alpha__)
++LONG_PTR CDECL ndr_async_client_call_regs( PMIDL_STUB_DESC desc, PFORMAT_STRING format,
++                                           ULONGLONG *args, const ULONGLONG *fpu_regs )
++{
++    set_fpu_args( desc, format, args, fpu_regs );
++    return ndr_async_client_call( desc, format, (void **)args );
++}
++__ASM_GLOBAL_FUNC( NdrAsyncClientCall,
++                   "lda $30,-80($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("NdrAsyncClientCall")
++                   "stt $f18,16($30)\n\t"
++                   "stt $f19,24($30)\n\t"
++                   "stt $f20,32($30)\n\t"
++                   "stt $f21,40($30)\n\t"
++                   "stq $18,48($30)\n\t"
++                   "stq $19,56($30)\n\t"
++                   "stq $20,64($30)\n\t"
++                   "stq $21,72($30)\n\t"
++                   "lda $18,48($30)\n\t"   /* stack */
++                   "lda $19,16($30)\n\t"   /* fpu_regs */
++                   "bsr $26,ndr_async_client_call_regs\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,80($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("NdrAsyncClientCall", "0", "0") )
+ #elif defined(__x86_64__)
+ __ASM_GLOBAL_FUNC( NdrAsyncClientCall,
+                    "subq $0x28,%rsp\n\t"
+@@ -2075,8 +2181,13 @@ void RPC_ENTRY NdrAsyncServerCall(PRPC_MESSAGE pRpcMsg)
+     if (pServerInfo->ThunkTable && pServerInfo->ThunkTable[pRpcMsg->ProcNum])
+         pServerInfo->ThunkTable[pRpcMsg->ProcNum](async_call_data->pStubMsg);
+     else
++#ifdef __alpha__
++        call_server_func(pServerInfo->DispatchTable[pRpcMsg->ProcNum], args, async_call_data->stack_size,
++                         (const NDR_PARAM_OIF *)pFormat, async_call_data->number_of_params, pStubDesc->pFormatTypes);
++#else
+         call_server_func(pServerInfo->DispatchTable[pRpcMsg->ProcNum], args, async_call_data->stack_size,
+                          pOIFHeader);
++#endif
+ }
+ 
+ RPC_STATUS NdrpCompleteAsyncServerCall(RPC_ASYNC_STATE *pAsync, void *Reply)
+diff --git a/dlls/rpcrt4/ndr_stubless.h b/dlls/rpcrt4/ndr_stubless.h
+index d0be698..065cb7b 100644
+--- a/dlls/rpcrt4/ndr_stubless.h
++++ b/dlls/rpcrt4/ndr_stubless.h
+@@ -253,6 +253,15 @@ enum stubless_phase
+     STUBLESS_FREE
+ };
+ 
++/* size of an argument on the stack */
++#ifdef __alpha__
++#define STACK_SLOT_SIZE 8
++unsigned short get_fpu_mask( PMIDL_STUB_DESC desc, PFORMAT_STRING format );
++LONG_PTR WINAPI NdrpClientCall2( PMIDL_STUB_DESC desc, PFORMAT_STRING format, void **stack_top, BOOLEAN fpu_args );
++#else
++#define STACK_SLOT_SIZE sizeof(void *)
++#endif
++
+ void client_do_args( PMIDL_STUB_MESSAGE pStubMsg, PFORMAT_STRING pFormat, enum stubless_phase phase,
+                      BOOLEAN fpu_args, unsigned short number_of_params, unsigned char *pRetVal );
+ PFORMAT_STRING convert_old_args( PMIDL_STUB_MESSAGE pStubMsg, PFORMAT_STRING pFormat,
+diff --git a/dlls/rpcrt4/ndr_typelib.c b/dlls/rpcrt4/ndr_typelib.c
+index 1006bf1..7d57ad0 100644
+--- a/dlls/rpcrt4/ndr_typelib.c
++++ b/dlls/rpcrt4/ndr_typelib.c
+@@ -882,8 +882,8 @@ static unsigned int get_stack_size(ITypeInfo *typeinfo, TYPEDESC *desc, unsigned
+         break;
+     }
+ 
+-#ifdef __i386__
+-    *align = sizeof(void *);
++#if defined(__i386__) || defined(__alpha__)
++    *align = STACK_SLOT_SIZE;
+ #endif
+     if (byval)
+     {
+@@ -893,8 +893,8 @@ static unsigned int get_stack_size(ITypeInfo *typeinfo, TYPEDESC *desc, unsigned
+         byval = (size <= 16);
+ #endif
+     }
+-    if (!byval) size = *align = sizeof(void *);
+-    else if (*align < sizeof(void *)) *align = sizeof(void *);
++    if (!byval) size = *align = STACK_SLOT_SIZE;
++    else if (*align < STACK_SLOT_SIZE) *align = STACK_SLOT_SIZE;
+     if (by_value) *by_value = byval;
+     return ROUND_SIZE( size, *align );
+ }
+@@ -1236,7 +1236,7 @@ static unsigned int fill_params_array( ITypeInfo *typeinfo, FUNCDESC *desc,
+ static void write_proc_func_header(ITypeInfo *typeinfo, FUNCDESC *desc,
+         WORD proc_idx, unsigned char *proc, size_t *proclen)
+ {
+-    unsigned int i, align, size, stack_size = sizeof(void *); /* This */
++    unsigned int i, align, size, stack_size = STACK_SLOT_SIZE; /* This */
+ 
+     for (i = 0; i < desc->cParams; i++)
+     {
+@@ -1244,7 +1244,7 @@ static void write_proc_func_header(ITypeInfo *typeinfo, FUNCDESC *desc,
+         stack_size = ROUND_SIZE( stack_size, align );
+         stack_size += size;
+     }
+-    stack_size += sizeof(void *);  /* return */
++    stack_size += STACK_SLOT_SIZE;  /* return */
+ 
+     WRITE_CHAR (proc, *proclen, FC_AUTO_HANDLE);
+     WRITE_CHAR (proc, *proclen, Oi_OBJECT_PROC | Oi_OBJ_USE_V2_INTERPRETER);
+@@ -1279,6 +1279,25 @@ static void write_proc_func_header(ITypeInfo *typeinfo, FUNCDESC *desc,
+         WRITE_SHORT(proc, *proclen, 0);  /* NotifyIndex */
+         WRITE_SHORT(proc, *proclen, float_mask);
+     }
++#elif defined __alpha__
++    {
++        unsigned short float_mask = 0;
++        unsigned int pos = 1;
++
++        for (i = 0; i < desc->cParams && pos < 6; i++)
++        {
++            unsigned char basetype = get_basetype(typeinfo, &desc->lprgelemdescParam[i].tdesc);
++            if (basetype == FC_FLOAT) float_mask |= (1 << (pos * 2));
++            else if (basetype == FC_DOUBLE) float_mask |= (2 << (pos * 2));
++            pos += get_stack_size(typeinfo, &desc->lprgelemdescParam[i].tdesc, &align, NULL ) / STACK_SLOT_SIZE;
++        }
++        WRITE_CHAR (proc, *proclen, 10); /* extension size */
++        WRITE_CHAR (proc, *proclen, 1);  /* HasNewCorrDesc */
++        WRITE_SHORT(proc, *proclen, 0);  /* ClientCorrHint */
++        WRITE_SHORT(proc, *proclen, 0);  /* ServerCorrHint */
++        WRITE_SHORT(proc, *proclen, 0);  /* NotifyIndex */
++        WRITE_SHORT(proc, *proclen, float_mask);
++    }
+ #else
+     {
+         unsigned int len, count = stack_size / sizeof(void *);
+@@ -1327,7 +1346,7 @@ static HRESULT write_iface_fs(ITypeInfo *typeinfo, WORD funcs, WORD parentfuncs,
+ 
+         write_proc_func_header(typeinfo, desc, proc_idx + parentfuncs, proc, proclen);
+ 
+-        stack_offset = sizeof(void *);  /* This */
++        stack_offset = STACK_SLOT_SIZE;  /* This */
+         for (param_idx = 0; param_idx < desc->cParams; param_idx++)
+         {
+             TRACE("Writing parameter %d.\n", param_idx);
+diff --git a/dlls/rpcrt4/rpcrt4.spec b/dlls/rpcrt4/rpcrt4.spec
+index 428bf0a..bc45e18 100644
+--- a/dlls/rpcrt4/rpcrt4.spec
++++ b/dlls/rpcrt4/rpcrt4.spec
+@@ -127,7 +127,7 @@
+ @ stdcall NdrCStdStubBuffer_Release(ptr ptr)
+ @ stdcall NdrClearOutParameters(ptr ptr ptr)
+ @ varargs NdrClientCall2(ptr ptr)
+-@ varargs -arch=i386 NdrClientCall(ptr ptr) NdrClientCall2
++@ varargs -arch=i386,alpha NdrClientCall(ptr ptr) NdrClientCall2
+ @ varargs -arch=win64 NdrClientCall3(ptr long ptr)
+ @ stdcall NdrClientContextMarshall(ptr ptr long)
+ @ stdcall NdrClientContextUnmarshall(ptr ptr ptr)
+@@ -531,3 +531,6 @@
+ @ stub tree_into_ndr
+ @ stub tree_peek_ndr
+ @ stub tree_size_ndr
++
++# Wine extensions
++@ varargs -arch=alpha __wine_ndr_client_call(ptr ptr)
+diff --git a/dlls/rpcrt4/thunks.c b/dlls/rpcrt4/thunks.c
+index 6e830fc..c9ffaef 100644
+--- a/dlls/rpcrt4/thunks.c
++++ b/dlls/rpcrt4/thunks.c
+@@ -202,6 +202,39 @@ __ASM_GLOBAL_FUNC( call_stubless_func,
+     "mov w16,#"#num"\n\t" \
+     "b call_stubless_func\n\t"
+ 
++#elif defined __alpha__
++
++__ASM_GLOBAL_FUNC( call_stubless_func,
++                   "lda $30,-112($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("call_stubless_func")
++                   "stt $f16,16($30)\n\t"
++                   "stt $f17,24($30)\n\t"
++                   "stt $f18,32($30)\n\t"
++                   "stt $f19,40($30)\n\t"
++                   "stt $f20,48($30)\n\t"
++                   "stt $f21,56($30)\n\t"
++                   "stq $16,64($30)\n\t"
++                   "stq $17,72($30)\n\t"
++                   "stq $18,80($30)\n\t"
++                   "stq $19,88($30)\n\t"
++                   "stq $20,96($30)\n\t"
++                   "stq $21,104($30)\n\t"
++                   "bis $31,$28,$16\n\t"       /* index */
++                   "lda $17,64($30)\n\t"       /* args */
++                   "lda $18,16($30)\n\t"       /* fpu_regs */
++                   "bsr $26,ndr_stubless_client_call\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,112($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("call_stubless_func", "0", "0") )
++
++#define T(num) \
++    ".globl ObjectStublessClient" #num "\n" \
++    "ObjectStublessClient" #num ":\n\t" \
++    "lda $28,"#num"($31)\n\t" \
++    "br $31,call_stubless_func\n\t"
++
+ #elif defined __arm__
+ 
+ __ASM_GLOBAL_FUNC( call_stubless_func,
+@@ -276,6 +309,16 @@ __ASM_GLOBAL_FUNC( stubless_thunks, ALL_THUNK_ENTRIES )
+     "ldr x16, [x16, x17, lsl #3]\n\t" \
+     "br x16\n\t"
+ 
++#elif defined __alpha__
++
++#define T(num) \
++    ".globl NdrProxyForwardingFunction" #num "\n" \
++    "NdrProxyForwardingFunction" #num ":\n\t" \
++    "ldl $16,0x10($16)\n\t" \
++    "ldl $27,0($16)\n\t" \
++    "ldl $27,(4*"#num")($27)\n\t" \
++    "jmp $31,($27),0\n\t"
++
+ #elif defined __arm__
+ 
+ #define T(num) \
+@@ -383,6 +426,71 @@ static void __attribute__((used)) args_stack_to_regs( void **args, void **regs,
+ #endif
+ 
+ 
++#ifdef __alpha__
++/* content of a floating point register after lds (Alpha Architecture Reference Manual, table 2-2). A conversion to
++ * double gives the same for most values, but not for denormal numbers and signaling NaNs. */
++static ULONGLONG float_to_register( UINT val )
++{
++    UINT exp = (val >> 23) & 0xff;
++
++    if (exp == 0xff) exp = 0x7ff;
++    else if (exp & 0x80) exp = 0x400 | (exp & 0x7f);
++    else if (exp) exp |= 0x380;
++
++    return ((ULONGLONG)(val >> 31) << 63) | ((ULONGLONG)exp << 52) | ((ULONGLONG)(val & 0x7fffff) << 29);
++}
++
++/* The first 6 stack slots are passed in registers, floating point values in the floating point registers. Integers
++ * have to fill their slot: those of 32 bits are sign-extended, unsigned ones too, and so are smaller signed ones
++ * (Calling Standard for Windows NT on Alpha, table 4-2). Here the slots are still zero-extended.
++ * Format strings can have FC_SHORT and FC_SMALL for unsigned types too. They are taken as signed, like for ARM. */
++static void __attribute__((used)) args_stack_to_regs( const ULONGLONG *args, ULONGLONG *regs, unsigned int size,
++                                                      const NDR_PARAM_OIF *params, unsigned int number_of_params,
++                                                      PFORMAT_STRING types )
++{
++    ULONGLONG *fpu_regs = regs + 6, *stack = regs + 12;
++    unsigned int i, count = size / sizeof(*args);
++
++    for (i = 0; i < min( count, 6 ); i++) regs[i] = fpu_regs[i] = args[i];
++    if (count > 6) memcpy( stack, args + 6, (count - 6) * sizeof(*args) );
++
++    for (i = 0; i < number_of_params; i++)
++    {
++        unsigned int pos = params[i].stack_offset / sizeof(*args);
++        LONGLONG *slot = (LONGLONG *)(pos < 6 ? regs + pos : stack + pos - 6);
++        unsigned char type;
++
++        if (!params[i].attr.IsIn || params[i].attr.IsSimpleRef || pos >= count) continue;
++        if (params[i].attr.IsBasetype) type = params[i].u.type_format_char;
++        else if (types[params[i].u.type_offset] == FC_RANGE) type = types[params[i].u.type_offset + 1] & 0xf;
++        else continue;
++
++        switch (type)
++        {
++        case FC_SMALL:
++            *slot = (signed char)*slot;
++            break;
++        case FC_SHORT:
++            *slot = (short)*slot;
++            break;
++        case FC_LONG:
++        case FC_ULONG:
++        case FC_ENUM16:
++        case FC_ENUM32:
++        case FC_ERROR_STATUS_T:
++        case FC_INT3264:
++        case FC_UINT3264:
++            *slot = (int)*slot;
++            break;
++        case FC_FLOAT:
++            if (pos < 6) fpu_regs[pos] = float_to_register( args[pos] );
++            break;
++        }
++    }
++}
++#endif
++
++
+ /* Call a function with the specified arguments, restoring the stack
+  * properly afterwards as we don't know the calling convention of the
+  * function */
+@@ -462,6 +570,43 @@ __ASM_GLOBAL_FUNC( call_server_func,
+                    __ASM_CFI(".cfi_adjust_cfa_offset -8\n\t")
+                    __ASM_CFI(".cfi_same_value %rbp\n\t")
+                    "ret" )
++#elif defined __alpha__
++__ASM_GLOBAL_FUNC( call_server_func,
++                   "lda $30,-32($30)\n\t"
++                   "stq $26,0($30)\n\t"
++                   "stq $9,8($30)\n\t"
++                   "stq $15,16($30)\n\t"
++                   "bis $30,$30,$15\n"
++                   __ASM_ALPHA_PROLOGUE_END("call_server_func")
++                   "lda $1,96+15($18)\n\t"
++                   "bic $1,15,$1\n\t"
++                   "subq $30,$1,$30\n\t"
++                   "bis $31,$16,$9\n\t"        /* func */
++                   "bis $31,$17,$16\n\t"       /* args */
++                   "bis $31,$30,$17\n\t"       /* regs */
++                   "bsr $26,args_stack_to_regs\n\t"
++                   "ldq $16,0($30)\n\t"
++                   "ldq $17,8($30)\n\t"
++                   "ldq $18,16($30)\n\t"
++                   "ldq $19,24($30)\n\t"
++                   "ldq $20,32($30)\n\t"
++                   "ldq $21,40($30)\n\t"
++                   "ldt $f16,48($30)\n\t"
++                   "ldt $f17,56($30)\n\t"
++                   "ldt $f18,64($30)\n\t"
++                   "ldt $f19,72($30)\n\t"
++                   "ldt $f20,80($30)\n\t"
++                   "ldt $f21,88($30)\n\t"
++                   "lda $30,96($30)\n\t"
++                   "bis $31,$9,$27\n\t"
++                   "jsr $26,($27),0\n\t"
++                   "bis $15,$15,$30\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "ldq $9,8($30)\n\t"
++                   "ldq $15,16($30)\n\t"
++                   "lda $30,32($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("call_server_func", "0", "0") )
+ #elif defined __arm__
+ __ASM_GLOBAL_FUNC( call_server_func,
+                    "push {r4,r5,fp,lr}\n\t"
+diff --git a/include/rpcndr.h b/include/rpcndr.h
+index f79a643..5b2b2b9 100644
+--- a/include/rpcndr.h
++++ b/include/rpcndr.h
+@@ -691,6 +691,10 @@ CLIENT_CALL_RETURN RPC_VAR_ENTRY
+   NdrClientCall( PMIDL_STUB_DESC pStubDescriptor, PFORMAT_STRING pFormat, ... );
+ CLIENT_CALL_RETURN RPC_VAR_ENTRY
+   NdrClientCall2( PMIDL_STUB_DESC pStubDescriptor, PFORMAT_STRING pFormat, ... );
++#ifdef __alpha__
++CLIENT_CALL_RETURN RPC_VAR_ENTRY
++  __wine_ndr_client_call( PMIDL_STUB_DESC pStubDescriptor, PFORMAT_STRING pFormat, ... );
++#endif
+ CLIENT_CALL_RETURN RPC_VAR_ENTRY
+   NdrClientCall3( MIDL_STUBLESS_PROXY_INFO *info, ULONG proc, void *retval, ... );
+ CLIENT_CALL_RETURN RPC_VAR_ENTRY
+diff --git a/tools/widl/typegen.c b/tools/widl/typegen.c
+index 76d7a2b..0da5e03 100644
+--- a/tools/widl/typegen.c
++++ b/tools/widl/typegen.c
+@@ -218,6 +218,10 @@ unsigned char get_basic_fc(const type_t *type)
+ 
+ static unsigned char get_basic_fc_signed(const type_t *type)
+ {
++    /* on Alpha the server side extends arguments to 64 bits, so it has to know which small ones are unsigned */
++    if (target.cpu == CPU_ALPHA && (type_basic_get_type(type) == TYPE_BASIC_INT8 || type_basic_get_type(type) == TYPE_BASIC_INT16))
++        return get_basic_fc(type);
++
+     switch (type_basic_get_type(type))
+     {
+     case TYPE_BASIC_INT8: return FC_SMALL;
+@@ -421,6 +425,12 @@ static int get_padding(const var_list_t *fields)
+     return ROUNDING(offset, salign);
+ }
+ 
++/* size of a parameter slot on the stack; Alpha uses 64-bit slots for everything */
++static unsigned int get_stack_slot_size(void)
++{
++    return target.cpu == CPU_ALPHA ? 8 : pointer_size;
++}
++
+ static unsigned int get_stack_size( const var_t *var, unsigned int *stack_align, int *by_value )
+ {
+     unsigned int stack_size, align = 0;
+@@ -463,7 +473,8 @@ static unsigned int get_stack_size( const var_t *var, unsigned int *stack_align,
+             by_val = 1;
+             break;
+         case CPU_i386:
+-            align = pointer_size;
++        case CPU_ALPHA:
++            align = get_stack_slot_size();
+             by_val = 1;
+             break;
+         }
+@@ -471,8 +482,8 @@ static unsigned int get_stack_size( const var_t *var, unsigned int *stack_align,
+     default:
+         break;
+     }
+-    if (align < pointer_size) align = pointer_size;
+-    if (!by_val) stack_size = align = pointer_size;
++    if (align < get_stack_slot_size()) align = get_stack_slot_size();
++    if (!by_val) stack_size = align = get_stack_slot_size();
+ 
+     if (by_value) *by_value = by_val;
+     if (stack_align) *stack_align = align;
+@@ -1342,6 +1353,7 @@ static unsigned int write_old_procformatstring_type(FILE *file, int indent, cons
+             print_file(file, indent, "0x4d,    /* FC_IN_PARAM */\n");
+ 
+         size = get_stack_size( var, NULL, NULL );
++        /* the unit is the size of an int on 32-bit processors, also on Alpha with its slots of 64 bits */
+         print_file(file, indent, "0x%02x,\n", size / pointer_size );
+         print_file(file, indent, "NdrFcShort(0x%x),	/* type offset = %u */\n", offset, offset);
+         size = 4; /* includes param type prefix */
+@@ -1527,8 +1539,8 @@ static void write_proc_func_interp( FILE *file, int indent, const type_t *iface,
+     if (is_object( iface ))
+     {
+         oi_flags |= Oi_OBJECT_PROC | Oi_OBJ_USE_V2_INTERPRETER;
+-        stack_offset = pointer_size;
+-        stack_size += pointer_size;
++        stack_offset = get_stack_slot_size();
++        stack_size += get_stack_slot_size();
+     }
+ 
+     if (args) LIST_FOR_EACH_ENTRY( var, args, var_t, entry )
+@@ -1546,7 +1558,7 @@ static void write_proc_func_interp( FILE *file, int indent, const type_t *iface,
+     }
+     if (!is_void( retval->declspec.type ))
+     {
+-        stack_size += pointer_size;
++        stack_size += get_stack_slot_size();
+         nb_args++;
+     }
+ 
+@@ -1612,6 +1624,7 @@ static void write_proc_func_interp( FILE *file, int indent, const type_t *iface,
+     {
+     case CPU_x86_64:
+     case CPU_ARM64EC:
++    case CPU_ALPHA:
+     {
+         unsigned short pos = 0, fpu_mask = 0;
+ 
+@@ -1633,6 +1646,12 @@ static void write_proc_func_interp( FILE *file, int indent, const type_t *iface,
+                 default: break;
+                 }
+             }
++            if (target.cpu == CPU_ALPHA)  /* 6 registers, large arguments use several of them */
++            {
++                pos += 2 * (get_stack_size( var, NULL, NULL ) / 8);
++                if (pos >= 12) break;
++                continue;
++            }
+             pos += 2;
+             if (pos >= 16) break;
+         }
+@@ -1676,7 +1695,7 @@ static void write_proc_func_interp( FILE *file, int indent, const type_t *iface,
+     {
+         if (explicit_fc == FC_BIND_PRIMITIVE && var == handle_var)
+         {
+-            stack_offset += pointer_size;
++            stack_offset += get_stack_slot_size();
+             continue;
+         }
+         print_file( file, 0, "/* %u (parameter %s) */\n", *offset, var->name );
+@@ -1962,7 +1981,7 @@ static unsigned int write_conf_or_var_desc(FILE *file, const type_t *cont_type,
+         {
+             var_list_t *args = type_function_get_args( cont_type );
+ 
+-            if (is_object( iface )) offset += pointer_size;
++            if (is_object( iface )) offset += get_stack_slot_size();
+             if (args) LIST_FOR_EACH_ENTRY( var, args, const var_t, entry )
+             {
+                 unsigned int align, size = get_stack_size( var, &align, NULL );
+@@ -5053,16 +5072,17 @@ void write_func_param_struct( FILE *file, const type_t *iface, const type_t *fun
+         LIST_FOR_EACH_ENTRY( arg, args, const var_t, entry )
+             if (!is_array( arg->declspec.type )) type_memsize_and_alignment( arg->declspec.type, &align );
+ 
+-    needs_packing = (align > pointer_size);
++    needs_packing = (align > get_stack_slot_size());
+ 
+-    if (needs_packing) print_file( file, 0, "#pragma pack(push,%u)\n", pointer_size );
++    if (needs_packing) print_file( file, 0, "#pragma pack(push,%u)\n", get_stack_slot_size() );
+     print_file(file, 1, "struct _PARAM_STRUCT\n" );
+     print_file(file, 1, "{\n" );
+     if (is_object( iface )) print_file(file, 2, "%s *This;\n", iface->name );
+ 
+     if (args) LIST_FOR_EACH_ENTRY( arg, args, const var_t, entry )
+     {
+-        print_file(file, 2, "%s", "");
++        /* Alpha needs it for pointers too, the attribute has to be in front of the type then */
++        print_file(file, 2, "%s", target.cpu == CPU_ALPHA ? "DECLSPEC_ALIGN(8) " : "");
+         init_param_struct_declspec( &declspec, &arg->declspec );
+         write_type_left( file, &declspec, NAME_DEFAULT );
+         if (needs_space_after( arg->declspec.type )) fputc( ' ', file );
+@@ -5073,18 +5093,18 @@ void write_func_param_struct( FILE *file, const type_t *iface, const type_t *fun
+         if (is_array( arg->declspec.type ) || is_ptr( arg->declspec.type )) align = pointer_size;
+         else type_memsize_and_alignment( arg->declspec.type, &align );
+ 
+-        if (align < pointer_size)
++        if (align < pointer_size && target.cpu != CPU_ALPHA)
+             fprintf( file, "DECLSPEC_ALIGN(%u) ", pointer_size );
+         fprintf( file, "%s;\n", arg->name );
+     }
+     if (add_retval && !is_void( retval->declspec.type ))
+     {
+-        print_file(file, 2, "%s", "");
++        print_file(file, 2, "%s", target.cpu == CPU_ALPHA ? "DECLSPEC_ALIGN(8) " : "");
+         init_param_struct_declspec( &declspec, &retval->declspec );
+         write_type_left( file, &declspec, NAME_DEFAULT );
+         if (needs_space_after( retval->declspec.type )) fputc( ' ', file );
+         if (!is_array( retval->declspec.type ) && !is_ptr( retval->declspec.type ) &&
+-            type_memsize( retval->declspec.type ) != pointer_size)
++            type_memsize( retval->declspec.type ) != pointer_size && target.cpu != CPU_ALPHA)
+         {
+             fprintf( file, "DECLSPEC_ALIGN(%u) ", pointer_size );
+         }
+@@ -5249,7 +5269,9 @@ void write_client_call_routine( FILE *file, const type_t *iface, const var_t *fu
+     }
+     else if (has_ret) print_file( file, 1, "%s", "CLIENT_CALL_RETURN _RetVal;\n\n" );
+ 
+-    len = fprintf( file, "    %sNdrClientCall2( ", has_ret ? "_RetVal = " : "" );
++    /* Alpha has a function of its own with variable arguments, see dlls/rpcrt4/ndr_stubless.c */
++    len = fprintf( file, "    %s%s( ", has_ret ? "_RetVal = " : "",
++                   target.cpu == CPU_ALPHA ? "__wine_ndr_client_call" : "NdrClientCall2" );
+     fprintf( file, "&%s_StubDesc,", prefix );
+     fprintf( file, "\n%*s&__MIDL_ProcFormatString.Format[%u]", len, "", proc_offset );
+     if (needs_params)

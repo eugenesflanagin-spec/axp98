@@ -1,0 +1,1095 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] Port the other libraries to Alpha.
+
+Calls with an argument list built at run time (oleaut32), names of the processor and its folders, stack walk of dbghelp,
+and libraries for 16-bit times that were built for i386 only.
+---
+ dlls/ctl3d32/Makefile.in            |   2 +-
+ dlls/d3dim/Makefile.in              |   2 +-
+ dlls/d3dim700/Makefile.in           |   2 +-
+ dlls/dbghelp/Makefile.in            |   1 +
+ dlls/dbghelp/cpu_alpha.c            | 252 ++++++++++++++++++++++++++++
+ dlls/dbghelp/dbghelp.c              |   6 +-
+ dlls/dbghelp/path.c                 |   1 +
+ dlls/dmband/Makefile.in             |   2 +-
+ dlls/dmcompos/Makefile.in           |   2 +-
+ dlls/dmime/Makefile.in              |   2 +-
+ dlls/dmscript/Makefile.in           |   2 +-
+ dlls/dmstyle/Makefile.in            |   2 +-
+ dlls/dplay/Makefile.in              |   2 +-
+ dlls/dplayx/Makefile.in             |   2 +-
+ dlls/dpwsockx/Makefile.in           |   2 +-
+ dlls/gdi32/dc.c                     |   2 +
+ dlls/gdi32/text.c                   |   2 +
+ dlls/hal/hal.spec                   |  14 +-
+ dlls/iccvid/Makefile.in             |   2 +-
+ dlls/iprop/Makefile.in              |   2 +-
+ dlls/kernel32/kernel32.spec         |   7 +-
+ dlls/kernelbase/file.c              |   3 +
+ dlls/kernelbase/kernelbase.spec     |   2 +-
+ dlls/kernelbase/memory.c            |   3 +
+ dlls/kernelbase/thread.c            |  41 +++++
+ dlls/localspl/provider.c            |   7 +-
+ dlls/ntoskrnl.exe/ntoskrnl.exe.spec |   2 +-
+ dlls/oleaut32/thunks.c              |  47 ++++++
+ dlls/oleaut32/typelib.c             | 125 ++++++++++++++
+ dlls/olecli32/Makefile.in           |   2 +-
+ dlls/olepro32/Makefile.in           |   2 +-
+ dlls/setupapi/devinst.c             |   2 +
+ dlls/setupapi/dirid.c               |   2 +
+ dlls/setupapi/fakedll.c             |   5 +
+ dlls/setupapi/query.c               |   3 +
+ dlls/twain_32/Makefile.in           |   2 +-
+ dlls/vdmdbg/Makefile.in             |   2 +-
+ dlls/win32u/syscall.c               |   2 +
+ dlls/winspool.drv/info.c            |   5 +-
+ 39 files changed, 535 insertions(+), 33 deletions(-)
+ create mode 100644 dlls/dbghelp/cpu_alpha.c
+
+diff --git a/dlls/ctl3d32/Makefile.in b/dlls/ctl3d32/Makefile.in
+index 2c45728..99476d2 100644
+--- a/dlls/ctl3d32/Makefile.in
++++ b/dlls/ctl3d32/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = ctl3d32.dll
+ IMPORTS   = user32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ SOURCES = \
+ 	ctl3d32.c
+diff --git a/dlls/d3dim/Makefile.in b/dlls/d3dim/Makefile.in
+index 490aca9..6fc6e4d 100644
+--- a/dlls/d3dim/Makefile.in
++++ b/dlls/d3dim/Makefile.in
+@@ -1,5 +1,5 @@
+ MODULE    = d3dim.dll
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ VER_FILEDESCRIPTION_STR = "Wine Direct3D Immediate Mode Utility Functions"
+ VER_PRODUCTVERSION      = 5,3,2180,14
+diff --git a/dlls/d3dim700/Makefile.in b/dlls/d3dim700/Makefile.in
+index 441bf5d..c5820ea 100644
+--- a/dlls/d3dim700/Makefile.in
++++ b/dlls/d3dim700/Makefile.in
+@@ -1,4 +1,4 @@
+ MODULE    = d3dim700.dll
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ VER_PRODUCTVERSION = 5,3,2600,5512
+diff --git a/dlls/dbghelp/Makefile.in b/dlls/dbghelp/Makefile.in
+index 63d2cce..6e2d1c1 100644
+--- a/dlls/dbghelp/Makefile.in
++++ b/dlls/dbghelp/Makefile.in
+@@ -9,6 +9,7 @@ VER_PRODUCTVERSION      = 6,1,7601,17514
+ 
+ SOURCES = \
+ 	coff.c \
++	cpu_alpha.c \
+ 	cpu_arm.c \
+ 	cpu_arm64.c \
+ 	cpu_i386.c \
+diff --git a/dlls/dbghelp/cpu_alpha.c b/dlls/dbghelp/cpu_alpha.c
+new file mode 100644
+index 0000000..14fbe11
+--- /dev/null
++++ b/dlls/dbghelp/cpu_alpha.c
+@@ -0,0 +1,252 @@
++/*
++ * File cpu_alpha.c
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * Based on the ARM version:
++ * Copyright (C) 2009 Eric Pouech
++ * Copyright (C) 2010, 2011 André Hentschel
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include <assert.h>
++
++#include "ntstatus.h"
++#include "dbghelp_private.h"
++#include "winternl.h"
++#include "wine/exception.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(dbghelp);
++
++static BOOL alpha_get_addr(HANDLE hThread, const CONTEXT* ctx,
++                           enum cpu_addr ca, ADDRESS64* addr)
++{
++    addr->Mode    = AddrModeFlat;
++    addr->Segment = 0; /* don't need segment */
++    switch (ca)
++    {
++#ifdef __alpha__
++    case cpu_addr_pc:    addr->Offset = (ULONG_PTR)ctx->Fir; return TRUE;
++    case cpu_addr_stack: addr->Offset = (ULONG_PTR)ctx->IntSp; return TRUE;
++    case cpu_addr_frame: addr->Offset = (ULONG_PTR)ctx->IntFp; return TRUE;
++#endif
++    default: addr->Mode = -1;
++        return FALSE;
++    }
++}
++
++#ifdef __alpha__
++enum st_mode {stm_start, stm_alpha, stm_done};
++
++/* indexes in Reserved array */
++#define __CurrentModeCount      0
++
++#define curr_mode   (frame->Reserved[__CurrentModeCount] & 0x0F)
++#define curr_count  (frame->Reserved[__CurrentModeCount] >> 4)
++
++#define set_curr_mode(m) {frame->Reserved[__CurrentModeCount] &= ~0x0F; frame->Reserved[__CurrentModeCount] |= (m & 0x0F);}
++#define inc_curr_count() (frame->Reserved[__CurrentModeCount] += 0x10)
++
++/* Go to the calling function. The unwinder of ntdll reads code and stack directly, so this works only in the
++ * own process. pcontext->Fir becomes the return address. */
++static BOOL fetch_next_frame(struct cpu_stack_walk* csw, CONTEXT *context, BOOL first, ULONG_PTR *frame)
++{
++    ULONG_PTR pc = (ULONG_PTR)context->Fir, next;
++    ULONGLONG sp = context->IntSp;
++    BOOLEAN in_function;
++
++    if (GetProcessId(csw->hProcess) != GetCurrentProcessId())
++    {
++        FIXME("not supported for other processes\n");
++        return FALSE;
++    }
++    if (!first) pc -= 4;
++    __TRY
++    {
++        next = RtlVirtualUnwind(pc, RtlLookupFunctionEntry(pc), context, &in_function, frame, NULL);
++    }
++    __EXCEPT_PAGE_FAULT
++    {
++        return FALSE;
++    }
++    __ENDTRY
++    /* in a recursive function only the stack pointer changes */
++    if ((next == pc && context->IntSp == sp) || next + 4 <= 4) return FALSE;
++    context->Fir = (LONG)(next + 4);
++    return TRUE;
++}
++
++static BOOL alpha_stack_walk(struct cpu_stack_walk *csw, STACKFRAME64 *frame,
++    union ctx *context)
++{
++    CONTEXT caller;
++    ULONG_PTR frames[2] = { 0, 0 };
++
++    /* sanity check */
++    if (curr_mode >= stm_done) return FALSE;
++
++    TRACE("Enter: PC=%s Frame=%s Return=%s Stack=%s Mode=%s Count=%I64u\n",
++          wine_dbgstr_addr(&frame->AddrPC),
++          wine_dbgstr_addr(&frame->AddrFrame),
++          wine_dbgstr_addr(&frame->AddrReturn),
++          wine_dbgstr_addr(&frame->AddrStack),
++          curr_mode == stm_start ? "start" : "Alpha",
++          curr_count);
++
++    if (curr_mode == stm_start)
++    {
++        set_curr_mode(stm_alpha);
++        frame->AddrReturn.Mode = frame->AddrStack.Mode = AddrModeFlat;
++        memset(&frame->AddrBStore, 0, sizeof(frame->AddrBStore));
++    }
++    else
++    {
++        if (frame->AddrReturn.Offset == 0) goto done_err;
++        if (!fetch_next_frame(csw, &context->ctx, curr_count <= 1, frames)) goto done_err;
++    }
++
++    memset(&frame->Params, 0, sizeof(frame->Params));
++
++    /* set frame information */
++    caller = context->ctx;
++    frame->AddrPC.Offset = (ULONG_PTR)context->ctx.Fir;
++    frame->AddrStack.Offset = (ULONG_PTR)context->ctx.IntSp;
++    if (fetch_next_frame(csw, &caller, curr_count < 1, frames))
++    {
++        frame->AddrReturn.Offset = (ULONG_PTR)caller.Fir;
++        frame->AddrFrame.Offset = frames[0];
++    }
++    else
++    {
++        frame->AddrReturn.Offset = 0;
++        frame->AddrFrame.Offset = frame->AddrStack.Offset;
++    }
++
++    frame->Far = TRUE;
++    frame->Virtual = TRUE;
++    inc_curr_count();
++
++    TRACE("Leave: PC=%s Frame=%s Return=%s Stack=%s Mode=%s Count=%I64u FuncTable=%p\n",
++          wine_dbgstr_addr(&frame->AddrPC),
++          wine_dbgstr_addr(&frame->AddrFrame),
++          wine_dbgstr_addr(&frame->AddrReturn),
++          wine_dbgstr_addr(&frame->AddrStack),
++          curr_mode == stm_start ? "start" : "Alpha",
++          curr_count,
++          frame->FuncTableEntry);
++
++    return TRUE;
++done_err:
++    set_curr_mode(stm_done);
++    return FALSE;
++}
++#else
++static BOOL alpha_stack_walk(struct cpu_stack_walk *csw, STACKFRAME64 *frame,
++    union ctx *context)
++{
++    return FALSE;
++}
++#endif
++
++static unsigned alpha_map_dwarf_register(unsigned regno, const struct module* module, BOOL eh_frame)
++{
++    /* the numbers of CodeView have the same order: integer registers, then floating point registers */
++    if (regno <= 31) return CV_ALPHA_IntV0 + regno;
++    if (regno <= 63) return CV_ALPHA_FltF0 + regno - 32;
++
++    FIXME("Don't know how to map register %d\n", regno);
++    return CV_ALPHA_NOREG;
++}
++
++static void *alpha_fetch_context_reg(union ctx *pctx, unsigned regno, unsigned *size)
++{
++#ifdef __alpha__
++    CONTEXT *ctx = &pctx->ctx;
++
++    *size = sizeof(ULONGLONG);
++    if (regno >= CV_ALPHA_FltF0 && regno < CV_ALPHA_FltF0 + 32) return &ctx->FltF0 + regno - CV_ALPHA_FltF0;
++    if (regno >= CV_ALPHA_IntV0 && regno <= CV_ALPHA_IntZERO) return &ctx->IntV0 + regno - CV_ALPHA_IntV0;
++    switch (regno)
++    {
++    case CV_ALPHA_Fpcr:     return &ctx->Fpcr;
++    case CV_ALPHA_SoftFpcr: return &ctx->SoftFpcr;
++    case CV_ALPHA_Fir:      return &ctx->Fir;
++    case CV_ALPHA_Psr:      *size = sizeof(ctx->Psr); return &ctx->Psr;
++    }
++#endif
++    FIXME("Unknown register %x\n", regno);
++    return NULL;
++}
++
++static const char* alpha_fetch_regname(unsigned regno)
++{
++    static const char * const int_names[] =
++    {
++        "v0", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "s0", "s1", "s2", "s3", "s4", "s5", "fp",
++        "a0", "a1", "a2", "a3", "a4", "a5", "t8", "t9", "t10", "t11", "ra", "t12", "at", "gp", "sp", "zero"
++    };
++    static const char * const flt_names[] =
++    {
++        "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15",
++        "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "f25", "f26", "f27", "f28", "f29", "f30", "f31"
++    };
++
++    if (regno >= CV_ALPHA_FltF0 && regno < CV_ALPHA_FltF0 + 32) return flt_names[regno - CV_ALPHA_FltF0];
++    if (regno >= CV_ALPHA_IntV0 && regno <= CV_ALPHA_IntZERO) return int_names[regno - CV_ALPHA_IntV0];
++    switch (regno)
++    {
++    case CV_ALPHA_Fpcr:     return "fpcr";
++    case CV_ALPHA_SoftFpcr: return "softfpcr";
++    case CV_ALPHA_Fir:      return "fir";
++    case CV_ALPHA_Psr:      return "psr";
++    }
++    FIXME("Unknown register %x\n", regno);
++    return NULL;
++}
++
++static BOOL alpha_fetch_minidump_thread(struct dump_context* dc, unsigned index, unsigned flags, const CONTEXT* ctx)
++{
++    if (ctx->ContextFlags && (flags & ThreadWriteInstructionWindow))
++    {
++        /* FIXME: crop values across module boundaries, */
++#ifdef __alpha__
++        ULONG pc = ctx->Fir, base = pc <= 0x80 ? 0 : pc - 0x80;
++        minidump_add_memory_block(dc, base, pc + 0x80 - base, 0);
++#endif
++    }
++
++    return TRUE;
++}
++
++static BOOL alpha_fetch_minidump_module(struct dump_context* dc, unsigned index, unsigned flags)
++{
++    return FALSE;
++}
++
++struct cpu cpu_alpha = {
++    IMAGE_FILE_MACHINE_ALPHA,
++    4,
++    CV_ALPHA_IntFP,
++    alpha_get_addr,
++    alpha_stack_walk,
++    NULL,
++    alpha_map_dwarf_register,
++    alpha_fetch_context_reg,
++    alpha_fetch_regname,
++    alpha_fetch_minidump_thread,
++    alpha_fetch_minidump_module,
++};
+diff --git a/dlls/dbghelp/dbghelp.c b/dlls/dbghelp/dbghelp.c
+index ea5e05c..d372700 100644
+--- a/dlls/dbghelp/dbghelp.c
++++ b/dlls/dbghelp/dbghelp.c
+@@ -150,9 +150,9 @@ const char* wine_dbgstr_addr(const ADDRESS64* addr)
+     }
+ }
+ 
+-extern struct cpu       cpu_i386, cpu_x86_64, cpu_arm, cpu_arm64;
++extern struct cpu       cpu_i386, cpu_x86_64, cpu_arm, cpu_arm64, cpu_alpha;
+ 
+-static struct cpu*      dbghelp_cpus[] = {&cpu_i386, &cpu_x86_64, &cpu_arm, &cpu_arm64, NULL};
++static struct cpu*      dbghelp_cpus[] = {&cpu_i386, &cpu_x86_64, &cpu_arm, &cpu_arm64, &cpu_alpha, NULL};
+ struct cpu*             dbghelp_current_cpu =
+ #if defined(__i386__)
+     &cpu_i386
+@@ -162,6 +162,8 @@ struct cpu*             dbghelp_current_cpu =
+     &cpu_arm
+ #elif defined(__aarch64__)
+     &cpu_arm64
++#elif defined(__alpha__)
++    &cpu_alpha
+ #else
+ #error define support for your CPU
+ #endif
+diff --git a/dlls/dbghelp/path.c b/dlls/dbghelp/path.c
+index 41464a4..cc140ac 100644
+--- a/dlls/dbghelp/path.c
++++ b/dlls/dbghelp/path.c
+@@ -41,6 +41,7 @@ static const struct machine_dir
+     {IMAGE_FILE_MACHINE_I386,  L"\\i386-windows\\",    L"\\i386-unix\\"},
+     {IMAGE_FILE_MACHINE_AMD64, L"\\x86_64-windows\\",  L"\\x86_64-unix\\"},
+     {IMAGE_FILE_MACHINE_ARMNT, L"\\arm-windows\\",     L"\\arm-unix\\"},
++    {IMAGE_FILE_MACHINE_ALPHA, L"\\alpha-windows\\",   L"\\alpha-unix\\"},
+     {IMAGE_FILE_MACHINE_ARM64, L"\\aarch64-windows\\", L"\\aarch64-unix\\"},
+ };
+ 
+diff --git a/dlls/dmband/Makefile.in b/dlls/dmband/Makefile.in
+index 2d47baa..043df0e 100644
+--- a/dlls/dmband/Makefile.in
++++ b/dlls/dmband/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = dmband.dll
+ IMPORTS   = dxguid uuid ole32 advapi32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ PARENTSRC = ../dmusic
+ 
+ VER_FILEDESCRIPTION_STR = "Wine DirectMusic Band"
+diff --git a/dlls/dmcompos/Makefile.in b/dlls/dmcompos/Makefile.in
+index 4ac476e..1d18426 100644
+--- a/dlls/dmcompos/Makefile.in
++++ b/dlls/dmcompos/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = dmcompos.dll
+ IMPORTS   = dxguid uuid ole32 advapi32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ PARENTSRC = ../dmusic
+ 
+ VER_FILEDESCRIPTION_STR = "Wine DirectMusic Composer"
+diff --git a/dlls/dmime/Makefile.in b/dlls/dmime/Makefile.in
+index edb3842..7042c94 100644
+--- a/dlls/dmime/Makefile.in
++++ b/dlls/dmime/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = dmime.dll
+ IMPORTS   = dxguid uuid dsound ole32 user32 advapi32 msacm32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ PARENTSRC = ../dmusic
+ 
+ VER_FILEDESCRIPTION_STR = "Wine DirectMusic Interactive Engine"
+diff --git a/dlls/dmscript/Makefile.in b/dlls/dmscript/Makefile.in
+index 664b068..d4d78e0 100644
+--- a/dlls/dmscript/Makefile.in
++++ b/dlls/dmscript/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = dmscript.dll
+ IMPORTS   = dxguid uuid ole32 advapi32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ PARENTSRC = ../dmusic
+ 
+ VER_FILEDESCRIPTION_STR = "Wine DirectMusic Scripting"
+diff --git a/dlls/dmstyle/Makefile.in b/dlls/dmstyle/Makefile.in
+index 6d6a12c..4320695 100644
+--- a/dlls/dmstyle/Makefile.in
++++ b/dlls/dmstyle/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = dmstyle.dll
+ IMPORTS   = dxguid uuid ole32 advapi32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ PARENTSRC = ../dmusic
+ 
+ VER_FILEDESCRIPTION_STR = "Wine DirectMusic Style Engine"
+diff --git a/dlls/dplay/Makefile.in b/dlls/dplay/Makefile.in
+index 7cca500..057c95e 100644
+--- a/dlls/dplay/Makefile.in
++++ b/dlls/dplay/Makefile.in
+@@ -1,5 +1,5 @@
+ MODULE    = dplay.dll
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ EXTRADLLFLAGS = -Wb,--data-only
+ 
+ VER_FILEDESCRIPTION_STR = "Wine DirectPlay"
+diff --git a/dlls/dplayx/Makefile.in b/dlls/dplayx/Makefile.in
+index 403091f..53c9c5c 100644
+--- a/dlls/dplayx/Makefile.in
++++ b/dlls/dplayx/Makefile.in
+@@ -1,7 +1,7 @@
+ MODULE    = dplayx.dll
+ IMPORTLIB = dplayx
+ IMPORTS   = dxguid uuid winmm ole32 user32 advapi32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ VER_FILEDESCRIPTION_STR = "Wine DirectPlay"
+ VER_PRODUCTVERSION      = 5,3,1,904
+diff --git a/dlls/dpwsockx/Makefile.in b/dlls/dpwsockx/Makefile.in
+index 270ce46..6b93965 100644
+--- a/dlls/dpwsockx/Makefile.in
++++ b/dlls/dpwsockx/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = dpwsockx.dll
+ IMPORTS   = dxguid ws2_32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ EXTRADLLFLAGS = -Wb,--prefer-native
+ 
+diff --git a/dlls/gdi32/dc.c b/dlls/gdi32/dc.c
+index 3e22e63..4c207c2 100644
+--- a/dlls/gdi32/dc.c
++++ b/dlls/gdi32/dc.c
+@@ -202,6 +202,8 @@ static const WCHAR printer_env[] = L"w32x86";
+ static const WCHAR printer_env[] = L"x64";
+ #elif defined __arm__
+ static const WCHAR printer_env[] = L"arm";
++#elif defined __alpha__
++static const WCHAR printer_env[] = L"w32alpha";
+ #elif defined __aarch64__
+ static const WCHAR printer_env[] = L"arm64";
+ #else
+diff --git a/dlls/gdi32/text.c b/dlls/gdi32/text.c
+index 3b20001..947234a 100644
+--- a/dlls/gdi32/text.c
++++ b/dlls/gdi32/text.c
+@@ -2519,6 +2519,8 @@ static void redirect_path( UNICODE_STRING *path )
+     static const WCHAR nt_sysdir[] = L"\\??\\C:\\windows\\system32\\";
+ #ifdef __arm__
+     const WCHAR *dir = L"C:\\windows\\sysarm32";
++#elif defined(__alpha__)
++    const WCHAR *dir = L"C:\\windows\\sysalpha";
+ #else
+     const WCHAR *dir = L"C:\\windows\\syswow64";
+ #endif
+diff --git a/dlls/hal/hal.spec b/dlls/hal/hal.spec
+index d8db011..5fc78ab 100644
+--- a/dlls/hal/hal.spec
++++ b/dlls/hal/hal.spec
+@@ -14,8 +14,8 @@
+ @ stub KeTryToAcquireQueuedSpinLock
+ @ stub KeTryToAcquireQueuedSpinLockRaiseToSynch
+ @ stdcall -fastcall -arch=i386 KfAcquireSpinLock(ptr)
+-@ stdcall -fastcall -arch=arm,arm64,i386 KfLowerIrql(long)
+-@ stdcall -fastcall -arch=arm,arm64,i386 KfRaiseIrql(long)
++@ stdcall -fastcall -arch=arm,alpha,arm64,i386 KfLowerIrql(long)
++@ stdcall -fastcall -arch=arm,alpha,arm64,i386 KfRaiseIrql(long)
+ @ stdcall -fastcall -arch=i386 KfReleaseSpinLock(ptr long)
+ @ stub HalAcquireDisplayOwnership
+ @ stub HalAdjustResourceList
+@@ -70,7 +70,7 @@
+ @ stub KdComPortInUse
+ @ stdcall -arch=i386 KeAcquireSpinLock(ptr ptr)
+ @ stub KeFlushWriteBuffer
+-@ stdcall -arch=arm,arm64,i386 KeGetCurrentIrql()
++@ stdcall -arch=arm,alpha,arm64,i386 KeGetCurrentIrql()
+ @ stdcall -arch=x86_64 KeLowerIrql(long) ntoskrnl.exe.KeLowerIrql
+ @ stdcall -ret64 KeQueryPerformanceCounter(ptr)
+ @ stub KeRaiseIrql
+@@ -81,12 +81,12 @@
+ @ stub READ_PORT_BUFFER_UCHAR
+ @ stub READ_PORT_BUFFER_ULONG
+ @ stub READ_PORT_BUFFER_USHORT
+-@ stdcall -arch=arm,arm64,i386 READ_PORT_UCHAR(ptr)
+-@ stdcall -arch=arm,arm64,i386 READ_PORT_ULONG(ptr)
++@ stdcall -arch=arm,alpha,arm64,i386 READ_PORT_UCHAR(ptr)
++@ stdcall -arch=arm,alpha,arm64,i386 READ_PORT_ULONG(ptr)
+ @ stub READ_PORT_USHORT
+ @ stub WRITE_PORT_BUFFER_UCHAR
+ @ stub WRITE_PORT_BUFFER_ULONG
+ @ stub WRITE_PORT_BUFFER_USHORT
+-@ stdcall -arch=arm,arm64,i386 WRITE_PORT_UCHAR(ptr long)
+-@ stdcall -arch=arm,arm64,i386 WRITE_PORT_ULONG(ptr long)
++@ stdcall -arch=arm,alpha,arm64,i386 WRITE_PORT_UCHAR(ptr long)
++@ stdcall -arch=arm,alpha,arm64,i386 WRITE_PORT_ULONG(ptr long)
+ @ stub WRITE_PORT_USHORT
+diff --git a/dlls/iccvid/Makefile.in b/dlls/iccvid/Makefile.in
+index 12f1d66..e3802b5 100644
+--- a/dlls/iccvid/Makefile.in
++++ b/dlls/iccvid/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = iccvid.dll
+ IMPORTS   = user32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ SOURCES = \
+ 	iccvid.c \
+diff --git a/dlls/iprop/Makefile.in b/dlls/iprop/Makefile.in
+index 22360c7..1c9d534 100644
+--- a/dlls/iprop/Makefile.in
++++ b/dlls/iprop/Makefile.in
+@@ -1,5 +1,5 @@
+ MODULE    = iprop.dll
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ EXTRADLLFLAGS = -Wb,--data-only
+ 
+ SOURCES = \
+diff --git a/dlls/kernel32/kernel32.spec b/dlls/kernel32/kernel32.spec
+index 4705654..6b75dcb 100644
+--- a/dlls/kernel32/kernel32.spec
++++ b/dlls/kernel32/kernel32.spec
+@@ -1340,10 +1340,11 @@
+ @ stdcall -arch=!i386 RtlLookupFunctionEntry(long ptr ptr)
+ @ stdcall RtlMoveMemory(ptr ptr long) NTDLL.RtlMoveMemory
+ @ stdcall RtlPcToFileHeader(ptr ptr) NTDLL.RtlPcToFileHeader
+-@ stdcall -arch=arm,x86_64 -norelay RtlRaiseException(ptr) NTDLL.RtlRaiseException
++@ stdcall -arch=arm,alpha,x86_64 -norelay RtlRaiseException(ptr) NTDLL.RtlRaiseException
+ @ cdecl -import RtlRestoreContext(ptr ptr)
+ @ stdcall RtlUnwind(ptr ptr ptr long) NTDLL.RtlUnwind
+-@ stdcall -arch=!i386 RtlUnwindEx(long long ptr long ptr) NTDLL.RtlUnwindEx
++@ stdcall -arch=!i386,!alpha RtlUnwindEx(long long ptr long ptr) NTDLL.RtlUnwindEx
++@ stdcall -arch=alpha RtlUnwindRfp(ptr ptr ptr ptr) NTDLL.RtlUnwindRfp
+ @ stdcall -arch=!i386 RtlVirtualUnwind(long long long ptr ptr ptr ptr ptr) NTDLL.RtlVirtualUnwind
+ @ stdcall -arch=x86_64 -norelay RtlIsEcCode(ptr) NTDLL.RtlIsEcCode
+ @ stdcall RtlZeroMemory(ptr long) NTDLL.RtlZeroMemory
+@@ -1691,7 +1692,7 @@
+ @ stdcall WriteProfileStringW(wstr wstr wstr)
+ @ stdcall WriteTapemark(ptr long long long)
+ @ stdcall -import ZombifyActCtx(ptr)
+-@ stdcall -arch=arm,x86_64 -private __C_specific_handler(ptr long ptr ptr) NTDLL.__C_specific_handler
++@ stdcall -arch=arm,alpha,x86_64 -private __C_specific_handler(ptr long ptr ptr) NTDLL.__C_specific_handler
+ @ cdecl -arch=arm,x86_64 -norelay __chkstk() NTDLL.__chkstk
+ @ cdecl -arch=arm64ec -norelay __chkstk_arm64ec() NTDLL.__chkstk_arm64ec
+ @ stub _DebugOut
+diff --git a/dlls/kernelbase/file.c b/dlls/kernelbase/file.c
+index 7b0f0a6..f03debb 100644
+--- a/dlls/kernelbase/file.c
++++ b/dlls/kernelbase/file.c
+@@ -83,6 +83,7 @@ static const WCHAR *get_machine_wow64_dir( WORD machine )
+     case IMAGE_FILE_MACHINE_TARGET_HOST: return system_dir;
+     case IMAGE_FILE_MACHINE_I386:        return L"C:\\windows\\syswow64";
+     case IMAGE_FILE_MACHINE_ARMNT:       return L"C:\\windows\\sysarm32";
++    case IMAGE_FILE_MACHINE_ALPHA:       return L"C:\\windows\\sysalpha";
+     default: return NULL;
+     }
+ }
+@@ -93,6 +94,8 @@ static void redirect_path( UNICODE_STRING *path )
+     static const WCHAR nt_sysdir[] = L"\\??\\C:\\windows\\system32\\";
+ #ifdef __arm__
+     const WCHAR *dir = get_machine_wow64_dir( IMAGE_FILE_MACHINE_ARMNT );
++#elif defined(__alpha__)
++    const WCHAR *dir = get_machine_wow64_dir( IMAGE_FILE_MACHINE_ALPHA );
+ #else
+     const WCHAR *dir = get_machine_wow64_dir( IMAGE_FILE_MACHINE_I386 );
+ #endif
+diff --git a/dlls/kernelbase/kernelbase.spec b/dlls/kernelbase/kernelbase.spec
+index b4c1e9e..f21c45d 100644
+--- a/dlls/kernelbase/kernelbase.spec
++++ b/dlls/kernelbase/kernelbase.spec
+@@ -1797,7 +1797,7 @@
+ # @ stub _GetMUIStringFromCache
+ # @ stub _OpenMuiStringCache
+ @ stdcall -arch=!i386 -private __C_specific_handler(ptr long ptr ptr) ntdll.__C_specific_handler
+-@ cdecl -arch=!i386 -norelay __chkstk() ntdll.__chkstk
++@ cdecl -arch=!i386,!alpha -norelay __chkstk() ntdll.__chkstk
+ # @ stub __dllonexit3
+ @ stub __misaligned_access
+ # @ stub __wgetmainargs
+diff --git a/dlls/kernelbase/memory.c b/dlls/kernelbase/memory.c
+index 2ce2dca..10fae16 100644
+--- a/dlls/kernelbase/memory.c
++++ b/dlls/kernelbase/memory.c
+@@ -194,6 +194,9 @@ static void fill_system_info( SYSTEM_INFO *si, const SYSTEM_BASIC_INFORMATION *b
+     case PROCESSOR_ARCHITECTURE_ARM64:
+         si->dwProcessorType = 0;
+         break;
++    case PROCESSOR_ARCHITECTURE_ALPHA:
++        si->dwProcessorType = PROCESSOR_ALPHA_21064;  /* the only one that has a name; level and revision are exact */
++        break;
+     default:
+         FIXME( "Unknown processor architecture %x\n", cpu_info->ProcessorArchitecture );
+         si->dwProcessorType = 0;
+diff --git a/dlls/kernelbase/thread.c b/dlls/kernelbase/thread.c
+index 92ef073..18d20fa 100644
+--- a/dlls/kernelbase/thread.c
++++ b/dlls/kernelbase/thread.c
+@@ -974,6 +974,44 @@ __ASM_GLOBAL_FUNC( switch_fiber,
+                    "ldr sp, [r1, #0x38]\n\t"   /* new->Sp */
+                    "ldr r2, [r1, #0x40]\n\t"   /* new->Pc */
+                    "bx r2" )
++#elif defined(__alpha__)
++extern void WINAPI switch_fiber( CONTEXT *old, CONTEXT *new );
++__ASM_GLOBAL_FUNC( switch_fiber,
++                   "stt $f2,0x010($16)\n\t"   /* old->FltF2 */
++                   "stt $f3,0x018($16)\n\t"   /* old->FltF3 */
++                   "stt $f4,0x020($16)\n\t"   /* old->FltF4 */
++                   "stt $f5,0x028($16)\n\t"   /* old->FltF5 */
++                   "stt $f6,0x030($16)\n\t"   /* old->FltF6 */
++                   "stt $f7,0x038($16)\n\t"   /* old->FltF7 */
++                   "stt $f8,0x040($16)\n\t"   /* old->FltF8 */
++                   "stt $f9,0x048($16)\n\t"   /* old->FltF9 */
++                   "stq $9,0x148($16)\n\t"   /* old->IntS0 */
++                   "stq $10,0x150($16)\n\t"   /* old->IntS1 */
++                   "stq $11,0x158($16)\n\t"   /* old->IntS2 */
++                   "stq $12,0x160($16)\n\t"   /* old->IntS3 */
++                   "stq $13,0x168($16)\n\t"   /* old->IntS4 */
++                   "stq $14,0x170($16)\n\t"   /* old->IntS5 */
++                   "stq $15,0x178($16)\n\t"   /* old->IntFp */
++                   "stq $30,0x1f0($16)\n\t"   /* old->IntSp */
++                   "stq $26,0x210($16)\n\t"   /* old->Fir */
++                   "ldt $f2,0x010($17)\n\t"   /* new->FltF2 */
++                   "ldt $f3,0x018($17)\n\t"   /* new->FltF3 */
++                   "ldt $f4,0x020($17)\n\t"   /* new->FltF4 */
++                   "ldt $f5,0x028($17)\n\t"   /* new->FltF5 */
++                   "ldt $f6,0x030($17)\n\t"   /* new->FltF6 */
++                   "ldt $f7,0x038($17)\n\t"   /* new->FltF7 */
++                   "ldt $f8,0x040($17)\n\t"   /* new->FltF8 */
++                   "ldt $f9,0x048($17)\n\t"   /* new->FltF9 */
++                   "ldq $9,0x148($17)\n\t"   /* new->IntS0 */
++                   "ldq $10,0x150($17)\n\t"   /* new->IntS1 */
++                   "ldq $11,0x158($17)\n\t"   /* new->IntS2 */
++                   "ldq $12,0x160($17)\n\t"   /* new->IntS3 */
++                   "ldq $13,0x168($17)\n\t"   /* new->IntS4 */
++                   "ldq $14,0x170($17)\n\t"   /* new->IntS5 */
++                   "ldq $15,0x178($17)\n\t"   /* new->IntFp */
++                   "ldq $26,0x210($17)\n\t"   /* new->Fir */
++                   "ldq $30,0x1f0($17)\n\t"   /* new->IntSp */
++                   "ret $31,($26),1" )
+ #elif defined(__aarch64__)
+ extern void WINAPI switch_fiber( CONTEXT *old, CONTEXT *new );
+ __ASM_GLOBAL_FUNC( switch_fiber,
+@@ -1036,6 +1074,9 @@ static void init_fiber_context( struct fiber_data *fiber )
+ #elif defined(__arm__)
+     fiber->context.Sp = (ULONG_PTR)fiber->stack_base;
+     fiber->context.Pc = (ULONG_PTR)start_fiber;
++#elif defined(__alpha__)
++    fiber->context.IntSp = (LONG_PTR)fiber->stack_base;
++    fiber->context.Fir = (LONG_PTR)start_fiber;
+ #elif defined(__aarch64__)
+     fiber->context.Sp = (ULONG_PTR)fiber->stack_base;
+     fiber->context.Pc = (ULONG_PTR)start_fiber;
+diff --git a/dlls/localspl/provider.c b/dlls/localspl/provider.c
+index e33ba34..b19bd00 100644
+--- a/dlls/localspl/provider.c
++++ b/dlls/localspl/provider.c
+@@ -316,10 +316,13 @@ static const printenv_t env_arm =   {L"Windows ARM", L"arm", 3,
+ static const printenv_t env_arm64 = {L"Windows ARM64", L"arm64", 3,
+                                      L"\\Version-3", L"\\3"};
+ 
++static const printenv_t env_alpha = {L"Windows NT Alpha_AXP", L"w32alpha", 3,
++                                     L"\\Version-3", L"\\3"};
++
+ static const printenv_t env_win40 = {L"Windows 4.0", L"win40", 0,
+                                      L"\\Version-0", L"\\0"};
+ 
+-static const printenv_t * const all_printenv[] = {&env_x86, &env_x64, &env_ia64, &env_arm, &env_arm64, &env_win40};
++static const printenv_t * const all_printenv[] = {&env_x86, &env_x64, &env_ia64, &env_arm, &env_arm64, &env_alpha, &env_win40};
+ 
+ #ifdef __i386__
+ #define env_arch env_x86
+@@ -329,6 +332,8 @@ static const printenv_t * const all_printenv[] = {&env_x86, &env_x64, &env_ia64,
+ #define env_arch env_arm
+ #elif defined __aarch64__
+ #define env_arch env_arm64
++#elif defined __alpha__
++#define env_arch env_alpha
+ #else
+ #error not defined for this cpu
+ #endif
+diff --git a/dlls/ntoskrnl.exe/ntoskrnl.exe.spec b/dlls/ntoskrnl.exe/ntoskrnl.exe.spec
+index 19cf09b..da3238f 100644
+--- a/dlls/ntoskrnl.exe/ntoskrnl.exe.spec
++++ b/dlls/ntoskrnl.exe/ntoskrnl.exe.spec
+@@ -1558,7 +1558,7 @@
+ @ stdcall -private ZwYieldExecution() NtYieldExecution
+ @ stdcall -arch=!i386,!arm64ec __C_specific_handler(ptr long ptr ptr)
+ @ stdcall -arch=arm64ec -norelay __C_specific_handler(ptr long ptr ptr)
+-@ cdecl -arch=!i386 -norelay __chkstk()
++@ cdecl -arch=!i386,!alpha -norelay __chkstk()
+ @ cdecl -private -arch=i386 _CIcos()
+ @ cdecl -private -arch=i386 _CIsin()
+ @ cdecl -private -arch=i386 _CIsqrt()
+diff --git a/dlls/oleaut32/thunks.c b/dlls/oleaut32/thunks.c
+index c667604..063e9df 100644
+--- a/dlls/oleaut32/thunks.c
++++ b/dlls/oleaut32/thunks.c
+@@ -152,6 +152,53 @@ __ASM_GLOBAL_FUNC( call_float_method,
+ __ASM_GLOBAL_FUNC( call_double_method,
+                    "b " __ASM_NAME("call_method") )
+ 
++#elif defined __alpha__
++
++/* a0 = func, a1 = nb_stk_args, a2 = stk_args, a3 = reg_args (6 floating point and 6 integer registers) */
++__ASM_GLOBAL_FUNC( call_method,
++                   "lda $30,-16($30)\n\t"
++                   "stq $26,0($30)\n\t"
++                   "stq $15,8($30)\n\t"
++                   "bis $30,$30,$15\n"
++                   __ASM_ALPHA_PROLOGUE_END("call_method")
++                   "addq $17,1,$1\n\t"
++                   "bic $1,1,$1\n\t"
++                   "sll $1,3,$1\n\t"
++                   "subq $30,$1,$30\n\t"
++                   "bis $31,$30,$2\n\t"
++                   "beq $17,2f\n"
++                   "1:\tldq $3,0($18)\n\t"
++                   "stq $3,0($2)\n\t"
++                   "lda $18,8($18)\n\t"
++                   "lda $2,8($2)\n\t"
++                   "subq $17,1,$17\n\t"
++                   "bne $17,1b\n"
++                   "2:\tbis $31,$16,$27\n\t"
++                   "bis $31,$19,$1\n\t"
++                   "ldt $f16,0($1)\n\t"
++                   "ldt $f17,8($1)\n\t"
++                   "ldt $f18,16($1)\n\t"
++                   "ldt $f19,24($1)\n\t"
++                   "ldt $f20,32($1)\n\t"
++                   "ldt $f21,40($1)\n\t"
++                   "ldq $16,48($1)\n\t"
++                   "ldq $17,56($1)\n\t"
++                   "ldq $18,64($1)\n\t"
++                   "ldq $19,72($1)\n\t"
++                   "ldq $20,80($1)\n\t"
++                   "ldq $21,88($1)\n\t"
++                   "jsr $26,($27),0\n\t"
++                   "bis $15,$15,$30\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "ldq $15,8($30)\n\t"
++                   "lda $30,16($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("call_method", "0", "0") )
++__ASM_GLOBAL_FUNC( call_float_method,
++                   "br $31,call_method" )
++__ASM_GLOBAL_FUNC( call_double_method,
++                   "br $31,call_method" )
++
+ #elif defined __arm__
+ 
+ __ASM_GLOBAL_FUNC( call_method,
+diff --git a/dlls/oleaut32/typelib.c b/dlls/oleaut32/typelib.c
+index b72a005..11bafb7 100644
+--- a/dlls/oleaut32/typelib.c
++++ b/dlls/oleaut32/typelib.c
+@@ -6814,6 +6814,131 @@ HRESULT WINAPI DispCallFunc( void* pvInstance, ULONG_PTR oVft, CALLCONV cc, VART
+     return S_OK;
+ }
+ 
++#elif defined(__alpha__)
++
++extern LONGLONG CDECL call_method( void *func, int nb_stk_args, const ULONGLONG *stk_args, const void *reg_args );
++extern float CDECL call_float_method( void *func, int nb_stk_args, const ULONGLONG *stk_args, const void *reg_args );
++extern double CDECL call_double_method( void *func, int nb_stk_args, const ULONGLONG *stk_args, const void *reg_args );
++
++HRESULT WINAPI DispCallFunc( void *instance, ULONG_PTR offset, CALLCONV cc, VARTYPE ret_type, UINT count,
++                             VARTYPE *types, VARIANTARG **vargs, VARIANT *result )
++{
++    struct
++    {
++        double    fp[6];
++        ULONGLONG r[6];
++    } regs;
++    ULONGLONG *args;
++    unsigned int i, pos = 0;
++    void *func;
++
++    TRACE("(%p, %Id, %d, %d, %d, %p, %p, %p (vt=%d))\n",
++          instance, offset, cc, ret_type, count, types, vargs, result, V_VT(result));
++
++    if (cc != CC_STDCALL && cc != CC_CDECL)
++    {
++        FIXME("unsupported calling convention %d\n",cc);
++        return E_INVALIDARG;
++    }
++    if (ret_type == VT_HRESULT)
++    {
++        WARN("invalid return type %u\n", ret_type);
++        return E_INVALIDARG;
++    }
++
++    /* every argument uses 64-bit slots, the first 6 of them are passed in registers */
++    args = malloc( sizeof(VARIANT) * count + 6 * sizeof(*args) );
++    memset( &regs, 0, sizeof(regs) );
++
++    if (instance)
++    {
++        const FARPROC *vtable = *(FARPROC **)instance;
++        func = vtable[offset/sizeof(void *)];
++        args[pos++] = (LONG_PTR)instance; /* the This pointer is always the first parameter */
++    }
++    else func = (void *)offset;
++
++    if (ret_type == VT_DECIMAL || ret_type == VT_VARIANT) args[pos++] = (LONG_PTR)result;
++
++    for (i = 0; i < count; i++)
++    {
++        VARIANT *arg = vargs[i];
++
++        switch (types[i])
++        {
++        case VT_R4:
++            if (pos < 6) regs.fp[pos] = V_R4(arg);
++            args[pos] = 0;
++            *(float *)&args[pos++] = V_R4(arg);
++            break;
++        case VT_R8:
++        case VT_DATE:
++            if (pos < 6) regs.fp[pos] = V_R8(arg);
++            *(double *)&args[pos++] = V_R8(arg);
++            break;
++        case VT_I8:
++        case VT_UI8:
++        case VT_CY:
++            args[pos++] = V_UI8(arg);
++            break;
++        case VT_DECIMAL:
++        case VT_VARIANT:
++            memcpy( &args[pos], arg, sizeof(*arg) );
++            pos += sizeof(*arg) / sizeof(*args);
++            break;
++        case VT_I1:
++            args[pos++] = V_I1(arg);
++            break;
++        case VT_UI1:
++            args[pos++] = V_UI1(arg);
++            break;
++        case VT_I2:
++            args[pos++] = V_I2(arg);
++            break;
++        case VT_UI2:
++            args[pos++] = V_UI2(arg);
++            break;
++        case VT_BOOL:
++            args[pos++] = V_BOOL(arg);
++            break;
++        default:
++            args[pos++] = V_I4(arg);
++            break;
++        }
++        TRACE("arg %u: type %s %s\n", i, debugstr_vt(types[i]), debugstr_variant(arg));
++    }
++
++    memcpy( regs.r, args, min( pos, 6 ) * sizeof(*args) );
++    pos = pos > 6 ? pos - 6 : 0;
++
++    switch (ret_type)
++    {
++    case VT_DECIMAL:
++    case VT_VARIANT:
++        call_method( func, pos, args + 6, &regs );
++        break;
++    case VT_R4:
++        V_R4(result) = call_float_method( func, pos, args + 6, &regs );
++        break;
++    case VT_R8:
++    case VT_DATE:
++        V_R8(result) = call_double_method( func, pos, args + 6, &regs );
++        break;
++    case VT_I8:
++    case VT_UI8:
++    case VT_CY:
++        V_UI8(result) = call_method( func, pos, args + 6, &regs );
++        break;
++    default:
++        V_UI4(result) = call_method( func, pos, args + 6, &regs );
++        break;
++    }
++    free( args );
++    if (ret_type != VT_VARIANT) V_VT(result) = ret_type;
++    TRACE("retval: %s\n", debugstr_variant(result));
++    return S_OK;
++}
++
+ #elif defined(__aarch64__)
+ 
+ extern DWORD_PTR CDECL call_method( void *func, int nb_stk_args, const DWORD_PTR *stk_args, const DWORD_PTR *reg_args );
+diff --git a/dlls/olecli32/Makefile.in b/dlls/olecli32/Makefile.in
+index 4a37337..91a2ecf 100644
+--- a/dlls/olecli32/Makefile.in
++++ b/dlls/olecli32/Makefile.in
+@@ -1,7 +1,7 @@
+ MODULE    = olecli32.dll
+ IMPORTLIB = olecli32
+ IMPORTS   = ole32 gdi32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ SOURCES = \
+ 	olecli_main.c
+diff --git a/dlls/olepro32/Makefile.in b/dlls/olepro32/Makefile.in
+index 2d27ce8..dc03cd1 100644
+--- a/dlls/olepro32/Makefile.in
++++ b/dlls/olepro32/Makefile.in
+@@ -1,7 +1,7 @@
+ MODULE    = olepro32.dll
+ IMPORTLIB = olepro32
+ IMPORTS   = oleaut32
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ VER_PRODUCTVERSION  = 5,0,4522,0
+ VER_OLESELFREGISTER = 1
+diff --git a/dlls/setupapi/devinst.c b/dlls/setupapi/devinst.c
+index 58699d1..529211a 100644
+--- a/dlls/setupapi/devinst.c
++++ b/dlls/setupapi/devinst.c
+@@ -58,6 +58,8 @@ static const WCHAR NtPlatformExtension[] = L".NTx86";
+ static const WCHAR NtPlatformExtension[] = L".NTamd64";
+ #elif defined(__arm__)
+ static const WCHAR NtPlatformExtension[] = L".NTarm";
++#elif defined(__alpha__)
++static const WCHAR NtPlatformExtension[] = L".NTalpha";
+ #elif defined(__aarch64__)
+ static const WCHAR NtPlatformExtension[] = L".NTarm64";
+ #endif
+diff --git a/dlls/setupapi/dirid.c b/dlls/setupapi/dirid.c
+index 1de0c5f..c651514 100644
+--- a/dlls/setupapi/dirid.c
++++ b/dlls/setupapi/dirid.c
+@@ -51,6 +51,8 @@ static const WCHAR printer_env[] = L"w32x86";
+ static const WCHAR printer_env[] = L"x64";
+ #elif defined __arm__
+ static const WCHAR printer_env[] = L"arm";
++#elif defined __alpha__
++static const WCHAR printer_env[] = L"w32alpha";
+ #elif defined __aarch64__
+ static const WCHAR printer_env[] = L"arm64";
+ #else
+diff --git a/dlls/setupapi/fakedll.c b/dlls/setupapi/fakedll.c
+index f117db6..be98355 100644
+--- a/dlls/setupapi/fakedll.c
++++ b/dlls/setupapi/fakedll.c
+@@ -48,6 +48,9 @@ static const char current_arch[] = "amd64";
+ #elif defined __arm__
+ static const WCHAR pe_dir[] = L"\\arm-windows";
+ static const char current_arch[] = "arm";
++#elif defined __alpha__
++static const WCHAR pe_dir[] = L"\\alpha-windows";
++static const char current_arch[] = "alpha";
+ #elif defined __aarch64__
+ static const WCHAR pe_dir[] = L"\\aarch64-windows";
+ static const char current_arch[] = "arm64";
+@@ -297,6 +300,8 @@ static BOOL build_fake_dll( HANDLE file, const WCHAR *name )
+     nt->FileHeader.Machine = IMAGE_FILE_MACHINE_ARM64;
+ #elif defined __arm__
+     nt->FileHeader.Machine = IMAGE_FILE_MACHINE_ARMNT;
++#elif defined __alpha__
++    nt->FileHeader.Machine = IMAGE_FILE_MACHINE_ALPHA;
+ #else
+     nt->FileHeader.Machine = IMAGE_FILE_MACHINE_I386;
+ #endif
+diff --git a/dlls/setupapi/query.c b/dlls/setupapi/query.c
+index 60b7c95..c50156b 100644
+--- a/dlls/setupapi/query.c
++++ b/dlls/setupapi/query.c
+@@ -42,6 +42,9 @@ static const WCHAR source_disks_files_platform[] = L"SourceDisksFiles.amd64";
+ #elif defined(__arm__)
+ static const WCHAR source_disks_names_platform[] = L"SourceDisksNames.arm";
+ static const WCHAR source_disks_files_platform[] = L"SourceDisksFiles.arm";
++#elif defined(__alpha__)
++static const WCHAR source_disks_names_platform[] = L"SourceDisksNames.alpha";
++static const WCHAR source_disks_files_platform[] = L"SourceDisksFiles.alpha";
+ #elif defined(__aarch64__)
+ static const WCHAR source_disks_names_platform[] = L"SourceDisksNames.arm64";
+ static const WCHAR source_disks_files_platform[] = L"SourceDisksFiles.arm64";
+diff --git a/dlls/twain_32/Makefile.in b/dlls/twain_32/Makefile.in
+index 16259d1..8b1359d 100644
+--- a/dlls/twain_32/Makefile.in
++++ b/dlls/twain_32/Makefile.in
+@@ -1,5 +1,5 @@
+ MODULE    = twain_32.dll
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ EXTRADLLFLAGS = -Wb,--data-only
+ 
+ SOURCES = \
+diff --git a/dlls/vdmdbg/Makefile.in b/dlls/vdmdbg/Makefile.in
+index 7949406..d16812f 100644
+--- a/dlls/vdmdbg/Makefile.in
++++ b/dlls/vdmdbg/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = vdmdbg.dll
+ IMPORTLIB = vdmdbg
+-ENABLE_ARCHS = i386
++ENABLE_ARCHS = i386 alpha
+ 
+ EXTRADLLFLAGS = -Wb,--prefer-native
+ 
+diff --git a/dlls/win32u/syscall.c b/dlls/win32u/syscall.c
+index ca1be72..a7aa70c 100644
+--- a/dlls/win32u/syscall.c
++++ b/dlls/win32u/syscall.c
+@@ -133,6 +133,8 @@ static void stub_syscall( const char *name )
+     rec.ExceptionAddress = (void *)context.Rip;
+ #elif defined __arm__ || defined __aarch64__
+     rec.ExceptionAddress = (void *)context.Pc;
++#elif defined __alpha__
++    rec.ExceptionAddress = (void *)(ULONG_PTR)context.Fir;
+ #endif
+     NtRaiseException( &rec, &context, TRUE );
+ }
+diff --git a/dlls/winspool.drv/info.c b/dlls/winspool.drv/info.c
+index 6170dc7..d12a2d8 100644
+--- a/dlls/winspool.drv/info.c
++++ b/dlls/winspool.drv/info.c
+@@ -130,9 +130,10 @@ static const printenv_t env_x64 = { L"Windows x64", L"x64", 3, L"\\Version-3", L
+ static const printenv_t env_x86 = { L"Windows NT x86", L"w32x86", 3, L"\\Version-3", L"\\3" };
+ static const printenv_t env_arm = { L"Windows ARM", L"arm", 3, L"\\Version-3", L"\\3" };
+ static const printenv_t env_arm64 = { L"Windows ARM64", L"arm64", 3, L"\\Version-3", L"\\3" };
++static const printenv_t env_alpha = { L"Windows NT Alpha_AXP", L"w32alpha", 3, L"\\Version-3", L"\\3" };
+ static const printenv_t env_win40 = { L"Windows 4.0", L"win40", 0, L"\\Version-0", L"\\0" };
+ 
+-static const printenv_t * const all_printenv[] = { &env_x86, &env_x64, &env_arm, &env_arm64, &env_win40 };
++static const printenv_t * const all_printenv[] = { &env_x86, &env_x64, &env_arm, &env_arm64, &env_alpha, &env_win40 };
+ 
+ #ifdef __i386__
+ #define env_arch env_x86
+@@ -142,6 +143,8 @@ static const printenv_t * const all_printenv[] = { &env_x86, &env_x64, &env_arm,
+ #define env_arch env_arm
+ #elif defined __aarch64__
+ #define env_arch env_arm64
++#elif defined __alpha__
++#define env_arch env_alpha
+ #else
+ #error not defined for this cpu
+ #endif

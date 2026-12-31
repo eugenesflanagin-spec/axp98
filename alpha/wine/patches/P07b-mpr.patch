@@ -1,0 +1,231 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] mpr: Add the network functions that the file manager of
+ Windows NT looks up.
+
+Not specific to Alpha.
+---
+ dlls/mpr/mpr.spec |  17 +++--
+ dlls/mpr/wnet.c   | 155 ++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 167 insertions(+), 5 deletions(-)
+
+diff --git a/dlls/mpr/mpr.spec b/dlls/mpr/mpr.spec
+index 155e448..0144c96 100644
+--- a/dlls/mpr/mpr.spec
++++ b/dlls/mpr/mpr.spec
+@@ -60,28 +60,34 @@
+ @ stdcall WNetConnectionDialog1A(ptr)
+ @ stdcall WNetConnectionDialog1W(ptr)
+ @ stdcall WNetConnectionDialog(long long)
++@ stdcall WNetConnectionDialog2(long long wstr long)
+ @ stdcall WNetDisconnectDialog1A(ptr)
+ @ stdcall WNetDisconnectDialog1W(ptr)
+ @ stdcall WNetDisconnectDialog(long long)
++@ stdcall WNetDisconnectDialog2(long long wstr long)
+ @ stdcall WNetEnumCachedPasswords(str long long ptr long)
+ @ stdcall WNetEnumResourceA(long ptr ptr ptr)
+ @ stdcall WNetEnumResourceW(long ptr ptr ptr)
+ @ stub WNetFMXEditPerm
+ @ stub WNetFMXGetPermCaps
+ @ stub WNetFMXGetPermHelp
+-@ stub WNetFormatNetworkNameA
+-@ stub WNetFormatNetworkNameW
++@ stdcall WNetFormatNetworkNameA(str str ptr ptr long long)
++@ stdcall WNetFormatNetworkNameW(wstr wstr ptr ptr long long)
+ @ stdcall WNetGetCachedPassword(ptr long ptr ptr long)
++@ stdcall WNetGetConnection2A(str ptr ptr)
++@ stdcall WNetGetConnection2W(wstr ptr ptr)
+ @ stdcall WNetGetConnectionA(str ptr ptr)
+ @ stdcall WNetGetConnectionW(wstr ptr ptr)
+-@ stub WNetGetDirectoryTypeA
++@ stdcall WNetGetDirectoryTypeA(str ptr long)
++@ stdcall WNetGetDirectoryTypeW(wstr ptr long)
+ @ stub WNetGetHomeDirectoryA
+ @ stub WNetGetHomeDirectoryW
+ @ stdcall WNetGetLastErrorA(ptr ptr long ptr long)
+ @ stdcall WNetGetLastErrorW(ptr ptr long ptr long)
+ @ stdcall WNetGetNetworkInformationA(str ptr)
+ @ stdcall WNetGetNetworkInformationW(wstr ptr)
+-@ stub WNetGetPropertyTextA
++@ stdcall WNetGetPropertyTextA(long long str ptr long long)
++@ stdcall WNetGetPropertyTextW(long long wstr ptr long long)
+ @ stdcall WNetGetProviderNameA(long ptr ptr)
+ @ stdcall WNetGetProviderNameW(long ptr ptr)
+ @ stdcall WNetGetResourceInformationA(ptr ptr ptr ptr)
+@@ -100,7 +106,8 @@
+ @ stdcall WNetOpenEnumA(long long long ptr ptr)
+ @ stdcall WNetOpenEnumW(long long long ptr ptr)
+ @ stub WNetPasswordChangeNotify
+-@ stub WNetPropertyDialogA
++@ stdcall WNetPropertyDialogA(long long long str long)
++@ stdcall WNetPropertyDialogW(long long long wstr long)
+ @ stdcall WNetRemoveCachedPassword(ptr long long)
+ @ stub WNetRestoreConnection
+ @ stdcall WNetRestoreConnectionA(long str)
+diff --git a/dlls/mpr/wnet.c b/dlls/mpr/wnet.c
+index 7402848..7199d1c 100644
+--- a/dlls/mpr/wnet.c
++++ b/dlls/mpr/wnet.c
+@@ -2736,6 +2736,161 @@ DWORD WINAPI WNetDisconnectDialog( HWND hwnd, DWORD dwType )
+     return WN_NO_NETWORK;
+ }
+ 
++/* The arguments of the functions from here to WNetPropertyDialogW are those in winfile.h and mpr.h of the File Manager
++ * that Microsoft published under the MIT licence (https://github.com/microsoft/winfile). include/npapi.h has the same
++ * for the provider's side: NPFormatNetworkName (without the name of the provider), NPGetDirectoryType,
++ * NPGetPropertyText and NPPropertyDialog. */
++
++/*********************************************************************
++ * WNetConnectionDialog2 [MPR.@]
++ */
++DWORD WINAPI WNetConnectionDialog2( HWND hwnd, DWORD type, LPWSTR help_file, DWORD help_context )
++{
++    TRACE( "%p %08lx %s %08lx\n", hwnd, type, debugstr_w(help_file), help_context );
++    return WNetConnectionDialog( hwnd, type );
++}
++
++/*********************************************************************
++ * WNetDisconnectDialog2 [MPR.@]
++ */
++DWORD WINAPI WNetDisconnectDialog2( HWND hwnd, DWORD type, LPWSTR help_file, DWORD help_context )
++{
++    TRACE( "%p %08lx %s %08lx\n", hwnd, type, debugstr_w(help_file), help_context );
++    return WNetDisconnectDialog( hwnd, type );
++}
++
++/*********************************************************************
++ * WNetGetConnection2A [MPR.@]
++ */
++DWORD WINAPI WNetGetConnection2A( LPSTR local_name, void *info, DWORD *size )
++{
++    char remote[MAX_PATH];
++    DWORD ret, len = sizeof(remote);
++
++    TRACE( "%s %p %p\n", debugstr_a(local_name), info, size );
++    ret = WNetGetConnectionA( local_name, remote, &len );
++    if (ret && ret != WN_MORE_DATA) return ret;
++    FIXME( "no information about %s\n", debugstr_a(local_name) );
++    SetLastError( WN_NOT_SUPPORTED );
++    return WN_NOT_SUPPORTED;
++}
++
++/*********************************************************************
++ * WNetGetConnection2W [MPR.@]
++ */
++DWORD WINAPI WNetGetConnection2W( LPWSTR local_name, void *info, DWORD *size )
++{
++    WCHAR remote[MAX_PATH];
++    DWORD ret, len = ARRAY_SIZE(remote);
++
++    TRACE( "%s %p %p\n", debugstr_w(local_name), info, size );
++    ret = WNetGetConnectionW( local_name, remote, &len );
++    if (ret && ret != WN_MORE_DATA) return ret;
++    FIXME( "no information about %s\n", debugstr_w(local_name) );
++    SetLastError( WN_NOT_SUPPORTED );
++    return WN_NOT_SUPPORTED;
++}
++
++/*********************************************************************
++ * WNetFormatNetworkNameA [MPR.@]
++ */
++DWORD WINAPI WNetFormatNetworkNameA( LPSTR provider, LPSTR remote, LPSTR formatted, DWORD *length,
++                                     DWORD flags, DWORD chars_per_line )
++{
++    DWORD len = strlen( remote ) + 1, size = *length;
++
++    TRACE( "%s %s %p %lu %08lx %lu\n", debugstr_a(provider), debugstr_a(remote), formatted, size, flags,
++           chars_per_line );
++    *length = len;
++    if (size < len)
++    {
++        SetLastError( WN_MORE_DATA );
++        return WN_MORE_DATA;
++    }
++    memcpy( formatted, remote, len );
++    return WN_SUCCESS;
++}
++
++/*********************************************************************
++ * WNetFormatNetworkNameW [MPR.@]
++ */
++DWORD WINAPI WNetFormatNetworkNameW( LPWSTR provider, LPWSTR remote, LPWSTR formatted, DWORD *length,
++                                     DWORD flags, DWORD chars_per_line )
++{
++    DWORD len = wcslen( remote ) + 1, size = *length;
++
++    TRACE( "%s %s %p %lu %08lx %lu\n", debugstr_w(provider), debugstr_w(remote), formatted, size, flags,
++           chars_per_line );
++    *length = len;
++    if (size < len)
++    {
++        SetLastError( WN_MORE_DATA );
++        return WN_MORE_DATA;
++    }
++    memcpy( formatted, remote, len * sizeof(WCHAR) );
++    return WN_SUCCESS;
++}
++
++/*********************************************************************
++ * WNetGetDirectoryTypeA [MPR.@]
++ */
++DWORD WINAPI WNetGetDirectoryTypeA( LPSTR name, INT *type, BOOL flush )
++{
++    TRACE( "%s %p %d\n", debugstr_a(name), type, flush );
++    *type = WNDT_NORMAL;
++    return WN_SUCCESS;
++}
++
++/*********************************************************************
++ * WNetGetDirectoryTypeW [MPR.@]
++ */
++DWORD WINAPI WNetGetDirectoryTypeW( LPWSTR name, INT *type, BOOL flush )
++{
++    TRACE( "%s %p %d\n", debugstr_w(name), type, flush );
++    *type = WNDT_NORMAL;
++    return WN_SUCCESS;
++}
++
++/*********************************************************************
++ * WNetGetPropertyTextA [MPR.@]
++ */
++DWORD WINAPI WNetGetPropertyTextA( DWORD button, DWORD sel, LPSTR name, LPSTR text, DWORD len, DWORD type )
++{
++    TRACE( "%lu %lu %s %p %lu %lu\n", button, sel, debugstr_a(name), text, len, type );
++    SetLastError( WN_NOT_SUPPORTED );
++    return WN_NOT_SUPPORTED;
++}
++
++/*********************************************************************
++ * WNetGetPropertyTextW [MPR.@]
++ */
++DWORD WINAPI WNetGetPropertyTextW( DWORD button, DWORD sel, LPWSTR name, LPWSTR text, DWORD len, DWORD type )
++{
++    TRACE( "%lu %lu %s %p %lu %lu\n", button, sel, debugstr_w(name), text, len, type );
++    SetLastError( WN_NOT_SUPPORTED );
++    return WN_NOT_SUPPORTED;
++}
++
++/*********************************************************************
++ * WNetPropertyDialogA [MPR.@]
++ */
++DWORD WINAPI WNetPropertyDialogA( HWND parent, DWORD button, DWORD sel, LPSTR name, DWORD type )
++{
++    TRACE( "%p %lu %lu %s %lu\n", parent, button, sel, debugstr_a(name), type );
++    SetLastError( WN_NOT_SUPPORTED );
++    return WN_NOT_SUPPORTED;
++}
++
++/*********************************************************************
++ * WNetPropertyDialogW [MPR.@]
++ */
++DWORD WINAPI WNetPropertyDialogW( HWND parent, DWORD button, DWORD sel, LPWSTR name, DWORD type )
++{
++    TRACE( "%p %lu %lu %s %lu\n", parent, button, sel, debugstr_w(name), type );
++    SetLastError( WN_NOT_SUPPORTED );
++    return WN_NOT_SUPPORTED;
++}
++
+ /*********************************************************************
+  * WNetDisconnectDialog1A [MPR.@]
+  */

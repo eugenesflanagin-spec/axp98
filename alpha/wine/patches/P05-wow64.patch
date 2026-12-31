@@ -1,0 +1,419 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] wow64: Run Alpha processes.
+
+System calls go through the processor library wow64axp.dll. Private memory has pages of 8 KB.
+---
+ dlls/ntdll/process.c       |   1 +
+ dlls/wow64/syscall.c       | 124 +++++++++++++++++++++++++++++++++++++
+ dlls/wow64/system.c        |  29 +++++++++
+ dlls/wow64/virtual.c       |  75 +++++++++++++++++++++-
+ dlls/wow64/wow64_private.h |   3 +
+ programs/start/start.c     |   1 +
+ 6 files changed, 230 insertions(+), 3 deletions(-)
+
+diff --git a/dlls/ntdll/process.c b/dlls/ntdll/process.c
+index 75a5061..4f3f726 100644
+--- a/dlls/ntdll/process.c
++++ b/dlls/ntdll/process.c
+@@ -177,6 +177,7 @@ NTSTATUS WINAPI RtlWow64GetCpuAreaInfo( WOW64_CPURESERVED *cpu, ULONG reserved,
+         ENTRY( IMAGE_FILE_MACHINE_AMD64, AMD64_CONTEXT, CONTEXT_AMD64 )
+         ENTRY( IMAGE_FILE_MACHINE_ARMNT, ARM_CONTEXT, CONTEXT_ARM )
+         ENTRY( IMAGE_FILE_MACHINE_ARM64, ARM64_NT_CONTEXT, CONTEXT_ARM64 )
++        ENTRY( IMAGE_FILE_MACHINE_ALPHA, ALPHA_CONTEXT, CONTEXT_ALPHA )
+ #undef ENTRY
+     };
+     unsigned int i;
+diff --git a/dlls/wow64/syscall.c b/dlls/wow64/syscall.c
+index a989f99..0d082b1 100644
+--- a/dlls/wow64/syscall.c
++++ b/dlls/wow64/syscall.c
+@@ -187,6 +187,8 @@ static NTSTATUS get_context_return_value( void *wow_context )
+         return ((I386_CONTEXT *)wow_context)->Eax;
+     case IMAGE_FILE_MACHINE_ARMNT:
+         return ((ARM_CONTEXT *)wow_context)->R0;
++    case IMAGE_FILE_MACHINE_ALPHA:
++        return ((ALPHA_CONTEXT *)wow_context)->IntV0;
+     }
+     return 0;
+ }
+@@ -301,6 +303,34 @@ static void __attribute__((used)) call_user_exception_dispatcher( EXCEPTION_RECO
+                    rec->ExceptionCode, ctx.Pc, ctx.Sp, stack->context.Sp );
+         }
+         break;
++
++    case IMAGE_FILE_MACHINE_ALPHA:
++        {
++            struct stack_layout
++            {
++                EXCEPTION_RECORD32 rec;           /* 000 */
++                ALPHA_CONTEXT      context;       /* 050 */
++            } *stack;
++            ALPHA_CONTEXT ctx = { .ContextFlags = CONTEXT_ALPHA_FULL };
++
++            C_ASSERT( offsetof(struct stack_layout, context) == 0x50 );
++            C_ASSERT( sizeof(struct stack_layout) == 0x280 );
++
++            pBTCpuGetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++            stack = (struct stack_layout *)ULongToPtr( ctx.IntSp & ~15 ) - 1;
++            stack->rec = *rec;
++            stack->context = ctx;
++
++            ctx.IntA0 = (LONG)PtrToUlong( &stack->rec );     /* first arg for KiUserExceptionDispatcher */
++            ctx.IntA1 = (LONG)PtrToUlong( &stack->context ); /* second arg for KiUserExceptionDispatcher */
++            ctx.IntSp = (LONG)PtrToUlong( stack );
++            ctx.Fir   = (LONG)pLdrSystemDllInitBlock->pKiUserExceptionDispatcher;
++            pBTCpuSetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++
++            TRACE( "exception %08lx dispatcher %08lx stack %p pc %08lx\n",
++                   rec->ExceptionCode, (ULONG)ctx.Fir, stack, (ULONG)stack->context.Fir );
++        }
++        break;
+     }
+ }
+ 
+@@ -339,6 +369,18 @@ static void __attribute__((used)) call_raise_user_exception_dispatcher( ULONG co
+             pBTCpuSetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
+         }
+         break;
++
++    case IMAGE_FILE_MACHINE_ALPHA:
++        {
++            ALPHA_CONTEXT ctx;
++
++            /* the return address is still in the register */
++            ctx.ContextFlags = CONTEXT_ALPHA_CONTROL;
++            pBTCpuGetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++            ctx.Fir = (LONG)PtrToUlong( pKiRaiseUserExceptionDispatcher );
++            pBTCpuSetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++        }
++        break;
+     }
+ }
+ 
+@@ -746,6 +788,8 @@ NTSTATUS WINAPI wow64_NtGetContextThread( UINT *args )
+     HANDLE handle = get_handle( &args );
+     WOW64_CONTEXT *context = get_ptr( &args );
+ 
++    if (current_machine == IMAGE_FILE_MACHINE_ALPHA)
++        return NtQueryInformationThread( handle, ThreadWow64Context, context, sizeof(ALPHA_CONTEXT), NULL );
+     return RtlWow64GetThreadContext( handle, context );
+ }
+ 
+@@ -832,6 +876,8 @@ NTSTATUS WINAPI wow64_NtSetContextThread( UINT *args )
+     HANDLE handle = get_handle( &args );
+     WOW64_CONTEXT *context = get_ptr( &args );
+ 
++    if (current_machine == IMAGE_FILE_MACHINE_ALPHA)
++        return NtSetInformationThread( handle, ThreadWow64Context, context, sizeof(ALPHA_CONTEXT) );
+     return RtlWow64SetThreadContext( handle, context );
+ }
+ 
+@@ -939,6 +985,10 @@ static const WCHAR *get_cpu_dll_name(void)
+         RtlInitUnicodeString( &nameW, L"\\Registry\\Machine\\Software\\Microsoft\\Wow64\\arm" );
+         ret = L"wowarmhw.dll";
+         break;
++    case IMAGE_FILE_MACHINE_ALPHA:
++        RtlInitUnicodeString( &nameW, L"\\Registry\\Machine\\Software\\Microsoft\\Wow64\\axp" );
++        ret = L"wow64axp.dll";
++        break;
+     default:
+         ERR( "unsupported machine %04x\n", current_machine );
+         RtlExitUserProcess( 1 );
+@@ -1124,6 +1174,21 @@ static void thread_init(void)
+         }
+         break;
+ 
++    case IMAGE_FILE_MACHINE_ALPHA:
++        {
++            ALPHA_CONTEXT *ctx_ptr, ctx = { .ContextFlags = CONTEXT_ALPHA_FULL };
++
++            pBTCpuGetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++            ctx_ptr = (ALPHA_CONTEXT *)ULongToPtr( ctx.IntSp & ~15 ) - 1;
++            *ctx_ptr = ctx;
++
++            ctx.IntA0 = (LONG)PtrToUlong( ctx_ptr );
++            ctx.IntSp = (LONG)PtrToUlong( ctx_ptr );
++            ctx.Fir   = (LONG)pLdrSystemDllInitBlock->pLdrInitializeThunk;
++            pBTCpuSetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++        }
++        break;
++
+     default:
+         ERR( "not supported machine %x\n", current_machine );
+         NtTerminateProcess( GetCurrentProcess(), STATUS_INVALID_IMAGE_FORMAT );
+@@ -1396,6 +1461,25 @@ void WINAPI Wow64ApcRoutine( ULONG_PTR arg1, ULONG_PTR arg2, ULONG_PTR arg3, CON
+             cpu_simulate();
+         }
+         break;
++
++    case IMAGE_FILE_MACHINE_ALPHA:
++        {
++            ALPHA_CONTEXT *stack, ctx = { .ContextFlags = CONTEXT_ALPHA_FULL };
++
++            pBTCpuGetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++            stack = (ALPHA_CONTEXT *)ULongToPtr( ctx.IntSp & ~15 ) - 1;
++            *stack = ctx;
++            ctx.IntSp = (LONG)PtrToUlong( stack );
++            ctx.Fir   = (LONG)pLdrSystemDllInitBlock->pKiUserApcDispatcher;
++            ctx.IntA0 = (LONG)(arg1 >> 32);  /* the function */
++            ctx.IntA1 = (LONG)arg1;
++            ctx.IntA2 = (LONG)arg2;
++            ctx.IntA3 = (LONG)arg3;
++            frame.wow_context = stack;
++            pBTCpuSetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++            cpu_simulate();
++        }
++        break;
+     }
+ }
+ 
+@@ -1488,6 +1572,40 @@ NTSTATUS WINAPI Wow64KiUserCallbackDispatcher( ULONG id, void *args, ULONG len,
+                 pBTCpuSetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &orig_ctx );
+         }
+         break;
++
++    case IMAGE_FILE_MACHINE_ALPHA:
++        {
++            struct callback_stack_layout
++            {
++                ULONGLONG          ra;            /* 000 */
++                ULONGLONG          sp;            /* 008 */
++                BYTE               args_data[0];  /* 010 */
++            } *stack;
++            ALPHA_CONTEXT orig_ctx, ctx = { .ContextFlags = CONTEXT_ALPHA_FULL };
++
++            C_ASSERT( sizeof(struct callback_stack_layout) == 0x10 );
++
++            pBTCpuGetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++            orig_ctx = ctx;
++
++            stack = ULongToPtr( (ctx.IntSp & ~15) - ((len + sizeof(*stack) + 15) & ~15) );
++            stack->ra = ctx.IntRa;
++            stack->sp = ctx.IntSp;
++            memcpy( stack->args_data, args, len );
++
++            ctx.IntA0 = (LONG)id;
++            ctx.IntA1 = (LONG)PtrToUlong( stack->args_data );
++            ctx.IntA2 = (LONG)len;
++            ctx.IntSp = (LONG)PtrToUlong( stack );
++            ctx.Fir   = (LONG)pLdrSystemDllInitBlock->pKiUserCallbackDispatcher;
++            pBTCpuSetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx );
++
++            if (!setjmp( frame.jmpbuf ))
++                cpu_simulate();
++            else
++                pBTCpuSetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &orig_ctx );
++        }
++        break;
+     }
+ 
+     teb32->Tib.ExceptionList = teb_frame;
+@@ -1649,6 +1767,7 @@ NTSTATUS WINAPI Wow64RaiseException( int code, EXCEPTION_RECORD *rec )
+     {
+         I386_CONTEXT i386;
+         ARM_CONTEXT arm;
++        ALPHA_CONTEXT alpha;
+     } ctx32 = { 0 };
+ 
+     switch (current_machine)
+@@ -1724,6 +1843,11 @@ NTSTATUS WINAPI Wow64RaiseException( int code, EXCEPTION_RECORD *rec )
+         ctx32.arm.ContextFlags = CONTEXT_ARM_ALL;
+         pBTCpuGetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx32.arm );
+         break;
++
++    case IMAGE_FILE_MACHINE_ALPHA:
++        ctx32.alpha.ContextFlags = CONTEXT_ALPHA_FULL;
++        pBTCpuGetContext( GetCurrentThread(), GetCurrentProcess(), NULL, &ctx32.alpha );
++        break;
+     }
+ 
+     exception_record_64to32( &rec32, rec );
+diff --git a/dlls/wow64/system.c b/dlls/wow64/system.c
+index eb57d35..ebb53f5 100644
+--- a/dlls/wow64/system.c
++++ b/dlls/wow64/system.c
+@@ -44,6 +44,31 @@ static void put_system_basic_information( SYSTEM_BASIC_INFORMATION32 *info32,
+     info32->HighestUserAddress           = PtrToUlong( info->HighestUserAddress );
+     info32->ActiveProcessorsAffinityMask = info->ActiveProcessorsAffinityMask;
+     info32->NumberOfProcessors           = info->NumberOfProcessors;
++    if (current_machine == IMAGE_FILE_MACHINE_ALPHA)  /* pages of 8k, see virtual.c */
++    {
++        info32->PageSize                 = GUEST_PAGE_SIZE_ALPHA;
++        info32->MmNumberOfPhysicalPages /= GUEST_PAGE_SIZE_ALPHA / info->PageSize;
++        info32->MmLowestPhysicalPage    /= GUEST_PAGE_SIZE_ALPHA / info->PageSize;
++        info32->MmHighestPhysicalPage   /= GUEST_PAGE_SIZE_ALPHA / info->PageSize;
++    }
++}
++
++
++/* the numbers of pages that programs multiply with the page size */
++static void put_guest_page_counts( SYSTEM_PERFORMANCE_INFORMATION *info )
++{
++    const ULONG factor = GUEST_PAGE_SIZE_ALPHA / 0x1000;
++
++    info->AvailablePages       /= factor;
++    info->TotalCommittedPages  /= factor;
++    info->TotalCommitLimit     /= factor;
++    info->PeakCommitment       /= factor;
++    info->PagedPoolUsage       /= factor;
++    info->NonPagedPoolUsage    /= factor;
++    info->TotalSystemCodePages /= factor;
++    info->MmSystemCachePage    /= factor;
++    info->PagedPoolPage        /= factor;
++    info->SystemDriverPage     /= factor;
+ }
+ 
+ 
+@@ -318,6 +343,10 @@ NTSTATUS WINAPI wow64_NtQuerySystemInformation( UINT *args )
+     switch (class)
+     {
+     case SystemPerformanceInformation:  /* SYSTEM_PERFORMANCE_INFORMATION */
++        status = NtQuerySystemInformation( class, ptr, len, retlen );
++        if (!status && current_machine == IMAGE_FILE_MACHINE_ALPHA) put_guest_page_counts( ptr );
++        return status;
++
+     case SystemTimeOfDayInformation:  /* SYSTEM_TIMEOFDAY_INFORMATION */
+     case SystemProcessorPerformanceInformation:  /* SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION */
+     case SystemInterruptInformation:  /* SYSTEM_INTERRUPT_INFORMATION */
+diff --git a/dlls/wow64/virtual.c b/dlls/wow64/virtual.c
+index 605abe1..c1818a3 100644
+--- a/dlls/wow64/virtual.c
++++ b/dlls/wow64/virtual.c
+@@ -62,6 +62,75 @@ static BOOL WINAPIV send_cross_process_notification( HANDLE process, UINT id, co
+ }
+ 
+ 
++/* Alpha programs use pages of 8k (Windows NT for Alpha Calling Standard, 6.1.3), so private memory is committed,
++ * protected and freed in such units. Images and views of files keep their pages of 4k, because parts with different
++ * protections can be that close together.
++ * Returns FALSE if nothing has to be rounded. */
++static BOOL round_to_guest_pages( HANDLE process, void **addr, SIZE_T *size )
++{
++    const ULONG_PTR mask = GUEST_PAGE_SIZE_ALPHA - 1;
++    ULONG_PTR start = (ULONG_PTR)*addr & ~mask;
++    ULONG_PTR end = ((ULONG_PTR)*addr + *size + mask) & ~mask;
++    MEMORY_BASIC_INFORMATION info;
++
++    if (current_machine != IMAGE_FILE_MACHINE_ALPHA || !*size) return FALSE;
++    if (start == (ULONG_PTR)*addr && end == start + *size) return FALSE;
++    if (*addr)
++    {
++        if (NtQueryVirtualMemory( process, *addr, MemoryBasicInformation, &info, sizeof(info), NULL )) return FALSE;
++        if (info.State != MEM_FREE && info.Type != MEM_PRIVATE) return FALSE;
++    }
++    *addr = (void *)start;
++    *size = end - start;
++    return TRUE;
++}
++
++/* If the larger area isn't possible, because the memory doesn't come from the program itself, use the given one.
++ * MEM_RESET is left alone, because it would discard the contents of the added part. */
++
++static NTSTATUS allocate_guest_pages( HANDLE process, void **addr, ULONG_PTR zero_bits, SIZE_T *size, ULONG type, ULONG protect )
++{
++    void *start = *addr;
++    SIZE_T len = *size;
++
++    if ((type & (MEM_COMMIT | MEM_RESERVE)) && round_to_guest_pages( process, &start, &len ) &&
++        !NtAllocateVirtualMemory( process, &start, zero_bits, &len, type, protect ))
++    {
++        *addr = start;
++        *size = len;
++        return STATUS_SUCCESS;
++    }
++    return NtAllocateVirtualMemory( process, addr, zero_bits, size, type, protect );
++}
++
++static NTSTATUS free_guest_pages( HANDLE process, void **addr, SIZE_T *size, ULONG type )
++{
++    void *start = *addr;
++    SIZE_T len = *size;
++
++    if (round_to_guest_pages( process, &start, &len ) && !NtFreeVirtualMemory( process, &start, &len, type ))
++    {
++        *addr = start;
++        *size = len;
++        return STATUS_SUCCESS;
++    }
++    return NtFreeVirtualMemory( process, addr, size, type );
++}
++
++static NTSTATUS protect_guest_pages( HANDLE process, void **addr, SIZE_T *size, ULONG protect, ULONG *old )
++{
++    void *start = *addr;
++    SIZE_T len = *size;
++
++    if (round_to_guest_pages( process, &start, &len ) && !NtProtectVirtualMemory( process, &start, &len, protect, old ))
++    {
++        *addr = start;
++        *size = len;
++        return STATUS_SUCCESS;
++    }
++    return NtProtectVirtualMemory( process, addr, size, protect, old );
++}
++
+ static MEMORY_RANGE_ENTRY *memory_range_entry_array_32to64( const MEMORY_RANGE_ENTRY32 *addresses32,
+                                                             ULONG count )
+ {
+@@ -161,7 +230,7 @@ NTSTATUS WINAPI wow64_NtAllocateVirtualMemory( UINT *args )
+                                                       addr, size, 3, type, protect, 0 );
+     else if (pBTCpuNotifyMemoryAlloc) pBTCpuNotifyMemoryAlloc( addr, size, type, protect, FALSE, 0 );
+ 
+-    status = NtAllocateVirtualMemory( process, &addr, get_zero_bits( zero_bits ), &size, type, protect );
++    status = allocate_guest_pages( process, &addr, get_zero_bits( zero_bits ), &size, type, protect );
+ 
+     if (!is_current) send_cross_process_notification( process, CrossProcessPostVirtualAlloc,
+                                                       addr, size, 3, type, protect, status );
+@@ -327,7 +396,7 @@ NTSTATUS WINAPI wow64_NtFreeVirtualMemory( UINT *args )
+                                                       addr, size, 2, type, 0 );
+     else if (pBTCpuNotifyMemoryFree) pBTCpuNotifyMemoryFree( addr, size, type, FALSE, 0 );
+ 
+-    status = NtFreeVirtualMemory( process, &addr, &size, type );
++    status = free_guest_pages( process, &addr, &size, type );
+ 
+     if (!is_current) send_cross_process_notification( process, CrossProcessPostVirtualFree,
+                                                       addr, size, 2, type, status );
+@@ -562,7 +631,7 @@ NTSTATUS WINAPI wow64_NtProtectVirtualMemory( UINT *args )
+                                                       addr, size, 2, new_prot, 0 );
+     else if (pBTCpuNotifyMemoryProtect) pBTCpuNotifyMemoryProtect( addr, size, new_prot, FALSE, 0 );
+ 
+-    status = NtProtectVirtualMemory( process, &addr, &size, new_prot, old_prot );
++    status = protect_guest_pages( process, &addr, &size, new_prot, old_prot );
+ 
+     if (!is_current) send_cross_process_notification( process, CrossProcessPostVirtualProtect,
+                                                       addr, size, 2, new_prot, status );
+diff --git a/dlls/wow64/wow64_private.h b/dlls/wow64/wow64_private.h
+index e7c17fc..d68d507 100644
+--- a/dlls/wow64/wow64_private.h
++++ b/dlls/wow64/wow64_private.h
+@@ -34,6 +34,8 @@ extern BOOL get_file_redirect( OBJECT_ATTRIBUTES *attr );
+ 
+ extern USHORT native_machine;
+ extern USHORT current_machine;
++
++#define GUEST_PAGE_SIZE_ALPHA 0x2000
+ extern ULONG_PTR args_alignment;
+ extern ULONG_PTR highest_user_address;
+ extern ULONG_PTR default_zero_bits;
+@@ -68,6 +70,7 @@ static inline const WCHAR *get_machine_wow64_dir( USHORT machine )
+     case IMAGE_FILE_MACHINE_TARGET_HOST: return L"\\??\\C:\\windows\\system32";
+     case IMAGE_FILE_MACHINE_I386:        return L"\\??\\C:\\windows\\syswow64";
+     case IMAGE_FILE_MACHINE_ARMNT:       return L"\\??\\C:\\windows\\sysarm32";
++    case IMAGE_FILE_MACHINE_ALPHA:       return L"\\??\\C:\\windows\\sysalpha";
+     default: return NULL;
+     }
+ }
+diff --git a/programs/start/start.c b/programs/start/start.c
+index 38aafe8..181d2d2 100644
+--- a/programs/start/start.c
++++ b/programs/start/start.c
+@@ -508,6 +508,7 @@ static void parse_command_line( int argc, WCHAR *argv[] )
+             else if (is_option( argv[i], L"amd64" )) opts.machine = IMAGE_FILE_MACHINE_AMD64;
+             else if (is_option( argv[i], L"arm" )) opts.machine = IMAGE_FILE_MACHINE_ARMNT;
+             else if (is_option( argv[i], L"arm64" )) opts.machine = IMAGE_FILE_MACHINE_ARM64;
++            else if (is_option( argv[i], L"alpha" )) opts.machine = IMAGE_FILE_MACHINE_ALPHA;
+             else usage();
+         }
+ 

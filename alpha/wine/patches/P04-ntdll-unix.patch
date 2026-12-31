@@ -1,0 +1,650 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] ntdll: Unix part for Alpha processes.
+
+Folders of the libraries, processor area of a thread, relocations, registers of all threads. A thread that runs Alpha code is
+stopped cooperatively, like ARM64EC. The two parts at the bottom of its stack have 8 KB.
+---
+ dlls/ntdll/unix/loader.c        |   3 +
+ dlls/ntdll/unix/signal_x86_64.c | 170 +++++++++++++++++++++++++++++++-
+ dlls/ntdll/unix/thread.c        | 105 +++++++++++++++++++-
+ dlls/ntdll/unix/virtual.c       |  71 ++++++++++---
+ 4 files changed, 324 insertions(+), 25 deletions(-)
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index b981480..684b05a 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -276,6 +276,7 @@ static const char *get_pe_dir( WORD machine )
+     case IMAGE_FILE_MACHINE_AMD64: return "/x86_64-windows";
+     case IMAGE_FILE_MACHINE_ARMNT: return "/arm-windows";
+     case IMAGE_FILE_MACHINE_ARM64: return "/aarch64-windows";
++    case IMAGE_FILE_MACHINE_ALPHA: return "/alpha-windows";
+     default: return "";
+     }
+ }
+@@ -1369,6 +1370,7 @@ static const WCHAR *get_machine_wow64_dir( WORD machine )
+ {
+     static const WCHAR system32[] = {'\\','?','?','\\','C',':','\\','w','i','n','d','o','w','s','\\','s','y','s','t','e','m','3','2','\\',0};
+     static const WCHAR syswow64[] = {'\\','?','?','\\','C',':','\\','w','i','n','d','o','w','s','\\','s','y','s','w','o','w','6','4','\\',0};
++    static const WCHAR sysalpha[] = {'\\','?','?','\\','C',':','\\','w','i','n','d','o','w','s','\\','s','y','s','a','l','p','h','a','\\',0};
+     static const WCHAR sysarm32[] = {'\\','?','?','\\','C',':','\\','w','i','n','d','o','w','s','\\','s','y','s','a','r','m','3','2','\\',0};
+ 
+     if (machine == native_machine) machine = IMAGE_FILE_MACHINE_TARGET_HOST;
+@@ -1378,6 +1380,7 @@ static const WCHAR *get_machine_wow64_dir( WORD machine )
+     case IMAGE_FILE_MACHINE_TARGET_HOST: return system32;
+     case IMAGE_FILE_MACHINE_I386:        return syswow64;
+     case IMAGE_FILE_MACHINE_ARMNT:       return sysarm32;
++    case IMAGE_FILE_MACHINE_ALPHA:       return sysalpha;
+     default: return NULL;
+     }
+ }
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index c50ad63..311a4bf 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -476,6 +476,7 @@ struct amd64_thread_data
+     DWORD                 fs;            /* 0338 WOW TEB selector */
+     DWORD                 mxcsr;         /* 033c Unix-side mxcsr register */
+     char                  syscall_dispatch; /* 0340 */
++    char                  suspend_pending;  /* 0341 the thread has to stop itself when it leaves the simulation */
+ };
+ 
+ C_ASSERT( sizeof(struct amd64_thread_data) <= sizeof(((struct teb_data *)0)->cpu_data) );
+@@ -928,12 +929,64 @@ static void restore_context( struct thread_data *data, const struct xcontext *xc
+ }
+ 
+ 
++/***********************************************************************
++ *           get_simulation_area
++ *
++ * For a thread that runs Alpha code: the fields for cooperative suspension, which are shared with the CPU module.
++ */
++static CHPE_V2_CPU_AREA_INFO *get_simulation_area( struct thread_data *data )
++{
++    if (!get_cpu_area( data, IMAGE_FILE_MACHINE_ALPHA )) return NULL;
++    return data->teb->ChpeV2CpuAreaInfo;
++}
++
++
++/***********************************************************************
++ *           wait_suspend_wow
++ *
++ * Wait while the thread is suspended. Another thread can change the registers of the 32-bit code meanwhile.
++ */
++static void wait_suspend_wow( struct thread_data *data, CONTEXT *context )
++{
++    ALPHA_CONTEXT *alpha_context = get_cpu_area( data, IMAGE_FILE_MACHINE_ALPHA );
++
++    if (alpha_context)
++    {
++        WOW64_CPURESERVED *cpu = data->teb->TlsSlots[WOW64_TLS_CPURESERVED];
++        WOW_TEB *wow_teb = get_wow_teb( data->teb );
++
++        /* this part of the context is kept in the TEB */
++        alpha_context->SoftFpcr = wow_teb->FpSoftwareStatusRegister;
++        wait_suspend( context );
++        wow_teb->FpSoftwareStatusRegister = alpha_context->SoftFpcr;
++        cpu->Flags |= WOW64_CPURESERVED_FLAG_RESET_STATE;
++    }
++    else wait_suspend( context );
++}
++
++
+ /***********************************************************************
+  *           signal_set_full_context
+  */
+ NTSTATUS signal_set_full_context( CONTEXT *context )
+ {
+-    NTSTATUS status = NtSetContextThread( GetCurrentThread(), context );
++    struct thread_data *data = get_thread_data();
++    struct amd64_thread_data *amd64_data = amd64_thread_data( data );
++    CHPE_V2_CPU_AREA_INFO *cpu_area;
++    NTSTATUS status;
++
++    if (amd64_data->suspend_pending && (cpu_area = get_simulation_area( data )) && !cpu_area->InSimulation)
++    {
++        sigset_t old_set;
++
++        pthread_sigmask( SIG_BLOCK, &server_block_set, &old_set );
++        *cpu_area->SuspendDoorbell = 0;
++        amd64_data->suspend_pending = FALSE;
++        wait_suspend_wow( data, context );
++        status = NtSetContextThread( GetCurrentThread(), context );
++        pthread_sigmask( SIG_SETMASK, &old_set, NULL );
++    }
++    else status = NtSetContextThread( GetCurrentThread(), context );
+ 
+     if (!status && (context->ContextFlags & CONTEXT_INTEGER) == CONTEXT_INTEGER)
+         get_syscall_frame(get_thread_data())->restore_flags |= CONTEXT_INTEGER;
+@@ -956,7 +1009,7 @@ void *get_native_context( CONTEXT *context )
+ void *get_wow_context( CONTEXT *context )
+ {
+     if (context->SegCs != cs64_sel) return NULL;
+-    return get_cpu_area( get_thread_data(), IMAGE_FILE_MACHINE_I386 );
++    return get_cpu_area( get_thread_data(), main_image_info.Machine );
+ }
+ 
+ 
+@@ -1206,6 +1259,86 @@ NTSTATUS WINAPI NtGetContextThread( HANDLE handle, CONTEXT *context )
+ }
+ 
+ 
++/***********************************************************************
++ *              copy_alpha_context
++ *
++ * Copy the parts of an Alpha context that are selected by the flags. Which register belongs to which part is the same
++ * as in server/context_alpha.c of Wine 1.0, Copyright 2004 Vincent Béron.
++ */
++static void copy_alpha_context( ALPHA_CONTEXT *to, const ALPHA_CONTEXT *from, DWORD flags )
++{
++    flags &= ~CONTEXT_ALPHA;
++    if (flags & CONTEXT_ALPHA_FLOATING_POINT)
++    {
++        memcpy( &to->FltF0, &from->FltF0, offsetof( ALPHA_CONTEXT, IntV0 ));
++        to->Fpcr     = from->Fpcr;
++        to->SoftFpcr = from->SoftFpcr;
++    }
++    if (flags & CONTEXT_ALPHA_INTEGER)
++    {
++        ULONGLONG ra = to->IntRa, gp = to->IntGp, sp = to->IntSp;
++
++        memcpy( &to->IntV0, &from->IntV0, offsetof( ALPHA_CONTEXT, Fpcr ) - offsetof( ALPHA_CONTEXT, IntV0 ));
++        to->IntRa = ra;
++        to->IntGp = gp;
++        to->IntSp = sp;
++    }
++    if (flags & CONTEXT_ALPHA_CONTROL)
++    {
++        to->IntRa = from->IntRa;
++        to->IntGp = from->IntGp;
++        to->IntSp = from->IntSp;
++        to->Fir   = from->Fir;
++        to->Psr   = from->Psr;
++    }
++}
++
++
++/***********************************************************************
++ *              set_thread_alpha_context
++ */
++static NTSTATUS set_thread_alpha_context( HANDLE handle, const ALPHA_CONTEXT *context )
++{
++    BOOL self = (handle == GetCurrentThread());
++    struct thread_data *data = get_thread_data();
++    ALPHA_CONTEXT *wow_frame;
++    WOW64_CPURESERVED *cpu;
++
++    if (!self)
++    {
++        NTSTATUS ret = set_thread_context( handle, context, &self, IMAGE_FILE_MACHINE_ALPHA );
++        if (ret || !self) return ret;
++    }
++    if (!(wow_frame = get_cpu_area( data, IMAGE_FILE_MACHINE_ALPHA ))) return STATUS_INVALID_PARAMETER;
++    copy_alpha_context( wow_frame, context, context->ContextFlags );
++    if ((context->ContextFlags & CONTEXT_ALPHA_FLOATING_POINT) == CONTEXT_ALPHA_FLOATING_POINT)
++        get_wow_teb( data->teb )->FpSoftwareStatusRegister = context->SoftFpcr;
++    cpu = data->teb->TlsSlots[WOW64_TLS_CPURESERVED];
++    cpu->Flags |= WOW64_CPURESERVED_FLAG_RESET_STATE;
++    return STATUS_SUCCESS;
++}
++
++
++/***********************************************************************
++ *              get_thread_alpha_context
++ */
++static NTSTATUS get_thread_alpha_context( HANDLE handle, ALPHA_CONTEXT *context )
++{
++    BOOL self = (handle == GetCurrentThread());
++    struct thread_data *data = get_thread_data();
++    ALPHA_CONTEXT *wow_frame;
++
++    if (!self)
++    {
++        NTSTATUS ret = get_thread_context( handle, context, &self, IMAGE_FILE_MACHINE_ALPHA );
++        if (ret || !self) return ret;
++    }
++    if (!(wow_frame = get_cpu_area( data, IMAGE_FILE_MACHINE_ALPHA ))) return STATUS_INVALID_PARAMETER;
++    copy_alpha_context( context, wow_frame, context->ContextFlags );
++    return STATUS_SUCCESS;
++}
++
++
+ /***********************************************************************
+  *              set_thread_wow64_context
+  */
+@@ -1219,6 +1352,7 @@ NTSTATUS set_thread_wow64_context( HANDLE handle, const void *ctx, ULONG size )
+     const I386_CONTEXT *context = ctx;
+     DWORD flags = context->ContextFlags & ~CONTEXT_i386;
+ 
++    if (size == sizeof(ALPHA_CONTEXT)) return set_thread_alpha_context( handle, ctx );
+     if (size != sizeof(I386_CONTEXT)) return STATUS_INFO_LENGTH_MISMATCH;
+     if (self && !frame) return STATUS_ACCESS_DENIED;
+ 
+@@ -1324,6 +1458,7 @@ NTSTATUS get_thread_wow64_context( HANDLE handle, void *ctx, ULONG size )
+     I386_CONTEXT *wow_frame, *context = ctx;
+     BOOL self = (handle == GetCurrentThread());
+ 
++    if (size == sizeof(ALPHA_CONTEXT)) return get_thread_alpha_context( handle, ctx );
+     if (size != sizeof(I386_CONTEXT)) return STATUS_INFO_LENGTH_MISMATCH;
+     if (self && !frame) return STATUS_ACCESS_DENIED;
+ 
+@@ -2548,11 +2683,22 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+ {
+     ucontext_t *sigcontext = _sigcontext;
+     struct thread_data *data = init_handler( sigcontext );
++    CHPE_V2_CPU_AREA_INFO *cpu_area;
+ 
+     if (!data->teb)
+     {
+         server_select( NULL, 0, SELECT_INTERRUPTIBLE, 0, NULL, NULL );
+     }
++    else if ((cpu_area = get_simulation_area( data )) && cpu_area->InSimulation)
++    {
++        /* the registers of the Alpha code are in the CPU module, it comes back for the wait */
++        if (server_select( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_COOPERATIVE_SUSPEND,
++                           0, NULL, NULL ) == STATUS_THREAD_WAS_SUSPENDED)
++        {
++            *cpu_area->SuspendDoorbell = -1;
++            amd64_thread_data( data )->suspend_pending = TRUE;
++        }
++    }
+     else if (is_inside_syscall( data, RSP_sig(sigcontext) ))
+     {
+         struct syscall_frame *frame = get_syscall_frame( data );
+@@ -2581,7 +2727,7 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+             context_init_xstate( &context->c, &frame->xstate );
+             saved_compaction = frame->xstate.CompactionMask;
+         }
+-        wait_suspend( &context->c );
++        wait_suspend_wow( data, &context->c );
+         if (xstate_extended_features) frame->xstate.CompactionMask = saved_compaction;
+         if (context->c.ContextFlags & 0x40)
+         {
+@@ -2605,7 +2751,7 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+         save_context( data, &context, sigcontext );
+         context.c.ContextFlags |= CONTEXT_EXCEPTION_REPORTING;
+         if (is_wow64() && context.c.SegCs == cs64_sel) context.c.ContextFlags |= CONTEXT_EXCEPTION_ACTIVE;
+-        wait_suspend( &context.c );
++        wait_suspend_wow( data, &context.c );
+         restore_context( data, &context, sigcontext );
+     }
+ }
+@@ -2876,6 +3022,7 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, TEB *teb )
+     struct amd64_thread_data *thread_data = amd64_thread_data( data );
+     CONTEXT *ctx, context = { 0 };
+     I386_CONTEXT *wow_context;
++    ALPHA_CONTEXT *alpha_context;
+     void *callback;
+ 
+     assert( thread_data->frame_size == frame_size );
+@@ -2936,7 +3083,20 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, TEB *teb )
+         *(XSAVE_FORMAT *)wow_context->ExtendedRegisters = context.FltSave;
+     }
+ 
+-    if (data->suspend) wait_suspend( &context );
++    if ((alpha_context = get_cpu_area( data, IMAGE_FILE_MACHINE_ALPHA )))
++    {
++        memset( alpha_context, 0, sizeof(*alpha_context) );
++        alpha_context->ContextFlags = CONTEXT_ALPHA_FULL;
++        alpha_context->IntA0 = (LONG)(ULONG_PTR)entry;
++        alpha_context->IntA1 = (LONG)(arg == peb ? (ULONG_PTR)wow_peb : (ULONG_PTR)arg);
++        alpha_context->IntSp = (LONG)(get_wow_teb( teb )->Tib.StackBase - 16);
++        alpha_context->IntRa = 4;  /* RtlVirtualUnwind returns 0 then, which ends every stack walk */
++        alpha_context->Fir   = (LONG)pLdrSystemDllInitBlock->pRtlUserThreadStart;
++        alpha_context->Fpcr  = 0x0800000000000000ull;  /* round to nearest, all traps enabled */
++        alpha_context->Psr   = 3;  /* user mode, interrupts enabled */
++    }
++
++    if (data->suspend) wait_suspend_wow( data, &context );
+ 
+     ctx = (CONTEXT *)((ULONG_PTR)context.Rsp & ~15) - 1;
+     *ctx = context;
+diff --git a/dlls/ntdll/unix/thread.c b/dlls/ntdll/unix/thread.c
+index 7a53e9b..348e1de 100644
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -206,6 +206,12 @@ static unsigned int get_server_context_flags( const void *context, USHORT machin
+         if (flags & CONTEXT_ARM64_X18) ret |= SERVER_CTX_TLS;
+         if (flags & CONTEXT_ARM64_DEBUG_REGISTERS) ret |= SERVER_CTX_DEBUG_REGISTERS;
+         break;
++    case IMAGE_FILE_MACHINE_ALPHA:
++        flags = ((const ALPHA_CONTEXT *)context)->ContextFlags & ~CONTEXT_ALPHA;
++        if (flags & CONTEXT_ALPHA_CONTROL) ret |= SERVER_CTX_CONTROL;
++        if (flags & CONTEXT_ALPHA_INTEGER) ret |= SERVER_CTX_INTEGER;
++        if (flags & CONTEXT_ALPHA_FLOATING_POINT) ret |= SERVER_CTX_FLOATING_POINT;
++        break;
+     }
+     if (flags & CONTEXT_EXCEPTION_REQUEST) ret |= SERVER_CTX_EXEC_SPACE;
+     return ret;
+@@ -636,8 +642,47 @@ static NTSTATUS context_to_server( struct context_data *to, USHORT to_machine, c
+         return STATUS_SUCCESS;
+     }
+ 
++    /* Which register belongs to which part is the same as in server/context_alpha.c of Wine 1.0,
++     * Copyright 2004 Vincent Béron. */
++    case MAKELONG( IMAGE_FILE_MACHINE_ALPHA, IMAGE_FILE_MACHINE_ALPHA ):
++    {
++        const ALPHA_CONTEXT *from = src;
++
++        flags = from->ContextFlags & ~CONTEXT_ALPHA;
++        if (flags & CONTEXT_ALPHA_CONTROL)
++        {
++            to->flags |= SERVER_CTX_CONTROL;
++            to->ctl.alpha_regs.ra  = from->IntRa;
++            to->ctl.alpha_regs.gp  = from->IntGp;
++            to->ctl.alpha_regs.sp  = from->IntSp;
++            to->ctl.alpha_regs.fir = from->Fir;
++            to->ctl.alpha_regs.psr = from->Psr;
++        }
++        if (flags & CONTEXT_ALPHA_INTEGER)
++        {
++            to->flags |= SERVER_CTX_INTEGER;
++            for (i = 0; i < ARRAY_SIZE(to->integer.alpha_regs.r0); i++) to->integer.alpha_regs.r0[i] = (&from->IntV0)[i];
++            to->integer.alpha_regs.t12 = from->IntT12;
++            to->integer.alpha_regs.at  = from->IntAt;
++        }
++        if (flags & CONTEXT_ALPHA_FLOATING_POINT)
++        {
++            to->flags |= SERVER_CTX_FLOATING_POINT;
++            for (i = 0; i < ARRAY_SIZE(to->fp.alpha_regs.f); i++) to->fp.alpha_regs.f[i] = (&from->FltF0)[i];
++            to->fp.alpha_regs.fpcr     = from->Fpcr;
++            to->fp.alpha_regs.softfpcr = from->SoftFpcr;
++        }
++        exception_request_flags_to_server( to, flags );
++        return STATUS_SUCCESS;
++    }
++
++    case MAKELONG( IMAGE_FILE_MACHINE_ALPHA, IMAGE_FILE_MACHINE_AMD64 ):
++        exception_request_flags_to_server( to, ((const ALPHA_CONTEXT *)src)->ContextFlags );
++        return STATUS_SUCCESS;
++
+     case MAKELONG( IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386 ):
+     case MAKELONG( IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_ARM64 ):
++    case MAKELONG( IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ALPHA ):
+         return STATUS_SUCCESS;
+ 
+     default:
+@@ -1074,8 +1119,47 @@ static NTSTATUS context_from_server( void *dst, const struct context_data *from,
+         return STATUS_SUCCESS;
+     }
+ 
++    case MAKELONG( IMAGE_FILE_MACHINE_ALPHA, IMAGE_FILE_MACHINE_ALPHA ):
++    {
++        ALPHA_CONTEXT *to = dst;
++
++        to_flags = to->ContextFlags & ~CONTEXT_ALPHA;
++        if ((from->flags & SERVER_CTX_CONTROL) && (to_flags & CONTEXT_ALPHA_CONTROL))
++        {
++            to->ContextFlags |= CONTEXT_ALPHA_CONTROL;
++            to->IntRa = from->ctl.alpha_regs.ra;
++            to->IntGp = from->ctl.alpha_regs.gp;
++            to->IntSp = from->ctl.alpha_regs.sp;
++            to->Fir   = from->ctl.alpha_regs.fir;
++            to->Psr   = from->ctl.alpha_regs.psr;
++        }
++        if ((from->flags & SERVER_CTX_INTEGER) && (to_flags & CONTEXT_ALPHA_INTEGER))
++        {
++            to->ContextFlags |= CONTEXT_ALPHA_INTEGER;
++            for (i = 0; i < ARRAY_SIZE(from->integer.alpha_regs.r0); i++) (&to->IntV0)[i] = from->integer.alpha_regs.r0[i];
++            to->IntT12  = from->integer.alpha_regs.t12;
++            to->IntAt   = from->integer.alpha_regs.at;
++            to->IntZero = 0;
++        }
++        if ((from->flags & SERVER_CTX_FLOATING_POINT) && (to_flags & CONTEXT_ALPHA_FLOATING_POINT))
++        {
++            to->ContextFlags |= CONTEXT_ALPHA_FLOATING_POINT;
++            for (i = 0; i < ARRAY_SIZE(from->fp.alpha_regs.f); i++) (&to->FltF0)[i] = from->fp.alpha_regs.f[i];
++            to->FltF31   = 0;
++            to->Fpcr     = from->fp.alpha_regs.fpcr;
++            to->SoftFpcr = from->fp.alpha_regs.softfpcr;
++        }
++        exception_request_flags_from_server( &to->ContextFlags, from );
++        return STATUS_SUCCESS;
++    }
++
++    case MAKELONG( IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ALPHA ):
++        exception_request_flags_from_server( &((ALPHA_CONTEXT *)dst)->ContextFlags, from );
++        return STATUS_SUCCESS;
++
+     case MAKELONG( IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386 ):
+     case MAKELONG( IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_ARM64 ):
++    case MAKELONG( IMAGE_FILE_MACHINE_ALPHA, IMAGE_FILE_MACHINE_AMD64 ):
+         return STATUS_SUCCESS;
+ 
+     default:
+@@ -1159,6 +1243,7 @@ static SIZE_T get_machine_context_size( USHORT machine )
+     case IMAGE_FILE_MACHINE_ARMNT: return sizeof(ARM_CONTEXT);
+     case IMAGE_FILE_MACHINE_AMD64: return sizeof(AMD64_CONTEXT);
+     case IMAGE_FILE_MACHINE_ARM64: return sizeof(ARM64_NT_CONTEXT);
++    case IMAGE_FILE_MACHINE_ALPHA: return sizeof(ALPHA_CONTEXT);
+     default: return 0;
+     }
+ }
+@@ -1187,6 +1272,7 @@ void *get_cpu_area( struct thread_data *data, USHORT machine )
+     case IMAGE_FILE_MACHINE_AMD64: align = TYPE_ALIGNMENT(AMD64_CONTEXT); break;
+     case IMAGE_FILE_MACHINE_ARMNT: align = TYPE_ALIGNMENT(ARM_CONTEXT); break;
+     case IMAGE_FILE_MACHINE_ARM64: align = TYPE_ALIGNMENT(ARM64_NT_CONTEXT); break;
++    case IMAGE_FILE_MACHINE_ALPHA: align = TYPE_ALIGNMENT(ALPHA_CONTEXT); break;
+     default: return NULL;
+     }
+     return (void *)(((ULONG_PTR)(cpu + 1) + align - 1) & ~((ULONG_PTR)align - 1));
+@@ -1207,20 +1293,31 @@ NTSTATUS init_thread_stack( TEB *teb, ULONG_PTR limit, SIZE_T reserve_size, SIZE
+         WOW64_CPURESERVED *cpu;
+         SIZE_T cpusize = sizeof(WOW64_CPURESERVED) +
+             ((get_machine_context_size( main_image_info.Machine ) + 7) & ~7) + sizeof(ULONG64);
++#ifdef _WIN64
++        /* The interpreter of Alpha code is stopped like the emulator of ARM64EC. These fields are above the CPU area. */
++        struct { CHPE_V2_CPU_AREA_INFO area; ULONG doorbell; } *suspend = NULL;
++        if (main_image_info.Machine == IMAGE_FILE_MACHINE_ALPHA) cpusize += (sizeof(*suspend) + 15) & ~15;
++#endif
+ 
+         /* 64-bit stack */
+-        if ((status = virtual_alloc_thread_stack( &stack, limit_4g, 0, 0x40000, 0x40000, TRUE ))) return status;
++        if ((status = virtual_alloc_thread_stack( &stack, limit_4g, 0, 0x40000, 0x40000, get_host_page_size() ))) return status;
+         cpu = (WOW64_CPURESERVED *)(((ULONG_PTR)stack.StackBase - cpusize) & ~15);
+         cpu->Machine = main_image_info.Machine;
+ 
+ #ifdef _WIN64
++        if (main_image_info.Machine == IMAGE_FILE_MACHINE_ALPHA)
++        {
++            suspend = (void *)((char *)stack.StackBase - ((sizeof(*suspend) + 15) & ~15));
++            suspend->area.SuspendDoorbell = &suspend->doorbell;
++            teb->ChpeV2CpuAreaInfo = &suspend->area;
++        }
+         teb->Tib.StackBase = teb->TlsSlots[WOW64_TLS_CPURESERVED] = cpu;
+         teb->Tib.StackLimit = stack.StackLimit;
+         teb->DeallocationStack = stack.DeallocationStack;
+ 
+         /* 32-bit stack */
+         if (!limit || limit > user_space_wow_limit) limit = user_space_wow_limit;
+-        if ((status = virtual_alloc_thread_stack( &stack, 0, limit, reserve_size, commit_size, TRUE )))
++        if ((status = virtual_alloc_thread_stack( &stack, 0, limit, reserve_size, commit_size, get_wow_page_size() )))
+             return status;
+         wow_teb->Tib.StackBase = PtrToUlong( stack.StackBase );
+         wow_teb->Tib.StackLimit = PtrToUlong( stack.StackLimit );
+@@ -1256,7 +1353,7 @@ NTSTATUS init_thread_stack( TEB *teb, ULONG_PTR limit, SIZE_T reserve_size, SIZE
+         const SIZE_T chpev2_stack_size = 0x40000;
+ 
+         /* emulator stack */
+-        if ((status = virtual_alloc_thread_stack( &stack, limit_4g, 0, chpev2_stack_size, chpev2_stack_size, FALSE )))
++        if ((status = virtual_alloc_thread_stack( &stack, limit_4g, 0, chpev2_stack_size, chpev2_stack_size, 0 )))
+             return status;
+ 
+         cpu_area = stack.DeallocationStack;
+@@ -1268,7 +1365,7 @@ NTSTATUS init_thread_stack( TEB *teb, ULONG_PTR limit, SIZE_T reserve_size, SIZE
+ #endif
+ 
+     /* native stack */
+-    if ((status = virtual_alloc_thread_stack( &stack, 0, limit, reserve_size, commit_size, TRUE )))
++    if ((status = virtual_alloc_thread_stack( &stack, 0, limit, reserve_size, commit_size, get_host_page_size() )))
+         return status;
+     teb->Tib.StackBase = stack.StackBase;
+     teb->Tib.StackLimit = stack.StackLimit;
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index b86bef7..0397166 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -2851,6 +2851,14 @@ static IMAGE_BASE_RELOCATION *process_relocation_block( char *page, IMAGE_BASE_R
+         case IMAGE_REL_BASED_DIR64:
+             *(INT64 *)(page + offset) += delta;
+             break;
++        case IMAGE_REL_BASED_HIGHADJ:
++            /* the next entry holds the low half of the address, which is added with its sign */
++            if (count < 2) return NULL;
++            *(short *)(page + offset) = ((*(unsigned short *)(page + offset) << 16) +
++                                         (short)reloc[1] + (UINT)delta + 0x8000) >> 16;
++            reloc++;
++            count--;
++            break;
+         case IMAGE_REL_BASED_THUMB_MOV32:
+         {
+             DWORD *inst = (DWORD *)(page + offset);
+@@ -3889,7 +3897,9 @@ static void set_large_address_space(void)
+ 
+     if (is_win64)
+     {
+-        if (main_image_info.ImageCharacteristics & IMAGE_FILE_LARGE_ADDRESS_AWARE)
++        /* Alpha programs keep addresses as sign-extended 32-bit values */
++        if ((main_image_info.ImageCharacteristics & IMAGE_FILE_LARGE_ADDRESS_AWARE) &&
++            main_image_info.Machine != IMAGE_FILE_MACHINE_ALPHA)
+         {
+             user_space_wow_limit = limit_4g - 1;
+             /* block a bit of top memory: some apps break if the entire high 2G is available */
+@@ -4343,11 +4353,25 @@ NTSTATUS virtual_clear_tls_index( ULONG index )
+ }
+ 
+ 
++/***********************************************************************
++ *           get_wow_page_size
++ *
++ * Alpha programs use pages of 8k. The two parts at the bottom of their stacks have this size: the one that can't be
++ * accessed, and the guard page. Their other guard pages are in private memory, which wow64.dll rounds to this size.
++ * Source: Windows NT for Alpha Calling Standard, 6.1.3.
++ */
++SIZE_T get_wow_page_size(void)
++{
++    if (main_image_info.Machine == IMAGE_FILE_MACHINE_ALPHA) return max( 0x2000, host_page_size );
++    return host_page_size;
++}
++
++
+ /***********************************************************************
+  *           virtual_alloc_thread_stack
+  */
+ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, ULONG_PTR limit_high,
+-                                     SIZE_T reserve_size, SIZE_T commit_size, BOOL guard_page )
++                                     SIZE_T reserve_size, SIZE_T commit_size, SIZE_T guard_size )
+ {
+     struct file_view *view;
+     NTSTATUS status;
+@@ -4372,12 +4396,12 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
+ #endif
+ 
+     /* setup no access guard page */
+-    if (guard_page)
++    if (guard_size)
+     {
+-        reset_page_vprot( view->base, host_page_size );
+-        set_page_vprot( (char *)view->base + host_page_size, host_page_size,
++        reset_page_vprot( view->base, guard_size );
++        set_page_vprot( (char *)view->base + guard_size, guard_size,
+                         VPROT_READ | VPROT_WRITE | VPROT_COMMITTED | VPROT_GUARD );
+-        mprotect_range( view->base, 2 * host_page_size , 0, 0 );
++        mprotect_range( view->base, 2 * guard_size, 0, 0 );
+     }
+     VIRTUAL_DEBUG_DUMP_VIEW( view );
+ 
+@@ -4386,7 +4410,7 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
+     stack->OldStackLimit = 0;
+     stack->DeallocationStack = view->base;
+     stack->StackBase = (char *)view->base + view->size;
+-    stack->StackLimit = (char *)view->base + (guard_page ? 2 * host_page_size : 0);
++    stack->StackLimit = (char *)view->base + 2 * guard_size;
+ done:
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     return status;
+@@ -4481,6 +4505,7 @@ struct thread_stack_info
+     char  *limit;
+     char  *end;
+     SIZE_T guaranteed;
++    SIZE_T page_size;
+     BOOL   is_wow;
+ };
+ 
+@@ -4498,6 +4523,7 @@ static BOOL is_inside_thread_stack( struct thread_data *data, void *ptr, struct
+     stack->limit = teb->Tib.StackLimit;
+     stack->end   = teb->Tib.StackBase;
+     stack->guaranteed = max( teb->GuaranteedStackBytes, min_guaranteed );
++    stack->page_size = host_page_size;
+     stack->is_wow = FALSE;
+     if ((char *)ptr >= stack->start && (char *)ptr < stack->end) return TRUE;
+ 
+@@ -4506,6 +4532,9 @@ static BOOL is_inside_thread_stack( struct thread_data *data, void *ptr, struct
+     stack->limit = ULongToPtr( wow_teb->Tib.StackLimit );
+     stack->end   = ULongToPtr( wow_teb->Tib.StackBase );
+     stack->guaranteed = max( wow_teb->GuaranteedStackBytes, min_guaranteed );
++    stack->page_size = get_wow_page_size();
++    if (stack->page_size > host_page_size)
++        stack->guaranteed = ROUND_SIZE( 0, max( stack->guaranteed, 2 * stack->page_size ), stack->page_size - 1 );
+     stack->is_wow = TRUE;
+     return ((char *)ptr >= stack->start && (char *)ptr < stack->end);
+ }
+@@ -4518,17 +4547,19 @@ static NTSTATUS grow_thread_stack( struct thread_data *data, char *page, struct
+ {
+     NTSTATUS ret = 0;
+     BYTE vprot = VPROT_READ | VPROT_WRITE | VPROT_COMMITTED;
++    const SIZE_T size = stack_info->page_size;
+ 
++    page = ROUND_ADDR( page, size - 1 );
+     alloc_pages_vprot( stack_info->start, page - stack_info->start );
+-    if (page >= stack_info->start + host_page_size + stack_info->guaranteed)
++    if (page >= stack_info->start + size + stack_info->guaranteed)
+     {
+-        set_page_vprot( page, host_page_size, vprot );
+-        set_page_vprot( page - host_page_size, host_page_size, vprot | VPROT_GUARD );
+-        mprotect_range( page - host_page_size, host_page_size * 2, 0, 0 );
++        set_page_vprot( page, size, vprot );
++        set_page_vprot( page - size, size, vprot | VPROT_GUARD );
++        mprotect_range( page - size, size * 2, 0, 0 );
+     }
+     else  /* inside guaranteed space -> overflow exception */
+     {
+-        page = stack_info->start + host_page_size;
++        page = stack_info->start + size;
+         set_page_vprot( page, stack_info->guaranteed, vprot );
+         mprotect_range( page, stack_info->guaranteed, 0, 0 );
+         ret = STATUS_STACK_OVERFLOW;
+@@ -4571,8 +4602,16 @@ NTSTATUS virtual_handle_fault( struct thread_data *data, EXCEPTION_RECORD *rec,
+         struct thread_stack_info stack_info;
+         if (!is_inside_thread_stack( data, page, &stack_info ))
+         {
+-            set_page_vprot_bits( page, host_page_size, 0, VPROT_GUARD );
+-            mprotect_range( page, host_page_size, 0, 0 );
++            size_t size = host_page_size;
++            struct file_view *view;
++
++            if (is_wow64() && get_wow_page_size() > size && (view = find_view( page, 0 )) && is_view_valloc( view ))
++            {
++                size = get_wow_page_size();
++                page = ROUND_ADDR( page, size - 1 );
++            }
++            set_page_vprot_bits( page, size, 0, VPROT_GUARD );
++            mprotect_range( page, size, 0, 0 );
+             ret = STATUS_GUARD_PAGE_VIOLATION;
+         }
+         else ret = grow_thread_stack( data, page, &stack_info );
+@@ -4642,10 +4681,10 @@ void *virtual_setup_exception( struct thread_data *data, void *stack_ptr, size_t
+ 
+     stack -= size;
+ 
+-    if (stack < stack_info.start + host_page_size)
++    if (stack < stack_info.start + stack_info.page_size)
+     {
+         /* stack overflow on last page, unrecoverable */
+-        UINT diff = stack_info.start + host_page_size - stack;
++        UINT diff = stack_info.start + stack_info.page_size - stack;
+         ERR( "stack overflow %u bytes addr %p stack %p (%p-%p-%p)\n",
+              diff, rec->ExceptionAddress, stack, stack_info.start, stack_info.limit, stack_info.end );
+         abort_thread(1);

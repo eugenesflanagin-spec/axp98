@@ -1,0 +1,15 @@
+P01-machine-type.patch
+P02-build-tools.patch
+P03-server.patch
+P04-ntdll-unix.patch
+P05-wow64.patch
+P06-ntdll-guest.patch
+P07a-other-dlls.patch
+P07b-mpr.patch
+P07c-rpc.patch
+P08a-c-runtime.patch
+P08b-cxx-names.sh
+P09-prefix.patch
+R1-compiler-rules.patch
+L1-axp98-cpus.patch
+L2-axp98-own-dlls.patch

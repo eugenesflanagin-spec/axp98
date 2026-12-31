@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] ntdll: AXP98_OWN_DLLS names a folder with libraries for one
+ program.
+
+It is searched before the libraries of Wine.
+---
+ dlls/ntdll/loader.c   | 62 +++++++++++++++++++++++++++++++++++++++++++
+ dlls/ntdll/unix/env.c |  7 +++++
+ 2 files changed, 69 insertions(+)
+
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+index 1a22aea..6852967 100644
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -3305,6 +3305,65 @@ done:
+     return status;
+ }
+ 
++#ifdef __alpha__
++/***********************************************************************
++ *	get_own_dll_folder
++ */
++static WCHAR *get_own_dll_folder(void)
++{
++    UNICODE_STRING var = RTL_CONSTANT_STRING( L"AXP98_OWN_DLLS" ), value = { 0 };
++
++    if (RtlQueryEnvironmentVariable_U( NULL, &var, &value ) != STATUS_BUFFER_TOO_SMALL || !value.Length) return NULL;
++    value.MaximumLength = value.Length + sizeof(WCHAR);
++    if (!(value.Buffer = RtlAllocateHeap( GetProcessHeap(), HEAP_ZERO_MEMORY, value.MaximumLength ))) return NULL;
++    if (RtlQueryEnvironmentVariable_U( NULL, &var, &value ))
++    {
++        RtlFreeHeap( GetProcessHeap(), 0, value.Buffer );
++        return NULL;
++    }
++    if (!wcsncmp( value.Buffer, L"\\??\\", 4 )) value.Buffer[1] = '\\';  /* a Unix path that was converted at the start */
++    return value.Buffer;
++}
++
++/***********************************************************************
++ *	open_own_dll
++ *
++ * Open a library that the user has chosen for this program instead of the one of Wine. AXP98_OWN_DLLS names their
++ * folder, as a Unix or a Windows path. It comes before all others, because the known dlls would hide msvcrt otherwise.
++ */
++static NTSTATUS open_own_dll( const WCHAR *libname, UNICODE_STRING *nt_name, WINE_MODREF **pwm,
++                              HANDLE *mapping, SECTION_IMAGE_INFORMATION *image_info, struct file_id *id )
++{
++    static WCHAR *folder;
++    static BOOL init_done;
++    NTSTATUS status;
++    WCHAR *name;
++
++    if (!init_done)  /* in the loader lock */
++    {
++        init_done = TRUE;
++        folder = get_own_dll_folder();
++    }
++    if (!folder) return STATUS_DLL_NOT_FOUND;
++
++    if (!(name = RtlAllocateHeap( GetProcessHeap(), 0, (wcslen(folder) + wcslen(libname) + 2) * sizeof(WCHAR) )))
++        return STATUS_NO_MEMORY;
++    wcscpy( name, folder );
++    wcscat( name, L"\\" );
++    wcscat( name, libname );
++    if (!(status = RtlDosPathNameToNtPathName_U_WithStatus( name, nt_name, NULL, NULL )))
++    {
++        status = open_dll_file( nt_name, pwm, mapping, image_info, id );
++        if (status) RtlFreeUnicodeString( nt_name );
++        else TRACE( "%s was chosen for this program\n", debugstr_us(nt_name) );
++    }
++    if (status) nt_name->Buffer = NULL;
++    RtlFreeHeap( GetProcessHeap(), 0, name );
++    return status;
++}
++#endif  /* __alpha__ */
++
++
+ /***********************************************************************
+  *	find_dll_file
+  *
+@@ -3347,6 +3406,9 @@ static NTSTATUS find_dll_file( const WCHAR *load_path, const WCHAR *libname, UNI
+                 TRACE( "Skipping file search for %s.\n", debugstr_w(libname) );
+                 return STATUS_DLL_NOT_FOUND;
+             }
++#ifdef __alpha__
++            if (!open_own_dll( libname, nt_name, pwm, mapping, image_info, id )) return STATUS_SUCCESS;
++#endif
+             if (!open_known_dll( libname, nt_name, pwm, mapping, image_info, id )) return STATUS_SUCCESS;
+         }
+     }
+diff --git a/dlls/ntdll/unix/env.c b/dlls/ntdll/unix/env.c
+index 78de98f..47e4ab3 100644
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -1031,12 +1031,19 @@ static void add_system_dll_path_var( WCHAR **env, SIZE_T *pos, SIZE_T *size )
+  */
+ static void add_dynamic_environment( WCHAR **env, SIZE_T *pos, SIZE_T *size )
+ {
++    static const WCHAR own_dllsW[] = {'A','X','P','9','8','_','O','W','N','_','D','L','L','S',0};
++    WCHAR *own_dlls;
+     unsigned int i;
+     char str[22];
+ 
+     if (build_dir) unix_to_nt_file_name( build_dir, &nt_build_dir, FILE_OPEN );
+     if (data_dir) unix_to_nt_file_name( data_dir, &nt_data_dir, FILE_OPEN );
+ 
++    /* folder with libraries that the user has chosen for an Alpha program */
++    if ((own_dlls = find_env_var( *env, *pos, own_dllsW, ARRAY_SIZE(own_dllsW) - 1 )) &&
++        own_dlls[ARRAY_SIZE(own_dllsW)] == '/')
++        add_path_var( env, pos, size, "AXP98_OWN_DLLS", getenv( "AXP98_OWN_DLLS" ));
++
+     append_envW( env, pos, size, "WINEBUILDDIR", nt_build_dir );
+     append_envW( env, pos, size, "WINEDATADIR", nt_data_dir );
+     add_path_var( env, pos, size, "WINEHOMEDIR", home_dir );

@@ -1,0 +1,1997 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] ntdll: Alpha part of the library in the process.
+
+Exceptions, unwinding, callbacks, relocations, relay, and a message that names missing libraries.
+---
+ dlls/ntdll/Makefile.in         |    1 +
+ dlls/ntdll/actctx.c            |    2 +
+ dlls/ntdll/env.c               |    1 +
+ dlls/ntdll/exception.c         |    2 +-
+ dlls/ntdll/loader.c            |  119 ++-
+ dlls/ntdll/ntdll.spec          |   51 +-
+ dlls/ntdll/ntdll_misc.h        |   26 +
+ dlls/ntdll/relay.c             |  146 +++-
+ dlls/ntdll/signal_alpha.c      | 1261 ++++++++++++++++++++++++++++++++
+ dlls/ntdll/thread.c            |   15 +-
+ dlls/ntdll/unix/unix_private.h |    3 +-
+ dlls/ntdll/unwind.c            |   52 ++
+ 12 files changed, 1660 insertions(+), 19 deletions(-)
+ create mode 100644 dlls/ntdll/signal_alpha.c
+
+diff --git a/dlls/ntdll/Makefile.in b/dlls/ntdll/Makefile.in
+index 74ccea8..a75fc4e 100644
+--- a/dlls/ntdll/Makefile.in
++++ b/dlls/ntdll/Makefile.in
+@@ -37,6 +37,7 @@ SOURCES = \
+ 	rtlbitmap.c \
+ 	rtlstr.c \
+ 	sec.c \
++	signal_alpha.c \
+ 	signal_arm.c \
+ 	signal_arm64.c \
+ 	signal_arm64ec.c \
+diff --git a/dlls/ntdll/actctx.c b/dlls/ntdll/actctx.c
+index 03a4dfc..cc8ba68 100644
+--- a/dlls/ntdll/actctx.c
++++ b/dlls/ntdll/actctx.c
+@@ -601,6 +601,8 @@ static const WCHAR current_archW[] = L"arm64";
+ static const WCHAR current_archW[] = L"amd64";
+ #elif defined __arm__
+ static const WCHAR current_archW[] = L"arm";
++#elif defined __alpha__
++static const WCHAR current_archW[] = L"alpha";
+ #else
+ static const WCHAR current_archW[] = L"none";
+ #endif
+diff --git a/dlls/ntdll/env.c b/dlls/ntdll/env.c
+index d6c5fb7..b3e6b65 100644
+--- a/dlls/ntdll/env.c
++++ b/dlls/ntdll/env.c
+@@ -51,6 +51,7 @@ static UNICODE_STRING *get_machine_name( USHORT machine, UNICODE_STRING *str )
+     {
+     case IMAGE_FILE_MACHINE_I386:  RtlInitUnicodeString( str, L"x86" ); break;
+     case IMAGE_FILE_MACHINE_AMD64: RtlInitUnicodeString( str, L"AMD64" ); break;
++    case IMAGE_FILE_MACHINE_ALPHA: RtlInitUnicodeString( str, L"ALPHA" ); break;
+     case IMAGE_FILE_MACHINE_ARMNT: RtlInitUnicodeString( str, L"ARM" ); break;
+     case IMAGE_FILE_MACHINE_ARM64: RtlInitUnicodeString( str, L"ARM64" ); break;
+     default:                       RtlInitUnicodeString( str, L"Unknown" ); break;
+diff --git a/dlls/ntdll/exception.c b/dlls/ntdll/exception.c
+index 84ad897..349efe4 100644
+--- a/dlls/ntdll/exception.c
++++ b/dlls/ntdll/exception.c
+@@ -698,7 +698,7 @@ static XSTATE_CONFIGURATION *get_xstate_config(void)
+ {
+ #if defined(__aarch64__)
+     return &user_shared_data->XStateArm64;
+-#elif defined(__arm__)
++#elif defined(__arm__) || defined(__alpha__)
+     static XSTATE_CONFIGURATION empty_config;
+     return &empty_config;
+ #else
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+index d0c2145..1a22aea 100644
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -57,6 +57,8 @@ static const WCHAR pe_dir[] = L"\\x86_64-windows";
+ static const WCHAR pe_dir[] = L"\\arm-windows";
+ #elif defined __aarch64__
+ static const WCHAR pe_dir[] = L"\\aarch64-windows";
++#elif defined __alpha__
++static const WCHAR pe_dir[] = L"\\alpha-windows";
+ #else
+ static const WCHAR pe_dir[] = L"";
+ #endif
+@@ -85,7 +87,12 @@ const WCHAR windows_dir[] = L"C:\\windows";
+ static const WCHAR system_dir[] = L"C:\\windows\\system32\\";
+ 
+ /* system search path */
++#ifdef __alpha__
++/* the last directory is for libraries that Wine doesn't have and that the user copies from an own disc */
++static const WCHAR system_path[] = L"C:\\windows\\system32;C:\\windows\\system;C:\\windows;C:\\windows\\alphadlls";
++#else
+ static const WCHAR system_path[] = L"C:\\windows\\system32;C:\\windows\\system;C:\\windows";
++#endif
+ 
+ static BOOL is_prefix_bootstrap;  /* are we bootstrapping the prefix? */
+ static BOOL imports_fixup_done = FALSE;  /* set once the imports have been fixed up, before attaching them */
+@@ -199,6 +206,9 @@ static RTL_BITMAP tls_expansion_bitmap;
+ 
+ static WINE_MODREF *cached_modref;
+ static WINE_MODREF *last_failed_modref;
++#ifdef __alpha__
++static WCHAR missing_dlls[1024];  /* text for the user */
++#endif
+ 
+ static LDR_DDAG_NODE *node_ntdll, *node_kernel32;
+ 
+@@ -380,7 +390,7 @@ static inline BOOL call_dll_entry_point( DLLENTRYPROC proc, void *module,
+ #endif
+ 
+ 
+-#if defined(__i386__) || defined(__x86_64__) || defined(__arm__) || defined(__aarch64__)
++#if defined(__i386__) || defined(__x86_64__) || defined(__arm__) || defined(__aarch64__) || defined(__alpha__)
+ /*************************************************************************
+  *		stub_entry_point
+  *
+@@ -435,6 +445,18 @@ struct stub
+     const char *name;
+     const void *entry;
+ };
++#elif defined(__alpha__)
++struct stub
++{
++    DWORD ldah_a0;       /* ldah $16,%hi(dll)($31) */
++    DWORD lda_a0;        /* lda $16,%lo(dll)($16) */
++    DWORD ldah_a1;       /* ldah $17,%hi(name)($31) */
++    DWORD lda_a1;        /* lda $17,%lo(name)($17) */
++    DWORD bis_a2_ra;     /* bis $31,$26,$18 */
++    DWORD ldah_t12;      /* ldah $27,%hi(entry)($31) */
++    DWORD lda_t12;       /* lda $27,%lo(entry)($27) */
++    DWORD jmp_t12;       /* jmp $31,($27),0 */
++};
+ #else
+ struct stub
+ {
+@@ -496,6 +518,20 @@ static ULONG_PTR allocate_stub( const char *dll, const char *name )
+     stub->dll       = dll;
+     stub->name      = name;
+     stub->entry     = stub_entry_point;
++#elif defined(__alpha__)
++#define HI16(ptr) ((((ULONG_PTR)(ptr) + 0x8000) >> 16) & 0xffff)
++#define LO16(ptr) ((ULONG_PTR)(ptr) & 0xffff)
++    stub->ldah_a0   = 0x261f0000 | HI16( dll );
++    stub->lda_a0    = 0x22100000 | LO16( dll );
++    stub->ldah_a1   = 0x263f0000 | HI16( name );
++    stub->lda_a1    = 0x22310000 | LO16( name );
++    stub->bis_a2_ra = 0x47fa0412;
++    stub->ldah_t12  = 0x277f0000 | HI16( stub_entry_point );
++    stub->lda_t12   = 0x237b0000 | LO16( stub_entry_point );
++    stub->jmp_t12   = 0x6bfb0000;
++    __asm__ __volatile__( "call_pal 0x86" : : : "memory" );  /* imb */
++#undef HI16
++#undef LO16
+ #else
+     stub->movq_rdi[0]     = 0x48;  /* movq $dll,%rcx */
+     stub->movq_rdi[1]     = 0xb9;
+@@ -1132,6 +1168,20 @@ void * WINAPI RtlFindExportedRoutineByName( HMODULE module, const char *name )
+ }
+ 
+ 
++#ifdef __alpha__
++static void add_missing_dll( const WCHAR *name, const WINE_MODREF *importer )
++{
++    WCHAR line[300];
++
++    if (imports_fixup_done) return;  /* LoadLibrary, the program can deal with it */
++    _snwprintf( line, ARRAY_SIZE(line) - 1, L"    %s (needed by %s)\n", name, importer->ldr.BaseDllName.Buffer );
++    line[ARRAY_SIZE(line) - 1] = 0;
++    if (wcsstr( missing_dlls, line ) || wcslen( missing_dlls ) + wcslen( line ) >= ARRAY_SIZE(missing_dlls)) return;
++    wcscat( missing_dlls, line );
++}
++#endif
++
++
+ /*************************************************************************
+  *		import_dll
+  *
+@@ -1173,8 +1223,13 @@ static BOOL import_dll( WINE_MODREF *wm, const IMAGE_IMPORT_DESCRIPTOR *descr, L
+     if (status)
+     {
+         if (status == STATUS_DLL_NOT_FOUND)
++        {
+             ERR("Library %s (which is needed by %s) not found\n",
+                 name, debugstr_w(wm->ldr.FullDllName.Buffer));
++#ifdef __alpha__
++            add_missing_dll( buffer, wm );
++#endif
++        }
+         else
+             ERR("Loading library %s (which is needed by %s) failed (error %lx).\n",
+                 name, debugstr_w(wm->ldr.FullDllName.Buffer), status);
+@@ -3644,6 +3699,19 @@ IMAGE_BASE_RELOCATION * WINAPI LdrProcessRelocationBlock( void *page, UINT count
+         case IMAGE_REL_BASED_DIR64:
+             *(INT_PTR *)((char *)page + offset) += delta;
+             break;
++#elif defined(__alpha__)
++        case IMAGE_REL_BASED_HIGHADJ:  /* the next entry contains the low part */
++        {
++            LONG value;
++
++            if (!count) return NULL;
++            value = (LONG)*(WORD *)((char *)page + offset) << 16;
++            value += (short)*++relocs;
++            value += delta + 0x8000;
++            *(WORD *)((char *)page + offset) = HIWORD(value);
++            count--;
++            break;
++        }
+ #elif defined(__arm__)
+         case IMAGE_REL_BASED_THUMB_MOV32:
+         {
+@@ -4257,6 +4325,9 @@ static void open_known_dll_ntdir(void)
+     case IMAGE_FILE_MACHINE_ARMNT:
+         if (NtCurrentTeb()->WowTebOffset) RtlInitUnicodeString( &dir, L"\\KnownDllsArm32" );
+         break;
++    case IMAGE_FILE_MACHINE_ALPHA:
++        if (NtCurrentTeb()->WowTebOffset) RtlInitUnicodeString( &dir, L"\\KnownDllsAlpha" );
++        break;
+     default:
+         break;
+     }
+@@ -4426,6 +4497,49 @@ static void release_address_space(void)
+ #endif
+ }
+ 
++#ifdef __alpha__
++/* Tell the user which libraries are missing when the program can't start.
++ * Many programs for Alpha need libraries that Wine doesn't have, and that are on the discs of the user. */
++static void report_missing_dlls( WINE_MODREF *wm )
++{
++    static const WCHAR textW[] = L"%s can't start because it needs libraries that are missing:\n\n%s\n"
++        L"They are not part of this package. If they came with the program, put them into its folder. "
++        L"If you have a disc of Windows NT or Windows 2000 for Alpha, you can take them from there "
++        L"with the tool axpdlls.";
++    static WCHAR text[ARRAY_SIZE(missing_dlls) + ARRAY_SIZE(textW) + 64];
++    static char utf8[3 * ARRAY_SIZE(text) + 1];
++    char *line, *next;
++    DWORD len;
++    ANSI_STRING func = RTL_CONSTANT_STRING( "MessageBoxW" );
++    UNICODE_STRING user32 = RTL_CONSTANT_STRING( L"user32.dll" );
++    INT (WINAPI *pMessageBoxW)(HWND,LPCWSTR,LPCWSTR,UINT);
++    HMODULE module;
++
++    if (!missing_dlls[0]) return;
++    _snwprintf( text, ARRAY_SIZE(text) - 1, textW, wm->ldr.BaseDllName.Buffer, missing_dlls );
++    if (!RtlUnicodeToUTF8N( utf8, sizeof(utf8) - 1, &len, text, wcslen(text) * sizeof(WCHAR) ))
++    {
++        utf8[len] = 0;
++        for (line = utf8; line; line = next)  /* a single message must not be longer than a line */
++        {
++            if ((next = strchr( line, '\n' ))) *next++ = 0;
++            MESSAGE( "%s%s\n", line == utf8 ? "wine: " : "", line );
++        }
++    }
++    if (RtlImageNtHeader( wm->ldr.DllBase )->OptionalHeader.Subsystem !=
++        IMAGE_SUBSYSTEM_WINDOWS_GUI) return;
++
++    /* the libraries of the program are not attached, but those that the message box needs work without them */
++    imports_fixup_done = TRUE;
++    NtCurrentTeb()->FlsSlots = fls_alloc_data();
++    if (alloc_thread_tls() || process_attach( node_ntdll, NULL ) || process_attach( node_kernel32, NULL )) return;
++    if (LdrLoadDll( NULL, NULL, &user32, &module )) return;
++    if (LdrGetProcedureAddress( module, &func, 0, (void **)&pMessageBoxW )) return;
++    pMessageBoxW( 0, text, wm->ldr.BaseDllName.Buffer, 0x10 /* MB_ICONERROR */ );
++}
++#endif
++
++
+ /******************************************************************
+  *		loader_init
+  *
+@@ -4514,6 +4628,9 @@ void loader_init( CONTEXT *context, void **entry )
+         {
+             ERR( "Importing dlls for %s failed, status %lx\n",
+                  debugstr_w(NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer), status );
++#ifdef __alpha__
++            report_missing_dlls( wm );
++#endif
+             NtTerminateProcess( GetCurrentProcess(), status );
+         }
+         imports_fixup_done = TRUE;
+diff --git a/dlls/ntdll/ntdll.spec b/dlls/ntdll/ntdll.spec
+index 14608fd..56fd141 100644
+--- a/dlls/ntdll/ntdll.spec
++++ b/dlls/ntdll/ntdll.spec
+@@ -74,7 +74,7 @@
+ @ stdcall -norelay KiRaiseUserExceptionDispatcher()
+ @ stdcall -norelay KiUserApcDispatcher(ptr long long long ptr)
+ @ stdcall -norelay KiUserCallbackDispatcher(long ptr long)
+-@ stdcall -norelay -arch=arm,arm64,arm64ec KiUserCallbackDispatcherReturn()
++@ stdcall -norelay -arch=arm,arm64,arm64ec,alpha KiUserCallbackDispatcherReturn()
+ @ stdcall -norelay -arch=arm64ec KiUserEmulationDispatcher(ptr)
+ @ stdcall -norelay KiUserExceptionDispatcher(ptr ptr)
+ # @ stub LdrAccessOutOfProcessResource
+@@ -905,7 +905,8 @@
+ @ stdcall RtlLookupAtomInAtomTable(ptr wstr ptr)
+ @ stdcall RtlLookupElementGenericTable(ptr ptr)
+ @ stdcall RtlLookupElementGenericTableAvl(ptr ptr)
+-@ stdcall -arch=!i386 RtlLookupFunctionEntry(long ptr ptr)
++@ stdcall -arch=!i386,!alpha RtlLookupFunctionEntry(long ptr ptr)
++@ stdcall -arch=alpha RtlLookupFunctionEntry(long)
+ @ stdcall -arch=!i386 RtlLookupFunctionTable(long ptr ptr)
+ @ stdcall RtlMakeSelfRelativeSD(ptr ptr ptr)
+ @ stdcall RtlMapGenericMask(ptr ptr)
+@@ -1103,7 +1104,8 @@
+ @ stdcall RtlUnlockHeap(long)
+ # @ stub RtlUnlockMemoryStreamRegion
+ @ stdcall -norelay RtlUnwind(ptr ptr ptr ptr)
+-@ stdcall -arch=!i386 RtlUnwindEx(ptr ptr ptr ptr ptr ptr)
++@ stdcall -arch=!i386,!alpha RtlUnwindEx(ptr ptr ptr ptr ptr ptr)
++@ stdcall -arch=alpha RtlUnwindRfp(ptr ptr ptr ptr)
+ @ stdcall RtlUpcaseUnicodeChar(long)
+ @ stdcall RtlUpcaseUnicodeString(ptr ptr long)
+ @ stdcall RtlUpcaseUnicodeStringToAnsiString(ptr ptr long)
+@@ -1126,8 +1128,9 @@
+ @ stub RtlValidateProcessHeaps
+ # @ stub RtlValidateUnicodeString
+ @ stdcall RtlVerifyVersionInfo(ptr long int64)
+-@ stdcall -arch=!i386 RtlVirtualUnwind(long long long ptr ptr ptr ptr ptr)
+-@ stdcall -arch=!i386 RtlVirtualUnwind2(long long long ptr ptr ptr ptr ptr ptr ptr ptr ptr long)
++@ stdcall -arch=!i386,!alpha RtlVirtualUnwind(long long long ptr ptr ptr ptr ptr)
++@ stdcall -arch=alpha RtlVirtualUnwind(long ptr ptr ptr ptr ptr)
++@ stdcall -arch=!i386,!alpha RtlVirtualUnwind2(long long long ptr ptr ptr ptr ptr ptr ptr ptr ptr long)
+ @ stdcall RtlWaitOnAddress(ptr ptr long ptr)
+ @ stdcall RtlWakeAddressAll(ptr)
+ @ stdcall RtlWakeAddressSingle(ptr)
+@@ -1560,13 +1563,45 @@
+ @ cdecl -private -arch=i386 _CIsqrt()
+ @ stdcall -arch=!i386,!arm64ec __C_specific_handler(ptr long ptr ptr)
+ @ stdcall -arch=arm64ec -norelay __C_specific_handler(ptr long ptr ptr)
+-@ cdecl -arch=!i386 -norelay __chkstk()
++@ cdecl -arch=!i386,!alpha -norelay __chkstk()
+ @ cdecl -arch=arm64ec -norelay __chkstk_arm64ec()
+ @ cdecl __isascii(long)
+ @ cdecl __iscsym(long)
+ @ cdecl __iscsymf(long)
+-@ stdcall -arch=arm __jump_unwind(ptr ptr) _local_unwind
++@ stdcall -arch=arm,alpha __jump_unwind(ptr ptr) _local_unwind
+ @ cdecl __toascii(long)
++@ stdcall -norelay -arch=alpha _OtsCSpecificHandler(ptr ptr ptr ptr)
++@ cdecl -private -norelay -arch=alpha _OtsDivide32()
++@ cdecl -private -norelay -arch=alpha _OtsDivide32Overflow()
++@ cdecl -private -norelay -arch=alpha _OtsDivide32Unsigned()
++@ cdecl -private -norelay -arch=alpha _OtsDivide64()
++@ cdecl -private -norelay -arch=alpha _OtsDivide64Overflow()
++@ cdecl -private -norelay -arch=alpha _OtsDivide64Unsigned()
++@ cdecl -private -norelay -arch=alpha _OtsFieldExtractSigned()
++@ cdecl -private -norelay -arch=alpha _OtsFieldExtractSignedVolatile()
++@ cdecl -private -norelay -arch=alpha _OtsFieldExtractUnsigned()
++@ cdecl -private -norelay -arch=alpha _OtsFieldExtractUnsignedVolatile()
++@ cdecl -private -norelay -arch=alpha _OtsFieldInsert()
++@ cdecl -private -norelay -arch=alpha _OtsFieldInsertVolatile()
++@ cdecl -private -norelay -arch=alpha _OtsFill()
++@ stdcall -norelay -arch=alpha _OtsLocalFinallyUnwind(ptr ptr ptr)
++@ cdecl -private -norelay -arch=alpha _OtsModulus32()
++@ cdecl -private -norelay -arch=alpha _OtsModulus64()
++@ cdecl -private -norelay -arch=alpha _OtsMove()
++@ cdecl -private -norelay -arch=alpha _OtsMoveMinimum()
++@ cdecl -private -norelay -arch=alpha _OtsRemainder32()
++@ cdecl -private -norelay -arch=alpha _OtsRemainder32Unsigned()
++@ cdecl -private -norelay -arch=alpha _OtsRemainder64()
++@ cdecl -private -norelay -arch=alpha _OtsRemainder64Unsigned()
++@ cdecl -private -norelay -arch=alpha _OtsStringCompareEql()
++@ cdecl -private -norelay -arch=alpha _OtsStringCompareEqlSameLen()
++@ stdcall -norelay -arch=alpha _OtsUnwindRfp(ptr ptr ptr ptr) RtlUnwindRfp
++@ cdecl -private -norelay -arch=alpha _OtsZero()
++@ cdecl -norelay -arch=alpha _Otssetjmp3(ptr ptr ptr) _Otssetjmpex3
++@ cdecl -norelay -arch=alpha _Otssetjmpex3(ptr ptr ptr)
++@ cdecl -private -norelay -arch=alpha _Otsstrcmp()
++@ cdecl -private -norelay -arch=alpha _Otsstrcpy()
++@ cdecl -private -norelay -arch=alpha _Otsstrlen()
+ @ cdecl -norelay -arch=i386 -ret64 _alldiv(int64 int64)
+ @ cdecl -arch=i386 -norelay _alldvrm(int64 int64)
+ @ cdecl -norelay -arch=i386 -ret64 _allmul(int64 int64)
+@@ -1602,7 +1637,7 @@
+ @ cdecl _makepath_s(ptr long str str str str)
+ @ cdecl _memccpy(ptr ptr long long)
+ @ cdecl _memicmp(str str long)
+-@ cdecl -norelay -arch=arm,x86_64 _setjmp(ptr ptr) NTDLL__setjmpex
++@ cdecl -norelay -arch=arm,x86_64,alpha _setjmp(ptr ptr) NTDLL__setjmpex
+ @ cdecl -norelay -arch=!i386 _setjmpex(ptr ptr) NTDLL__setjmpex
+ @ varargs _snprintf(ptr long str) NTDLL__snprintf
+ @ varargs _snprintf_s(ptr long long str)
+diff --git a/dlls/ntdll/ntdll_misc.h b/dlls/ntdll/ntdll_misc.h
+index 2bf3cfa..0400bb6 100644
+--- a/dlls/ntdll/ntdll_misc.h
++++ b/dlls/ntdll/ntdll_misc.h
+@@ -45,6 +45,8 @@ static const USHORT current_machine = IMAGE_FILE_MACHINE_AMD64;
+ static const USHORT current_machine = IMAGE_FILE_MACHINE_ARMNT;
+ #elif defined(__aarch64__)
+ static const USHORT current_machine = IMAGE_FILE_MACHINE_ARM64;
++#elif defined(__alpha__)
++static const USHORT current_machine = IMAGE_FILE_MACHINE_ALPHA;
+ #else
+ static const USHORT current_machine = IMAGE_FILE_MACHINE_UNKNOWN;
+ #endif
+@@ -157,6 +159,30 @@ extern void heap_thread_detach(void);
+     TRACE( "x24=%016I64x x25=%016I64x x26=%016I64x x27=%016I64x\n", (c)->X24, (c)->X25, (c)->X26, (c)->X27 ); \
+     TRACE( "x28=%016I64x cpsr=%08lx fpcr=%08lx fpsr=%08lx\n", (c)->X28, (c)->Cpsr, (c)->Fpcr, (c)->Fpsr ); \
+     } while(0)
++#elif defined(__alpha__)
++# define TRACE_CONTEXT(c) do { \
++    TRACE( "fir=%016I64x  sp=%016I64x  ra=%016I64x  fp=%016I64x\n", (c)->Fir, (c)->IntSp, (c)->IntRa, (c)->IntFp ); \
++    TRACE( " v0=%016I64x  t0=%016I64x  t1=%016I64x  t2=%016I64x\n", (c)->IntV0, (c)->IntT0, (c)->IntT1, (c)->IntT2 ); \
++    TRACE( " t3=%016I64x  t4=%016I64x  t5=%016I64x  t6=%016I64x\n", (c)->IntT3, (c)->IntT4, (c)->IntT5, (c)->IntT6 ); \
++    TRACE( " t7=%016I64x  s0=%016I64x  s1=%016I64x  s2=%016I64x\n", (c)->IntT7, (c)->IntS0, (c)->IntS1, (c)->IntS2 ); \
++    TRACE( " s3=%016I64x  s4=%016I64x  s5=%016I64x  a0=%016I64x\n", (c)->IntS3, (c)->IntS4, (c)->IntS5, (c)->IntA0 ); \
++    TRACE( " a1=%016I64x  a2=%016I64x  a3=%016I64x  a4=%016I64x\n", (c)->IntA1, (c)->IntA2, (c)->IntA3, (c)->IntA4 ); \
++    TRACE( " a5=%016I64x  t8=%016I64x  t9=%016I64x t10=%016I64x\n", (c)->IntA5, (c)->IntT8, (c)->IntT9, (c)->IntT10 ); \
++    TRACE( "t11=%016I64x t12=%016I64x  at=%016I64x  gp=%016I64x\n", (c)->IntT11, (c)->IntT12, (c)->IntAt, (c)->IntGp ); \
++    TRACE( "fpcr=%016I64x softfpcr=%016I64x psr=%08lx\n", (c)->Fpcr, (c)->SoftFpcr, (c)->Psr ); \
++    } while(0)
++#endif
++
++#ifdef __alpha__
++/* the two frame addresses of a function: the stack pointer on entry and the one after the prologue */
++struct unwind_frame
++{
++    ULONG_PTR virtual;
++    ULONG_PTR real;
++};
++extern const RUNTIME_FUNCTION *get_primary_function( const RUNTIME_FUNCTION *func );
++extern ULONG_PTR unwind_function( ULONG_PTR pc, const RUNTIME_FUNCTION *func, CONTEXT *context, BOOLEAN *in_function,
++                                  struct unwind_frame *frame, KNONVOLATILE_CONTEXT_POINTERS *ptrs );
+ #endif
+ 
+ #ifdef __arm64ec__
+diff --git a/dlls/ntdll/relay.c b/dlls/ntdll/relay.c
+index a8fb781..0c343b4 100644
+--- a/dlls/ntdll/relay.c
++++ b/dlls/ntdll/relay.c
+@@ -33,7 +33,7 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(relay);
+ 
+-#if defined(__i386__) || defined(__x86_64__) || defined(__arm__) || defined(__aarch64__)
++#if defined(__i386__) || defined(__x86_64__) || defined(__arm__) || defined(__aarch64__) || defined(__alpha__)
+ 
+ struct relay_descr  /* descriptor for a module */
+ {
+@@ -578,6 +578,146 @@ __ASM_GLOBAL_FUNC( relay_call,
+                    "add sp, #16\n\t"
+                    "pop {r4-r8,pc}" )
+ 
++#elif defined(__alpha__)
++
++/***********************************************************************
++ *           relay_trace_entry
++ *
++ * The integer registers are stored in front of the stack arguments, and the floating point
++ * registers in front of the integer ones.
++ */
++void * WINAPI relay_trace_entry( struct relay_descr *descr, unsigned int idx,
++                                 const ULONGLONG *stack, unsigned int *nb_args )
++{
++    WORD ordinal = LOWORD(idx);
++    const char *arg_types = descr->args_string + HIWORD(idx);
++    struct relay_private_data *data = descr->private;
++    struct relay_entry_point *entry_point = data->entry_points + ordinal;
++    unsigned int i, pos;
++
++    TRACE( "\1Call %s(", func_name( data, ordinal ));
++
++    for (i = pos = 0; !is_ret_val( arg_types[i] ); i++)
++    {
++        switch (arg_types[i])
++        {
++        case 'j': /* int64 */
++            TRACE( "%I64x", stack[pos++] );
++            break;
++        case 'k': /* int128 */
++            TRACE( "{%016I64x,%016I64x}", stack[pos], stack[pos+1] );
++            pos += 2;
++            break;
++        case 's': /* str */
++            trace_string_a( stack[pos++] );
++            break;
++        case 'w': /* wstr */
++            trace_string_w( stack[pos++] );
++            break;
++        case 'f': /* float */
++            if (pos < 6) TRACE( "%g", *(const double *)&stack[pos - 6] );  /* registers always contain a double */
++            else TRACE( "%g", *(const float *)&stack[pos] );
++            pos++;
++            break;
++        case 'd': /* double */
++            TRACE( "%g", *(const double *)&stack[pos < 6 ? pos - 6 : pos] );
++            pos++;
++            break;
++        case 'i': /* long */
++        default:
++            TRACE( "%08x", (UINT)stack[pos++] );
++            break;
++        }
++        if (!is_ret_val( arg_types[i+1] )) TRACE( "," );
++    }
++    *nb_args = pos;
++    TRACE( ") ret=%08x\n", (UINT)stack[-8] );
++    return entry_point->orig_func;
++}
++
++/***********************************************************************
++ *           relay_trace_exit
++ */
++void WINAPI relay_trace_exit( struct relay_descr *descr, unsigned int idx,
++                              DWORD retaddr, LONGLONG retval )
++{
++    const char *arg_types = descr->args_string + HIWORD(idx);
++
++    TRACE( "\1Ret  %s()", func_name( descr->private, LOWORD(idx) ));
++
++    while (!is_ret_val( *arg_types )) arg_types++;
++    if (*arg_types == 'J')  /* int64 return value */
++        TRACE( " retval=%016I64x ret=%08lx\n", retval, retaddr );
++    else
++        TRACE( " retval=%08x ret=%08lx\n", (UINT)retval, retaddr );
++}
++
++extern LONGLONG WINAPI relay_call( struct relay_descr *descr, unsigned int idx, const ULONGLONG *stack );
++__ASM_GLOBAL_FUNC( relay_call,
++                   "lda $30,-64($30)\n\t"
++                   "stq $26,0($30)\n\t"
++                   "stq $9,8($30)\n\t"
++                   "stq $10,16($30)\n\t"
++                   "stq $11,24($30)\n\t"
++                   "stq $12,32($30)\n\t"
++                   "stq $15,40($30)\n\t"
++                   "bis $30,$30,$15\n"
++                   __ASM_ALPHA_PROLOGUE_END("relay_call")
++                   "bis $31,$16,$9\n\t"     /* descr */
++                   "bis $31,$17,$10\n\t"    /* idx */
++                   "bis $31,$18,$11\n\t"    /* stack */
++                   "lda $19,48($15)\n\t"    /* nb_args */
++                   "bsr $26,relay_trace_entry\n\t"
++                   "bis $31,$0,$12\n\t"     /* entry point */
++                   "ldl $1,48($15)\n\t"     /* number of args */
++                   "subq $1,6,$1\n\t"       /* first 6 args are in registers */
++                   "ble $1,2f\n\t"
++                   "addq $1,1,$2\n\t"
++                   "bic $2,1,$2\n\t"
++                   "sll $2,3,$2\n\t"
++                   "subq $30,$2,$30\n\t"
++                   "lda $3,48($11)\n\t"
++                   "bis $31,$30,$4\n"
++                   "1:\tldq $5,0($3)\n\t"
++                   "stq $5,0($4)\n\t"
++                   "lda $3,8($3)\n\t"
++                   "lda $4,8($4)\n\t"
++                   "subq $1,1,$1\n\t"
++                   "bgt $1,1b\n"
++                   "2:\tldq $16,0($11)\n\t"
++                   "ldq $17,8($11)\n\t"
++                   "ldq $18,16($11)\n\t"
++                   "ldq $19,24($11)\n\t"
++                   "ldq $20,32($11)\n\t"
++                   "ldq $21,40($11)\n\t"
++                   "ldt $f16,-48($11)\n\t"
++                   "ldt $f17,-40($11)\n\t"
++                   "ldt $f18,-32($11)\n\t"
++                   "ldt $f19,-24($11)\n\t"
++                   "ldt $f20,-16($11)\n\t"
++                   "ldt $f21,-8($11)\n\t"
++                   "bis $31,$12,$27\n\t"
++                   "jsr $26,($27),0\n\t"
++                   "bis $31,$15,$30\n\t"
++                   "stq $0,48($15)\n\t"
++                   "stt $f0,56($15)\n\t"    /* preserve floating point retval */
++                   "bis $31,$9,$16\n\t"
++                   "bis $31,$10,$17\n\t"
++                   "ldl $18,-64($11)\n\t"   /* retaddr */
++                   "bis $31,$0,$19\n\t"
++                   "bsr $26,relay_trace_exit\n\t"
++                   "ldq $0,48($15)\n\t"
++                   "ldt $f0,56($15)\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "ldq $9,8($30)\n\t"
++                   "ldq $10,16($30)\n\t"
++                   "ldq $11,24($30)\n\t"
++                   "ldq $12,32($30)\n\t"
++                   "ldq $15,40($30)\n\t"
++                   "lda $30,64($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("relay_call", "0", "0") )
++
+ #elif defined(__aarch64__)
+ 
+ /***********************************************************************
+@@ -870,7 +1010,7 @@ void RELAY_SetupDLL( HMODULE module )
+         NtProtectVirtualMemory( NtCurrentProcess(), &func_base, &func_size, old_prot, &old_prot );
+ }
+ 
+-#else  /* __i386__ || __x86_64__ || __arm__ || __aarch64__ */
++#else  /* __i386__ || __x86_64__ || __arm__ || __aarch64__ || __alpha__ */
+ 
+ FARPROC RELAY_GetProcAddress( HMODULE module, const IMAGE_EXPORT_DIRECTORY *exports,
+                               DWORD exp_size, FARPROC proc, DWORD ordinal, const WCHAR *user )
+@@ -882,7 +1022,7 @@ void RELAY_SetupDLL( HMODULE module )
+ {
+ }
+ 
+-#endif  /* __i386__ || __x86_64__ || __arm__ || __aarch64__ */
++#endif  /* __i386__ || __x86_64__ || __arm__ || __aarch64__ || __alpha__ */
+ 
+ 
+ /***********************************************************************/
+diff --git a/dlls/ntdll/signal_alpha.c b/dlls/ntdll/signal_alpha.c
+new file mode 100644
+index 0000000..104a32c
+--- /dev/null
++++ b/dlls/ntdll/signal_alpha.c
+@@ -0,0 +1,1261 @@
++/*
++ * Alpha signal handling routines
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * Based on the ARM version:
++ * Copyright 2002 Marcus Meissner, SuSE Linux AG
++ * Copyright 2010-2013, 2015 André Hentschel
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __alpha__
++
++#include <stdlib.h>
++#include <stdarg.h>
++
++#include "ntstatus.h"
++#include "windef.h"
++#include "winternl.h"
++#include "wine/exception.h"
++#include "ntdll_misc.h"
++#include "wine/debug.h"
++#include "ntsyscalls.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(seh);
++WINE_DECLARE_DEBUG_CHANNEL(relay);
++WINE_DECLARE_DEBUG_CHANNEL(unwind);
++
++/* Documents that the comments refer to:
++ *   CS   Windows NT for Alpha Calling Standard, version 1.11 (MSDN Library)
++ *   ARM  Alpha Architecture Reference Manual, fourth edition
++ *   PE   Microsoft Portable Executable and Common Object File Format Specification, revision 6.0
++ * Rules without a public document are in compiler_alpha.c. unwind_frames uses one of them and says so.
++ *
++ * CS 7.3: there are two frame addresses. The "virtual" frame is the stack pointer on function entry, the "real" frame is
++ * the stack pointer (or the frame pointer) after the prologue. Exception handlers and RtlUnwind use the virtual one,
++ * RtlUnwindRfp the real one. */
++
++
++/*******************************************************************
++ *         syscalls
++ *
++ * The number is in v0. The numbers are Wine's own.
++ */
++#define SYSCALL_ENTRY(id,name,args) __ASM_SYSCALL_FUNC( id, name, args )
++ALL_SYSCALLS
++DEFINE_SYSCALL_HELPER32()
++#undef SYSCALL_ENTRY
++
++
++/***********************************************************************
++ *		RtlCaptureContext (NTDLL.@)
++ *
++ * Psr is 3, user mode with interrupts enabled (ARM F.2.1).
++ */
++__ASM_GLOBAL_FUNC( RtlCaptureContext,
++                   "stt $f0,0x000($16)\n\t"
++                   "stt $f1,0x008($16)\n\t"
++                   "stt $f2,0x010($16)\n\t"
++                   "stt $f3,0x018($16)\n\t"
++                   "stt $f4,0x020($16)\n\t"
++                   "stt $f5,0x028($16)\n\t"
++                   "stt $f6,0x030($16)\n\t"
++                   "stt $f7,0x038($16)\n\t"
++                   "stt $f8,0x040($16)\n\t"
++                   "stt $f9,0x048($16)\n\t"
++                   "stt $f10,0x050($16)\n\t"
++                   "stt $f11,0x058($16)\n\t"
++                   "stt $f12,0x060($16)\n\t"
++                   "stt $f13,0x068($16)\n\t"
++                   "stt $f14,0x070($16)\n\t"
++                   "stt $f15,0x078($16)\n\t"
++                   "stt $f16,0x080($16)\n\t"
++                   "stt $f17,0x088($16)\n\t"
++                   "stt $f18,0x090($16)\n\t"
++                   "stt $f19,0x098($16)\n\t"
++                   "stt $f20,0x0a0($16)\n\t"
++                   "stt $f21,0x0a8($16)\n\t"
++                   "stt $f22,0x0b0($16)\n\t"
++                   "stt $f23,0x0b8($16)\n\t"
++                   "stt $f24,0x0c0($16)\n\t"
++                   "stt $f25,0x0c8($16)\n\t"
++                   "stt $f26,0x0d0($16)\n\t"
++                   "stt $f27,0x0d8($16)\n\t"
++                   "stt $f28,0x0e0($16)\n\t"
++                   "stt $f29,0x0e8($16)\n\t"
++                   "stt $f30,0x0f0($16)\n\t"
++                   "stq $31,0x0f8($16)\n\t"
++                   "stq $0,0x100($16)\n\t"   /* context->IntV0 */
++                   "stq $1,0x108($16)\n\t"
++                   "stq $2,0x110($16)\n\t"
++                   "stq $3,0x118($16)\n\t"
++                   "stq $4,0x120($16)\n\t"
++                   "stq $5,0x128($16)\n\t"
++                   "stq $6,0x130($16)\n\t"
++                   "stq $7,0x138($16)\n\t"
++                   "stq $8,0x140($16)\n\t"
++                   "stq $9,0x148($16)\n\t"   /* context->IntS0 */
++                   "stq $10,0x150($16)\n\t"
++                   "stq $11,0x158($16)\n\t"
++                   "stq $12,0x160($16)\n\t"
++                   "stq $13,0x168($16)\n\t"
++                   "stq $14,0x170($16)\n\t"
++                   "stq $15,0x178($16)\n\t"  /* context->IntFp */
++                   "stq $16,0x180($16)\n\t"  /* context->IntA0 */
++                   "stq $17,0x188($16)\n\t"
++                   "stq $18,0x190($16)\n\t"
++                   "stq $19,0x198($16)\n\t"
++                   "stq $20,0x1a0($16)\n\t"
++                   "stq $21,0x1a8($16)\n\t"
++                   "stq $22,0x1b0($16)\n\t"
++                   "stq $23,0x1b8($16)\n\t"
++                   "stq $24,0x1c0($16)\n\t"
++                   "stq $25,0x1c8($16)\n\t"
++                   "stq $26,0x1d0($16)\n\t"  /* context->IntRa */
++                   "stq $27,0x1d8($16)\n\t"
++                   "stq $28,0x1e0($16)\n\t"
++                   "stq $29,0x1e8($16)\n\t"
++                   "stq $30,0x1f0($16)\n\t"  /* context->IntSp */
++                   "stq $31,0x1f8($16)\n\t"
++                   ".long 0x5c0004a0\n\t"  /* mf_fpcr $f0 */
++                   "stt $f0,0x200($16)\n\t"  /* context->Fpcr */
++                   "ldt $f0,0x000($16)\n\t"
++                   "call_pal 0xab\n\t"       /* NtCurrentTeb() */
++                   "ldl $0,0xc8($0)\n\t"
++                   "stq $0,0x208($16)\n\t"   /* context->SoftFpcr */
++                   "stq $26,0x210($16)\n\t"  /* context->Fir */
++                   "lda $0,3($31)\n\t"
++                   "stl $0,0x218($16)\n\t"   /* context->Psr */
++                   "ldah $0,2($31)\n\t"
++                   "lda $0,7($0)\n\t"        /* CONTEXT_FULL */
++                   "stl $0,0x21c($16)\n\t"   /* context->ContextFlags */
++                   "ldq $0,0x100($16)\n\t"
++                   "ret $31,($26),1" )
++
++
++/***********************************************************************
++ * function table
++ */
++
++/* CS 8.1: the low two bits of the addresses aren't part of them. HandlerData must not be masked, it can be a negative
++ * stack offset. */
++static inline const DWORD *get_prologue_end( const RUNTIME_FUNCTION *func )
++{
++    return (const DWORD *)(func->PrologEndAddress & ~3);
++}
++
++/* CS 8.1: a secondary entry describes a separate part of a function, its PrologEndAddress is outside of the range and is
++ * the address of the main entry. There are files whose secondary entries point to another one, to themselves, or into a
++ * loop, and main entries whose prologue ends at the end of the range. */
++const RUNTIME_FUNCTION *get_primary_function( const RUNTIME_FUNCTION *func )
++{
++    const RUNTIME_FUNCTION *table;
++    ULONG_PTR base, addr;
++    unsigned int i;
++    ULONG size;
++
++    if (!func) return NULL;
++    for (i = 0; i < 8; i++)
++    {
++        addr = func->PrologEndAddress & ~3;
++        if (addr >= func->BeginAddress && addr <= (func->EndAddress & ~3)) break;
++        if (!(table = RtlLookupFunctionTable( func->BeginAddress, &base, &size ))) break;
++        if (addr < (ULONG_PTR)table || addr >= (ULONG_PTR)table + size) break;
++        if (func == (const RUNTIME_FUNCTION *)addr) break;
++        func = (const RUNTIME_FUNCTION *)addr;
++    }
++    return func;
++}
++
++/* CS 8.1: handler and data always come from the main entry */
++static PEXCEPTION_ROUTINE get_language_handler( const RUNTIME_FUNCTION *func )
++{
++    if (!(func = get_primary_function( func ))) return NULL;
++    return (PEXCEPTION_ROUTINE)(func->ExceptionHandler & ~3);
++}
++
++
++/***********************************************************************
++ * instruction decoding
++ */
++
++#define REG_S0   9
++#define REG_FP   15
++#define REG_RA   26
++#define REG_SP   30
++#define REG_ZERO 31
++
++#define OPCODE(insn)  ((insn) >> 26)
++#define RA(insn)      (((insn) >> 21) & 0x1f)
++#define RB(insn)      (((insn) >> 16) & 0x1f)
++#define RC(insn)      ((insn) & 0x1f)
++#define FUNC(insn)    (((insn) >> 5) & 0x7f)
++#define DISP(insn)    ((SHORT)(insn))
++#define IS_LIT(insn)  (((insn) & 0x1000) != 0)
++#define LIT(insn)     (((insn) >> 13) & 0xff)
++
++#define OP_LDA   0x08
++#define OP_LDAH  0x09
++#define OP_INTA  0x10
++#define OP_INTL  0x11
++#define OP_FLTL  0x17
++#define OP_JSR   0x1a
++#define OP_STT   0x27
++#define OP_STQ   0x2d
++
++#define FUNC_ADDQ 0x20
++#define FUNC_SUBQ 0x29
++#define FUNC_BIS  0x20
++
++/* CS 3.2.6: ret $31,(rb),1. The low bits are a hint for the branch prediction. Some compilers use other values, and their
++ * epilogues could not be unwound with a test for 1 only. */
++static inline BOOL is_ret( DWORD insn )
++{
++    return (insn & 0xffe0c000) == 0x6be08000;
++}
++
++static inline ULONGLONG read_stack_quad( ULONGLONG addr )
++{
++    return *(ULONGLONG *)(ULONG_PTR)addr;
++}
++
++/* CS 3.2.6, 7.3: undo the effect of the prologue instructions between begin and pc. Everything that is not listed there is
++ * ignored, "subq sp,n,sp" with a literal too. */
++static ULONG_PTR unwind_prologue( const DWORD *begin, const DWORD *pc, CONTEXT *context,
++                                  struct unwind_frame *frame, KNONVOLATILE_CONTEXT_POINTERS *ptrs )
++{
++    ULONGLONG *regs = &context->IntV0;
++    ULONGLONG *fregs = &context->FltF0;
++    ULONG_PTR next = context->IntRa - 4;
++    ULONG_PTR saved_pc = 0;
++    BOOL ra_found = FALSE;
++    int size_reg = -1;
++    LONGLONG size = 0;
++
++    while (pc-- > begin)
++    {
++        const DWORD insn = *pc;
++        const unsigned int ra = RA(insn), rb = RB(insn), rc = RC(insn);
++
++        switch (OPCODE(insn))
++        {
++        case OP_STQ:  /* stq ra,n(sp) */
++            if (rb != REG_SP || ra == REG_ZERO) break;
++            if (ptrs) ptrs->IntegerContext[ra] = (ULONGLONG *)(ULONG_PTR)(regs[REG_SP] + DISP(insn));
++            regs[ra] = read_stack_quad( regs[REG_SP] + DISP(insn) );
++            if (ra == REG_RA)
++            {
++                /* CS 7.3: if a prologue saves ra twice, the second value is the exact pc of an interrupted function and
++                 * the first one the register. We come to the second one first. */
++                if (!ra_found) saved_pc = regs[REG_RA];
++                next = ra_found ? saved_pc : saved_pc - 4;
++                ra_found = TRUE;
++            }
++            else if (ra == REG_SP) frame->virtual = frame->real = regs[REG_SP];
++            break;
++
++        case OP_STT:  /* stt fa,n(sp) */
++            if (rb != REG_SP || ra == REG_ZERO) break;
++            if (ptrs) ptrs->FloatingContext[ra] = (ULONGLONG *)(ULONG_PTR)(regs[REG_SP] + DISP(insn));
++            fregs[ra] = read_stack_quad( regs[REG_SP] + DISP(insn) );
++            break;
++
++        case OP_LDA:
++        case OP_LDAH:
++            if (ra == REG_SP && rb == REG_SP)  /* lda sp,-n(sp) */
++            {
++                regs[REG_SP] -= (LONGLONG)DISP(insn) << (OPCODE(insn) == OP_LDAH ? 16 : 0);
++                frame->virtual = regs[REG_SP];
++            }
++            /* "lda sp,n(rb)" with another register as base is no prologue instruction */
++            else if (size_reg == ra)  /* part of the size of a large frame */
++            {
++                size += (LONGLONG)DISP(insn) << (OPCODE(insn) == OP_LDAH ? 16 : 0);
++                size_reg = rb;
++                if (rb != REG_ZERO) break;
++                regs[REG_SP] += size;
++                frame->virtual = regs[REG_SP];
++                size_reg = -1;
++            }
++            break;
++
++        case OP_INTA:
++            if (FUNC(insn) == FUNC_SUBQ && !IS_LIT(insn) && ra == REG_SP && rc == REG_SP)  /* subq sp,rb,sp */
++            {
++                size_reg = rb;
++                size = 0;
++            }
++            else if (FUNC(insn) == FUNC_ADDQ && IS_LIT(insn) && ra == REG_ZERO && size_reg == rc)
++            {
++                regs[REG_SP] += size + LIT(insn);
++                frame->virtual = regs[REG_SP];
++                size_reg = -1;
++            }
++            break;
++
++        case OP_INTL:
++            if (FUNC(insn) != FUNC_BIS || rc == REG_ZERO) break;
++            if (IS_LIT(insn))
++            {
++                if (ra != REG_ZERO || size_reg != rc) break;
++                regs[REG_SP] += size + LIT(insn);
++                frame->virtual = regs[REG_SP];
++                size_reg = -1;
++            }
++            else  /* register move */
++            {
++                unsigned int src;
++
++                if (ra == REG_ZERO || ra == rb) src = rb;
++                else if (rb == REG_ZERO) src = ra;
++                else break;
++                if (src == REG_ZERO) break;
++                regs[src] = regs[rc];
++                if (src == REG_RA && !ra_found)
++                {
++                    saved_pc = regs[REG_RA];
++                    next = saved_pc - 4;
++                    ra_found = TRUE;
++                }
++                else if (src == REG_SP) frame->virtual = frame->real = regs[REG_SP];
++            }
++            break;
++
++        case OP_FLTL:
++            if (((insn >> 5) & 0x7ff) == 0x020 && ra == rb && ra != REG_ZERO && rc != REG_ZERO)  /* cpys fa,fa,fc */
++                fregs[ra] = fregs[rc];
++            break;
++        }
++    }
++    return next;
++}
++
++
++/**********************************************************************
++ *              unwind_function
++ *
++ * Common code for RtlVirtualUnwind and the functions of this file.
++ * There are no unwind codes, the instructions of the prologue are interpreted backwards (CS 3.2.6, 7.3).
++ * The return value is the address of the call instruction in the caller.
++ * CS 7.3 defines the real frame only for the body of a function; it is 0 for code without a frame and in an epilogue.
++ */
++ULONG_PTR unwind_function( ULONG_PTR pc, const RUNTIME_FUNCTION *func, CONTEXT *context, BOOLEAN *in_function,
++                           struct unwind_frame *frame, KNONVOLATILE_CONTEXT_POINTERS *ptrs )
++{
++    ULONGLONG *regs = &context->IntV0;
++    const DWORD *insn = (const DWORD *)(pc & ~3);
++    const DWORD *begin, *end;
++    const RUNTIME_FUNCTION *primary;
++
++    TRACE_(unwind)( "pc %Ix func %p sp %I64x\n", pc, func, context->IntSp );
++
++    context->IntZero = 0;
++    context->FltF31 = 0;
++    frame->virtual = frame->real = context->IntSp;
++    *in_function = FALSE;
++
++    if (!func)  /* CS 7.3: a function without an entry has no frame */
++    {
++        frame->real = 0;
++        return context->IntRa - 4;
++    }
++
++    /* CS 3.2.6: check for the two forms of an epilogue. "addq ra,n,sp" with a literal is not one of them. */
++
++    if (is_ret( insn[0] ))
++    {
++        frame->real = 0;
++        return regs[RB(insn[0])] - 4;
++    }
++    if ((ULONG_PTR)(insn + 1) < (func->EndAddress & ~3) && is_ret( insn[1] ))
++    {
++        BOOL epilogue = FALSE;
++
++        if (OPCODE(insn[0]) == OP_LDA && RA(insn[0]) == REG_SP)  /* lda sp,n(rb) */
++        {
++            context->IntSp = regs[RB(insn[0])] + DISP(insn[0]);
++            epilogue = TRUE;
++        }
++        else if (OPCODE(insn[0]) == OP_INTA && FUNC(insn[0]) == FUNC_ADDQ && !IS_LIT(insn[0]) &&
++                 RC(insn[0]) == REG_SP)  /* addq ra,rb,sp */
++        {
++            context->IntSp = regs[RA(insn[0])] + regs[RB(insn[0])];
++            epilogue = TRUE;
++        }
++        if (epilogue)
++        {
++            frame->virtual = context->IntSp;
++            frame->real = 0;
++            return regs[RB(insn[1])] - 4;
++        }
++    }
++
++    /* find the prologue */
++
++    primary = get_primary_function( func );
++    begin = (const DWORD *)primary->BeginAddress;
++    end   = get_prologue_end( primary );
++
++    if (primary != func)  /* CS 8.1: secondary entry, the type is in HandlerData */
++    {
++        switch (func->HandlerData & 3)
++        {
++        case 1:  /* the range is a prologue */
++            begin = (const DWORD *)(func->BeginAddress & ~3);
++            end   = (const DWORD *)(func->EndAddress & ~3);
++            break;
++        case 2:  /* code without a frame */
++            frame->real = 0;
++            return context->IntRa - 4;
++        default:  /* 0: a part of the body, it has the frame of the main entry */
++            break;
++        }
++    }
++
++    if (insn < begin || insn >= end) *in_function = TRUE;
++    else end = insn;
++
++    return unwind_prologue( begin, end, context, frame, ptrs );
++}
++
++
++/* CS 5.1.9: the first four fields are the ones of DISPATCHER_CONTEXT. The other two are for __C_specific_handler and have
++ * the same meaning as on other processors. */
++struct dispatcher_context
++{
++    DWORD                         ControlPc;
++    PRUNTIME_FUNCTION             FunctionEntry;
++    DWORD                         EstablisherFrame;
++    PCONTEXT                      ContextRecord;
++    DWORD                         TargetPc;
++    DWORD                         ScopeIndex;
++};
++C_ASSERT( offsetof( struct dispatcher_context, TargetPc ) == sizeof(DISPATCHER_CONTEXT) );
++
++
++/**********************************************************************
++ *           virtual_unwind
++ */
++static ULONG_PTR virtual_unwind( ULONG_PTR pc, struct dispatcher_context *dispatch, CONTEXT *context,
++                                 struct unwind_frame *frame, PEXCEPTION_ROUTINE *handler )
++{
++    BOOLEAN in_function;
++    ULONG_PTR next;
++
++    dispatch->ScopeIndex = 0;
++    dispatch->ControlPc = pc;
++    dispatch->FunctionEntry = RtlLookupFunctionEntry( pc );
++    next = unwind_function( pc, dispatch->FunctionEntry, context, &in_function, frame, NULL );
++    dispatch->EstablisherFrame = frame->virtual;
++    *handler = in_function ? get_language_handler( dispatch->FunctionEntry ) : NULL;
++    /* handlers read their data directly from the entry, which must be the main one */
++    if (*handler) dispatch->FunctionEntry = (RUNTIME_FUNCTION *)get_primary_function( dispatch->FunctionEntry );
++    return next;
++}
++
++/* get the address to use for unwinding the first frame of a context */
++static ULONG_PTR get_context_pc( const CONTEXT *context )
++{
++    ULONG_PTR pc = context->Fir;
++    if (context->ContextFlags & CONTEXT_UNWOUND_TO_CALL) pc -= 4;
++    return pc;
++}
++
++/* Check for the end of the stack. CS 7.4: the walk ends when the address of the caller is 0. The first function of a thread
++ * gets the return address 4 for this reason, see init_syscall_frame() in the Unix part. Also accept a return address of 0,
++ * and a function without an entry that seems to be called by itself. In a recursive function the address alone doesn't
++ * tell it. */
++static BOOL is_last_frame( ULONG_PTR pc, ULONG_PTR next, const struct unwind_frame *frame, const CONTEXT *context )
++{
++    return (!next || !context->IntRa ||
++            (next == pc && (!frame->real || frame->real == (ULONG_PTR)context->IntSp)) ||
++            (ULONG_PTR)context->IntSp == (ULONG_PTR)NtCurrentTeb()->Tib.StackBase);
++}
++
++
++/**********************************************************************
++ *           unwind_exception_handler
++ *
++ * Handler for exceptions happening while calling an unwind handler.
++ * CS 5.2.5. The dispatcher context is stored at the virtual frame - 8 of the wrapper function.
++ */
++EXCEPTION_DISPOSITION WINAPI unwind_exception_handler( EXCEPTION_RECORD *record, void *frame,
++                                                       CONTEXT *context, struct dispatcher_context *dispatch )
++{
++    struct dispatcher_context *orig_dispatch = *(struct dispatcher_context **)((char *)frame - 8);
++
++    if (!(record->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)))
++        return ExceptionContinueSearch;
++
++    dispatch->ControlPc        = orig_dispatch->ControlPc;
++    dispatch->FunctionEntry    = orig_dispatch->FunctionEntry;
++    dispatch->EstablisherFrame = orig_dispatch->EstablisherFrame;
++    dispatch->ScopeIndex       = orig_dispatch->ScopeIndex;
++    *dispatch->ContextRecord   = *orig_dispatch->ContextRecord;
++    TRACE( "detected collided unwind\n" );
++    return ExceptionCollidedUnwind;
++}
++
++
++/*******************************************************************
++ *         nested_exception_handler
++ *
++ * CS 5.1.9
++ */
++EXCEPTION_DISPOSITION WINAPI nested_exception_handler( EXCEPTION_RECORD *rec, void *frame,
++                                                       CONTEXT *context, struct dispatcher_context *dispatch )
++{
++    struct dispatcher_context *orig_dispatch = *(struct dispatcher_context **)((char *)frame - 8);
++
++    if (rec->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)) return ExceptionContinueSearch;
++    dispatch->EstablisherFrame = orig_dispatch->EstablisherFrame;
++    return ExceptionNestedException;
++}
++
++
++/**********************************************************************
++ *           call_unwind_handler
++ *
++ * CS 5.1.9: handlers get the record, the virtual frame, the context and the dispatcher context.
++ */
++DWORD WINAPI call_unwind_handler( EXCEPTION_RECORD *rec, ULONG_PTR frame,
++                                  CONTEXT *context, void *dispatch, PEXCEPTION_ROUTINE handler );
++__ASM_GLOBAL_FUNC( call_unwind_handler,
++                   "lda $30,-16($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("call_unwind_handler")
++                   "stq $19,8($30)\n\t"      /* dispatch */
++                   "bis $31,$20,$27\n\t"     /* handler */
++                   "jsr $26,($27),0\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,16($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("call_unwind_handler", "unwind_exception_handler", "0") )
++
++
++/***********************************************************************
++ *		call_seh_handler
++ */
++DWORD WINAPI call_seh_handler( EXCEPTION_RECORD *rec, ULONG_PTR frame,
++                               CONTEXT *context, void *dispatch, PEXCEPTION_ROUTINE handler );
++__ASM_GLOBAL_FUNC( call_seh_handler,
++                   "lda $30,-16($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("call_seh_handler")
++                   "stq $19,8($30)\n\t"      /* dispatch */
++                   "bis $31,$20,$27\n\t"     /* handler */
++                   "jsr $26,($27),0\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,16($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("call_seh_handler", "nested_exception_handler", "0") )
++
++
++/**********************************************************************
++ *           call_seh_handlers
++ *
++ * Call the SEH handlers.
++ * CS 5.1.10, 5.1.11 (results of handlers)
++ */
++NTSTATUS call_seh_handlers( EXCEPTION_RECORD *rec, CONTEXT *orig_context )
++{
++    EXCEPTION_REGISTRATION_RECORD *teb_frame = NtCurrentTeb()->Tib.ExceptionList;
++    struct dispatcher_context dispatch;
++    PEXCEPTION_ROUTINE handler;
++    CONTEXT context = *orig_context;
++    ULONG_PTR pc = get_context_pc( orig_context ), next;
++    struct unwind_frame frame;
++    ULONG_PTR nested_frame = 0;
++    BOOLEAN in_function;
++    DWORD res;
++
++    dispatch.ContextRecord = &context;
++    dispatch.TargetPc = 0;
++
++    for (;;)
++    {
++        next = virtual_unwind( pc, &dispatch, &context, &frame, &handler );
++
++    unwind_done:
++        if (!is_valid_frame( dispatch.EstablisherFrame ))
++        {
++            ERR( "invalid frame %lx (%p-%p)\n", dispatch.EstablisherFrame,
++                 NtCurrentTeb()->Tib.StackLimit, NtCurrentTeb()->Tib.StackBase );
++            rec->ExceptionFlags |= EXCEPTION_STACK_INVALID;
++            break;
++        }
++
++        if (handler)
++        {
++            TRACE( "calling handler %p (rec=%p, frame=%lx context=%p, dispatch=%p)\n",
++                   handler, rec, dispatch.EstablisherFrame, orig_context, &dispatch );
++            res = call_seh_handler( rec, dispatch.EstablisherFrame, orig_context, &dispatch, handler );
++            /* CS 5.1.10: the next handlers get the flags as they were before this one changed them. A C++ handler can unwind
++             * with this record and leave its flags set when a catch block throws the exception again. */
++            rec->ExceptionFlags &= ~(EXCEPTION_UNWIND | EXCEPTION_TARGET_UNWIND | EXCEPTION_COLLIDED_UNWIND);
++            TRACE( "handler at %p returned %lu\n", handler, res );
++            if (nested_frame == frame.virtual)
++            {
++                rec->ExceptionFlags &= ~EXCEPTION_NESTED_CALL;
++                nested_frame = 0;
++            }
++
++            switch (res)
++            {
++            case ExceptionContinueExecution:
++                if (rec->ExceptionFlags & EXCEPTION_NONCONTINUABLE) return STATUS_NONCONTINUABLE_EXCEPTION;
++                return STATUS_SUCCESS;
++            case ExceptionContinueSearch:
++                break;
++            case ExceptionNestedException:
++                rec->ExceptionFlags |= EXCEPTION_NESTED_CALL;
++                if (dispatch.EstablisherFrame > nested_frame) nested_frame = dispatch.EstablisherFrame;
++                TRACE( "nested exception\n" );
++                break;
++            case ExceptionCollidedUnwind:
++                pc = dispatch.ControlPc;
++                next = unwind_function( pc, RtlLookupFunctionEntry( pc ), &context, &in_function, &frame, NULL );
++                handler = in_function ? get_language_handler( dispatch.FunctionEntry ) : NULL;
++                goto unwind_done;
++            default:
++                return STATUS_INVALID_DISPOSITION;
++            }
++        }
++        /* hack: call wine handlers registered in the tib list */
++        else while (is_valid_frame( (ULONG_PTR)teb_frame ) && (ULONG_PTR)teb_frame < (ULONG_PTR)context.IntSp)
++        {
++            TRACE( "calling TEB handler %p (rec=%p frame=%p context=%p dispatch=%p) sp=%I64x\n",
++                   teb_frame->Handler, rec, teb_frame, orig_context, &dispatch, context.IntSp );
++            res = call_seh_handler( rec, (ULONG_PTR)teb_frame, orig_context,
++                                    &dispatch, (PEXCEPTION_ROUTINE)teb_frame->Handler );
++            TRACE( "TEB handler at %p returned %lu\n", teb_frame->Handler, res );
++
++            switch (res)
++            {
++            case ExceptionContinueExecution:
++                if (rec->ExceptionFlags & EXCEPTION_NONCONTINUABLE) return STATUS_NONCONTINUABLE_EXCEPTION;
++                return STATUS_SUCCESS;
++            case ExceptionContinueSearch:
++                break;
++            case ExceptionNestedException:
++                rec->ExceptionFlags |= EXCEPTION_NESTED_CALL;
++                TRACE( "nested exception\n" );
++                break;
++            case ExceptionCollidedUnwind:
++                pc = dispatch.ControlPc;
++                next = unwind_function( pc, RtlLookupFunctionEntry( pc ), &context, &in_function, &frame, NULL );
++                handler = in_function ? get_language_handler( dispatch.FunctionEntry ) : NULL;
++                teb_frame = teb_frame->Prev;
++                goto unwind_done;
++            default:
++                return STATUS_INVALID_DISPOSITION;
++            }
++            teb_frame = teb_frame->Prev;
++        }
++
++        if (is_last_frame( pc, next, &frame, &context )) break;
++        pc = next;
++    }
++    return STATUS_UNHANDLED_EXCEPTION;
++}
++
++
++/* CS 7.3: fake prologue describing a full context stored at the stack pointer.
++ * The return address is stored twice to mark the program counter as exact. */
++#define CONTEXT_PROLOGUE \
++    "stq $30,0x1f0($30)\n\t" \
++    "stq $26,0x1d0($30)\n\t" \
++    "stq $26,0x210($30)\n\t" \
++    "stt $f2,0x010($30)\n\t" \
++    "stt $f3,0x018($30)\n\t" \
++    "stt $f4,0x020($30)\n\t" \
++    "stt $f5,0x028($30)\n\t" \
++    "stt $f6,0x030($30)\n\t" \
++    "stt $f7,0x038($30)\n\t" \
++    "stt $f8,0x040($30)\n\t" \
++    "stt $f9,0x048($30)\n\t" \
++    "stq $0,0x100($30)\n\t" \
++    "stq $1,0x108($30)\n\t" \
++    "stq $2,0x110($30)\n\t" \
++    "stq $3,0x118($30)\n\t" \
++    "stq $4,0x120($30)\n\t" \
++    "stq $5,0x128($30)\n\t" \
++    "stq $6,0x130($30)\n\t" \
++    "stq $7,0x138($30)\n\t" \
++    "stq $8,0x140($30)\n\t" \
++    "stq $9,0x148($30)\n\t" \
++    "stq $10,0x150($30)\n\t" \
++    "stq $11,0x158($30)\n\t" \
++    "stq $12,0x160($30)\n\t" \
++    "stq $13,0x168($30)\n\t" \
++    "stq $14,0x170($30)\n\t" \
++    "stq $15,0x178($30)\n\t" \
++    "stq $16,0x180($30)\n\t" \
++    "stq $17,0x188($30)\n\t" \
++    "stq $18,0x190($30)\n\t" \
++    "stq $19,0x198($30)\n\t" \
++    "stq $20,0x1a0($30)\n\t" \
++    "stq $21,0x1a8($30)\n\t" \
++    "stq $22,0x1b0($30)\n\t" \
++    "stq $23,0x1b8($30)\n\t" \
++    "stq $24,0x1c0($30)\n\t" \
++    "stq $25,0x1c8($30)\n\t" \
++    "stq $27,0x1d8($30)\n\t" \
++    "stq $28,0x1e0($30)\n\t" \
++    "stq $29,0x1e8($30)\n"
++
++/* define a dispatcher function with a fake prologue that is located before the entry point */
++#define DISPATCHER_FUNC(name,prologue,code,handler) \
++    __ASM_DEFINE_FUNC( name "_prologue", \
++                       prologue \
++                       __ASM_ALPHA_PROLOGUE_END(name "_prologue") \
++                       __ASM_FUNC_TYPE(name) "\n" \
++                       __ASM_GLOBL(name) "\n\t" \
++                       code \
++                       __ASM_ALPHA_PDATA(name "_prologue", handler, "0") )
++
++/*******************************************************************
++ *		KiUserExceptionDispatcher (NTDLL.@)
++ *
++ * On entry a0 = record, a1 = context. The stack contains the record (0x00) and the context (0x50).
++ */
++DISPATCHER_FUNC( "KiUserExceptionDispatcher",
++                 CONTEXT_PROLOGUE
++                 "\tlda $30,-0x50($30)\n",
++                 "bsr $26,dispatch_exception\n\t"
++                 "call_pal 0x80\n", "0" )
++
++
++/*******************************************************************
++ *		KiUserApcDispatcher (NTDLL.@)
++ *
++ * On entry a0 = function, a1-a3 = its arguments, sp = context.
++ */
++DISPATCHER_FUNC( "KiUserApcDispatcher", CONTEXT_PROLOGUE,
++                 "bis $31,$16,$27\n\t"
++                 "bis $31,$17,$16\n\t"
++                 "bis $31,$18,$17\n\t"
++                 "bis $31,$19,$18\n\t"
++                 "jsr $26,($27),0\n\t"
++                 "bis $31,$30,$16\n\t"        /* context */
++                 "lda $17,1($31)\n\t"         /* alertable */
++                 "bsr $26,NtContinue\n\t"
++                 "call_pal 0x80\n", "0" )
++
++
++/*******************************************************************
++ *		KiUserCallbackDispatcher (NTDLL.@)
++ *
++ * On entry a0 = id, a1 = args, a2 = len. The stack contains the ra (0x00) and sp (0x08) of the interrupted code.
++ */
++DISPATCHER_FUNC( "KiUserCallbackDispatcher",
++                 "stq $30,0x08($30)\n\t"
++                 "stq $26,0x00($30)\n",
++                 "call_pal 0xab\n\t"          /* NtCurrentTeb() */
++                 "ldl $1,0x30($0)\n\t"        /* peb */
++                 "ldl $1,0x2c($1)\n\t"        /* peb->KernelCallbackTable */
++                 "s4addq $16,$1,$1\n\t"
++                 "ldl $27,0($1)\n\t"
++                 "bis $31,$17,$16\n\t"        /* args */
++                 "bis $31,$18,$17\n\t"        /* len */
++                 "jsr $26,($27),0\n"
++                 ".globl KiUserCallbackDispatcherReturn\n"
++                 "KiUserCallbackDispatcherReturn:\n\t"
++                 "bis $31,$0,$18\n\t"         /* status */
++                 "bis $31,$31,$17\n\t"        /* ret_len */
++                 "bis $31,$31,$16\n\t"        /* ret_ptr */
++                 "bsr $26,NtCallbackReturn\n\t"
++                 "bis $31,$0,$16\n\t"
++                 "bsr $26,RtlRaiseStatus\n\t"
++                 "call_pal 0x80\n", "user_callback_handler" )
++
++
++/**********************************************************************
++ *           consolidate_callback
++ *
++ * Wrapper function to call a consolidate callback from a fake frame.
++ * The fake prologue describes the target context, so that all frames that
++ * were already unwound are skipped if the callback raises an exception
++ * or unwinds the stack. The callback returns the address to continue at.
++ */
++void WINAPI DECLSPEC_NORETURN consolidate_callback( CONTEXT *context, void *(CALLBACK *callback)(EXCEPTION_RECORD *),
++                                                    EXCEPTION_RECORD *rec );
++DISPATCHER_FUNC( "consolidate_callback", CONTEXT_PROLOGUE,
++                 "lda $30,-0x230($30)\n\t"
++                 "lda $19,0x230($31)\n"
++                 ".L_consolidate_copy:\n\t"
++                 "subq $19,8,$19\n\t"
++                 "addq $16,$19,$20\n\t"
++                 "addq $30,$19,$21\n\t"
++                 "ldq $20,0($20)\n\t"
++                 "stq $20,0($21)\n\t"
++                 "bgt $19,.L_consolidate_copy\n\t"
++                 "bis $31,$17,$27\n\t"
++                 "bis $31,$18,$16\n\t"
++                 "jsr $26,($27),0\n\t"
++                 "stq $0,0x210($30)\n\t"          /* context->Fir */
++                 "bis $31,$30,$16\n\t"
++                 "bis $31,$31,$17\n\t"
++                 "bsr $26,NtContinue\n\t"
++                 "call_pal 0x80\n", "0" )
++
++
++/*******************************************************************
++ *              RtlRestoreContext (NTDLL.@)
++ */
++void CDECL RtlRestoreContext( CONTEXT *context, EXCEPTION_RECORD *rec )
++{
++    EXCEPTION_REGISTRATION_RECORD *teb_frame = NtCurrentTeb()->Tib.ExceptionList;
++
++    if (rec && rec->ExceptionCode == STATUS_UNWIND_CONSOLIDATE && rec->NumberParameters >= 1)
++    {
++        void * (CALLBACK *consolidate)(EXCEPTION_RECORD *) = (void *)rec->ExceptionInformation[0];
++        TRACE( "calling consolidate callback %p (rec=%p)\n", consolidate, rec );
++        consolidate_callback( context, consolidate, rec );
++    }
++
++    /* hack: remove no longer accessible TEB frames */
++    while (is_valid_frame( (ULONG_PTR)teb_frame ) && (ULONG_PTR)teb_frame < (ULONG_PTR)context->IntSp)
++    {
++        TRACE( "removing TEB frame: %p\n", teb_frame );
++        teb_frame = __wine_pop_frame( teb_frame );
++    }
++
++    TRACE( "returning to %I64x stack %I64x\n", context->Fir, context->IntSp );
++    NtContinue( context, FALSE );
++}
++
++
++/**********************************************************************
++ *           is_target_frame
++ *
++ * A frame that restores a full context (exception dispatcher, consolidate callback) has the same
++ * stack pointer as the function that it returns to. It must not be mistaken for that function.
++ */
++static BOOL is_target_frame( ULONG_PTR end_frame, BOOL real, const struct unwind_frame *frame, const CONTEXT *next )
++{
++    if (!end_frame || (real ? frame->real : frame->virtual) != end_frame) return FALSE;
++    return !real || (ULONG_PTR)next->IntSp != end_frame;
++}
++
++
++/***********************************************************************
++ *           unwind_frames
++ *
++ * Common code for RtlUnwind and RtlUnwindRfp; real selects the kind of frame that end_frame is compared to.
++ * CS 5.2.4: the return value is passed on in v0. An unwind without target ends in NtRaiseException.
++ */
++static void unwind_frames( ULONG_PTR end_frame, BOOL real, void *target_ip,
++                           EXCEPTION_RECORD *rec, void *retval )
++{
++    EXCEPTION_REGISTRATION_RECORD *teb_frame = NtCurrentTeb()->Tib.ExceptionList;
++    EXCEPTION_RECORD record;
++    struct dispatcher_context dispatch;
++    PEXCEPTION_ROUTINE handler;
++    CONTEXT context, new_context;
++    struct unwind_frame frame;
++    ULONG_PTR pc, next;
++    BOOLEAN in_function;
++    DWORD i, res;
++
++    RtlCaptureContext( &context );
++    pc = context.Fir - 4;
++    new_context = context;
++
++    /* build an exception record, if we do not have one */
++    if (!rec)
++    {
++        record.ExceptionCode    = STATUS_UNWIND;
++        record.ExceptionFlags   = 0;
++        record.ExceptionRecord  = NULL;
++        record.ExceptionAddress = (void *)(ULONG_PTR)context.Fir;
++        record.NumberParameters = 0;
++        /* a handler in the target frame can use the first parameter without looking at the number. This is in no public
++         * document; it belongs to the rule about the parameter of an unwind, see init_unwind_record in compiler_alpha.c */
++        record.ExceptionInformation[0] = 0;
++        rec = &record;
++    }
++
++    rec->ExceptionFlags |= EXCEPTION_UNWINDING | (end_frame ? 0 : EXCEPTION_EXIT_UNWIND);
++
++    TRACE( "code=%lx flags=%lx end_frame=%Ix target_ip=%p\n",
++           rec->ExceptionCode, rec->ExceptionFlags, end_frame, target_ip );
++    for (i = 0; i < min( EXCEPTION_MAXIMUM_PARAMETERS, rec->NumberParameters ); i++)
++        TRACE( " info[%ld]=%08Ix\n", i, rec->ExceptionInformation[i] );
++    TRACE_CONTEXT( &context );
++
++    dispatch.ContextRecord = &context;
++    dispatch.TargetPc = (ULONG_PTR)target_ip;
++
++    for (;;)
++    {
++        next = virtual_unwind( pc, &dispatch, &new_context, &frame, &handler );
++
++    unwind_done:
++        if (!is_valid_frame( dispatch.EstablisherFrame ))
++        {
++            ERR( "invalid frame %lx (%p-%p)\n", dispatch.EstablisherFrame,
++                 NtCurrentTeb()->Tib.StackLimit, NtCurrentTeb()->Tib.StackBase );
++            rec->ExceptionFlags |= EXCEPTION_STACK_INVALID;
++            break;
++        }
++
++        if (handler)
++        {
++            if (end_frame && (real ? frame.real : frame.virtual) > end_frame)
++            {
++                ERR( "invalid end frame %Ix/%Ix\n", real ? frame.real : frame.virtual, end_frame );
++                raise_status( STATUS_INVALID_UNWIND_TARGET, rec );
++            }
++            if (is_target_frame( end_frame, real, &frame, &new_context ))
++                rec->ExceptionFlags |= EXCEPTION_TARGET_UNWIND;
++
++            TRACE( "calling handler %p (rec=%p, frame=0x%lx context=%p, dispatch=%p)\n",
++                   handler, rec, dispatch.EstablisherFrame, dispatch.ContextRecord, &dispatch );
++            res = call_unwind_handler( rec, dispatch.EstablisherFrame, dispatch.ContextRecord,
++                                       &dispatch, handler );
++            TRACE( "handler %p returned %lx\n", handler, res );
++
++            switch (res)
++            {
++            case ExceptionContinueSearch:
++                rec->ExceptionFlags &= ~EXCEPTION_COLLIDED_UNWIND;
++                break;
++            case ExceptionCollidedUnwind:
++                new_context = context;
++                pc = dispatch.ControlPc;
++                next = unwind_function( pc, RtlLookupFunctionEntry( pc ), &new_context, &in_function, &frame, NULL );
++                handler = in_function ? get_language_handler( dispatch.FunctionEntry ) : NULL;
++                rec->ExceptionFlags |= EXCEPTION_COLLIDED_UNWIND;
++                goto unwind_done;
++            default:
++                raise_status( STATUS_INVALID_DISPOSITION, rec );
++                break;
++            }
++        }
++        else  /* hack: call builtin handlers registered in the tib list */
++        {
++            ULONG_PTR last_frame = new_context.IntSp;
++            if (end_frame && end_frame < last_frame) last_frame = end_frame;
++
++            while (is_valid_frame( (ULONG_PTR)teb_frame ) && (ULONG_PTR)teb_frame < last_frame)
++            {
++                TRACE( "calling TEB handler %p (rec=%p, frame=%p context=%p, dispatch=%p)\n",
++                       teb_frame->Handler, rec, teb_frame, dispatch.ContextRecord, &dispatch );
++                res = call_unwind_handler( rec, (ULONG_PTR)teb_frame, dispatch.ContextRecord, &dispatch,
++                                           (PEXCEPTION_ROUTINE)teb_frame->Handler );
++                TRACE( "handler at %p returned %lu\n", teb_frame->Handler, res );
++                teb_frame = __wine_pop_frame( teb_frame );
++
++                switch (res)
++                {
++                case ExceptionContinueSearch:
++                    rec->ExceptionFlags &= ~EXCEPTION_COLLIDED_UNWIND;
++                    break;
++                case ExceptionCollidedUnwind:
++                    new_context = context;
++                    pc = dispatch.ControlPc;
++                    next = unwind_function( pc, RtlLookupFunctionEntry( pc ), &new_context, &in_function, &frame, NULL );
++                    handler = in_function ? get_language_handler( dispatch.FunctionEntry ) : NULL;
++                    rec->ExceptionFlags |= EXCEPTION_COLLIDED_UNWIND;
++                    goto unwind_done;
++                default:
++                    raise_status( STATUS_INVALID_DISPOSITION, rec );
++                    break;
++                }
++            }
++            if ((ULONG_PTR)teb_frame == last_frame && last_frame < (ULONG_PTR)new_context.IntSp) break;
++        }
++
++        if (is_target_frame( end_frame, real, &frame, &new_context )) break;
++        if (is_last_frame( pc, next, &frame, &new_context ))
++        {
++            if (!end_frame) NtRaiseException( rec, &context, FALSE );
++            break;
++        }
++        context = new_context;
++        pc = next;
++    }
++
++    context.Fir   = (LONG_PTR)target_ip;
++    context.IntV0 = (LONG_PTR)retval;
++    RtlRestoreContext( &context, rec );
++}
++
++
++/***********************************************************************
++ *            RtlUnwind  (NTDLL.@)
++ */
++void WINAPI RtlUnwind( void *frame, void *target_ip, EXCEPTION_RECORD *rec, void *retval )
++{
++    unwind_frames( (ULONG_PTR)frame, FALSE, target_ip, rec, retval );
++}
++
++
++/***********************************************************************
++ *            RtlUnwindRfp  (NTDLL.@)
++ */
++void WINAPI RtlUnwindRfp( void *frame, void *target_ip, EXCEPTION_RECORD *rec, void *retval )
++{
++    unwind_frames( (ULONG_PTR)frame, TRUE, target_ip, rec, retval );
++}
++
++
++/*******************************************************************
++ *		_local_unwind (NTDLL.@)
++ */
++void WINAPI _local_unwind( void *frame, void *target_ip )
++{
++    RtlUnwind( frame, target_ip, NULL, NULL );
++}
++
++
++/*******************************************************************
++ *		__C_specific_handler (NTDLL.@)
++ *
++ * Handler for functions that have a scope table, the same as on other processors.
++ */
++EXCEPTION_DISPOSITION WINAPI __C_specific_handler( EXCEPTION_RECORD *rec, void *frame,
++                                                   CONTEXT *context, DISPATCHER_CONTEXT *context_ptr )
++{
++    struct dispatcher_context *dispatch = (struct dispatcher_context *)context_ptr;
++    const SCOPE_TABLE *table = (const SCOPE_TABLE *)get_primary_function( dispatch->FunctionEntry )->HandlerData;
++    const DWORD pc = dispatch->ControlPc;
++    unsigned int i;
++
++    TRACE( "%p %p %p %p pc %lx\n", rec, frame, context, dispatch, pc );
++
++    if (rec->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND))
++    {
++        for (i = dispatch->ScopeIndex; i < table->Count; i++)
++        {
++            PTERMINATION_HANDLER handler = (PTERMINATION_HANDLER)table->ScopeRecord[i].HandlerAddress;
++
++            if (pc < table->ScopeRecord[i].BeginAddress) continue;
++            if (pc >= table->ScopeRecord[i].EndAddress) continue;
++            if (table->ScopeRecord[i].JumpTarget)
++            {
++                if (dispatch->TargetPc == table->ScopeRecord[i].JumpTarget) break;
++                continue;
++            }
++            if ((rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND) &&
++                dispatch->TargetPc >= table->ScopeRecord[i].BeginAddress &&
++                dispatch->TargetPc < table->ScopeRecord[i].EndAddress) break;
++
++            dispatch->ScopeIndex = i + 1;
++            TRACE( "scope %u calling __finally %p frame %p\n", i, handler, frame );
++            handler( TRUE, (DWORD)frame );
++        }
++    }
++    else
++    {
++        for (i = dispatch->ScopeIndex; i < table->Count; i++)
++        {
++            if (pc < table->ScopeRecord[i].BeginAddress) continue;
++            if (pc >= table->ScopeRecord[i].EndAddress) continue;
++            if (!table->ScopeRecord[i].JumpTarget) continue;
++
++            if (table->ScopeRecord[i].HandlerAddress != EXCEPTION_EXECUTE_HANDLER)
++            {
++                PEXCEPTION_FILTER filter = (PEXCEPTION_FILTER)table->ScopeRecord[i].HandlerAddress;
++                EXCEPTION_POINTERS ptrs = { rec, context };
++                LONG res;
++
++                TRACE( "scope %u calling filter %p ptrs %p frame %p\n", i, filter, &ptrs, frame );
++                res = filter( &ptrs, (DWORD)frame );
++                if (res == EXCEPTION_CONTINUE_SEARCH) continue;
++                if (res == EXCEPTION_CONTINUE_EXECUTION) return ExceptionContinueExecution;
++            }
++            TRACE( "unwinding to target %lx\n", table->ScopeRecord[i].JumpTarget );
++            RtlUnwind( frame, (void *)table->ScopeRecord[i].JumpTarget, rec, ULongToPtr(rec->ExceptionCode) );
++        }
++    }
++    return ExceptionContinueSearch;
++}
++
++
++/*************************************************************************
++ *		RtlGetNativeSystemInformation (NTDLL.@)
++ */
++NTSTATUS WINAPI RtlGetNativeSystemInformation( SYSTEM_INFORMATION_CLASS class,
++                                               void *info, ULONG size, ULONG *ret_size )
++{
++    return NtWow64GetNativeSystemInformation( class, info, size, ret_size );
++}
++
++
++/***********************************************************************
++ *           RtlIsProcessorFeaturePresent [NTDLL.@]
++ */
++BOOLEAN WINAPI RtlIsProcessorFeaturePresent( UINT feature )
++{
++    return NtWow64IsProcessorFeaturePresent( feature );
++}
++
++
++/*************************************************************************
++ *		RtlWalkFrameChain (NTDLL.@)
++ */
++ULONG WINAPI RtlWalkFrameChain( void **buffer, ULONG count, ULONG flags )
++{
++    struct unwind_frame frame;
++    ULONG_PTR pc, next;
++    CONTEXT context;
++    BOOLEAN in_function;
++    ULONG i, skip = flags >> 8, num_entries = 0;
++
++    RtlCaptureContext( &context );
++    pc = context.Fir - 4;
++
++    for (i = 0; i < count; i++)
++    {
++        next = unwind_function( pc, RtlLookupFunctionEntry( pc ), &context, &in_function, &frame, NULL );
++        if (!is_valid_frame( frame.virtual )) break;
++        if (is_last_frame( pc, next, &frame, &context )) break;
++        if (i >= skip) buffer[num_entries++] = (void *)(next + 4);
++        pc = next;
++    }
++    return num_entries;
++}
++
++
++/***********************************************************************
++ *		RtlRaiseException (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( RtlRaiseException,
++                   "lda $30,-0x240($30)\n\t"      /* sizeof(CONTEXT) + 0x10 */
++                   "stq $26,0x230($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("RtlRaiseException")
++                   "stq $16,0x238($30)\n\t"
++                   "bis $31,$30,$16\n\t"          /* context */
++                   "bsr $26,RtlCaptureContext\n\t"
++                   "ldq $16,0x238($30)\n\t"       /* rec */
++                   "ldq $26,0x230($30)\n\t"
++                   "stq $16,0x180($30)\n\t"       /* context->IntA0 */
++                   "stq $26,0x1d0($30)\n\t"       /* context->IntRa */
++                   "stq $26,0x210($30)\n\t"       /* context->Fir */
++                   "stl $26,0x0c($16)\n\t"        /* rec->ExceptionAddress */
++                   "lda $1,0x240($30)\n\t"
++                   "stq $1,0x1f0($30)\n\t"        /* context->IntSp */
++                   "ldl $1,0x21c($30)\n\t"        /* context->ContextFlags */
++                   "ldah $2,0x2000($31)\n\t"      /* CONTEXT_UNWOUND_TO_CALL, only used inside of Wine */
++                   "bis $1,$2,$1\n\t"
++                   "stl $1,0x21c($30)\n\t"
++                   "bis $31,$30,$17\n\t"          /* context */
++                   "call_pal 0xab\n\t"            /* NtCurrentTeb() */
++                   "ldl $1,0x30($0)\n\t"          /* peb */
++                   "ldbu $1,2($1)\n\t"           /* peb->BeingDebugged */
++                   "bne $1,1f\n\t"
++                   "bsr $26,dispatch_exception\n"
++                   "1:\tlda $18,1($31)\n\t"
++                   "bsr $26,NtRaiseException\n\t"
++                   "bis $31,$0,$16\n\t"
++                   "bsr $26,RtlRaiseStatus\n\t"
++                   "call_pal 0x80\n"
++                   __ASM_ALPHA_PDATA("RtlRaiseException", "0", "0") )
++
++
++/***********************************************************************
++ *           RtlUserThreadStart (NTDLL.@)
++ *
++ * CS 7.4: a thread function can return, its result ends the thread.
++ */
++__ASM_GLOBAL_FUNC( RtlUserThreadStart,
++                   "lda $30,-16($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("RtlUserThreadStart")
++                   "bis $31,$17,$18\n\t"
++                   "bis $31,$16,$17\n\t"
++                   "bis $31,$31,$16\n\t"
++                   "ldah $27,%hi(pBaseThreadInitThunk)($31)\n\t"
++                   "ldl $27,%lo(pBaseThreadInitThunk)($27)\n\t"
++                   "jsr $26,($27),0\n\t"
++                   "call_pal 0x80\n"
++                   __ASM_ALPHA_PDATA("RtlUserThreadStart", "call_unhandled_exception_handler", "0") )
++
++
++/******************************************************************
++ *		LdrInitializeThunk (NTDLL.@)
++ */
++void WINAPI LdrInitializeThunk( CONTEXT *context, ULONG_PTR unk2, ULONG_PTR unk3, ULONG_PTR unk4 )
++{
++    HMODULE module = NtCurrentTeb()->Peb->ImageBaseAddress;
++    IMAGE_NT_HEADERS *nt = RtlImageNtHeader( module );
++
++    /* PE, data directory 8: the global pointer belongs to the main executable.
++     * The functions called by loader_init need it too. */
++    if (nt && nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_GLOBALPTR].VirtualAddress)
++    {
++        LONG gp = (LONG_PTR)module +
++            nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_GLOBALPTR].VirtualAddress;
++        context->IntGp = gp;
++        __asm__ __volatile__( "addl %0,$31,$29" : : "r" (gp) );
++    }
++
++    loader_init( context, (void **)&context->IntA0 );
++    TRACE_(relay)( "\1Starting thread proc %p (arg=%p)\n", (void *)(ULONG_PTR)context->IntA0,
++                   (void *)(ULONG_PTR)context->IntA1 );
++    NtContinue( context, TRUE );
++}
++
++/***********************************************************************
++ *           process_breakpoint
++ */
++/* ARM F.4.1.7.6: the address of a breakpoint exception is the breakpoint itself */
++static EXCEPTION_DISPOSITION WINAPI __attribute__((used)) process_breakpoint_handler( EXCEPTION_RECORD *rec, void *frame,
++                                                                                      CONTEXT *context, void *dispatch )
++{
++    context->Fir += 4;
++    return ExceptionContinueExecution;
++}
++
++__ASM_GLOBAL_FUNC( process_breakpoint,
++                   __ASM_ALPHA_PROLOGUE_END("process_breakpoint")
++                   "call_pal 0x80\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("process_breakpoint", "process_breakpoint_handler", "0") )
++
++/***********************************************************************
++ *		DbgUiRemoteBreakin   (NTDLL.@)
++ */
++void WINAPI DbgUiRemoteBreakin( void *arg )
++{
++    if (NtCurrentTeb()->Peb->BeingDebugged)
++    {
++        __TRY
++        {
++            DbgBreakPoint();
++        }
++        __EXCEPT_ALL
++        {
++        }
++        __ENDTRY
++    }
++    RtlExitUserThread( STATUS_SUCCESS );
++}
++
++/**********************************************************************
++ *              DbgBreakPoint   (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( DbgBreakPoint, "call_pal 0x80\n\tret $31,($26),1" );
++
++/**********************************************************************
++ *              DbgUserBreakPoint   (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( DbgUserBreakPoint, "call_pal 0x80\n\tret $31,($26),1" );
++
++#endif  /* __alpha__ */
+diff --git a/dlls/ntdll/thread.c b/dlls/ntdll/thread.c
+index 1c25c8f..800a28b 100644
+--- a/dlls/ntdll/thread.c
++++ b/dlls/ntdll/thread.c
+@@ -306,6 +306,11 @@ NTSTATUS WINAPI RtlCreateUserThread( HANDLE process, SECURITY_DESCRIPTOR *descr,
+ NTSTATUS WINAPI RtlCreateUserStack( SIZE_T commit, SIZE_T reserve, ULONG zero_bits,
+                                     SIZE_T commit_align, SIZE_T reserve_align, INITIAL_TEB *stack )
+ {
++#ifdef __alpha__
++    const SIZE_T page = 0x2000;  /* see get_wow_page_size() in unix/virtual.c */
++#else
++    const SIZE_T page = page_size;
++#endif
+     PROCESS_STACK_ALLOCATION_INFORMATION alloc;
+     NTSTATUS status;
+ 
+@@ -336,12 +341,12 @@ NTSTATUS WINAPI RtlCreateUserStack( SIZE_T commit, SIZE_T reserve, ULONG zero_bi
+     if (!status)
+     {
+         void *addr;
+-        SIZE_T size = page_size;
++        SIZE_T size = page;
+ 
+-        addr = (char *)alloc.StackBase + page_size;
++        addr = (char *)alloc.StackBase + page;
+         NtAllocateVirtualMemory( GetCurrentProcess(), &addr, 0, &size, MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD );
+-        addr = (char *)alloc.StackBase + 2 * page_size;
+-        size = reserve - 2 * page_size;
++        addr = (char *)alloc.StackBase + 2 * page;
++        size = reserve - 2 * page;
+         NtAllocateVirtualMemory( GetCurrentProcess(), &addr, 0, &size, MEM_COMMIT, PAGE_READWRITE );
+ 
+         /* note: limit is lower than base since the stack grows down */
+@@ -349,7 +354,7 @@ NTSTATUS WINAPI RtlCreateUserStack( SIZE_T commit, SIZE_T reserve, ULONG zero_bi
+         stack->OldStackLimit = 0;
+         stack->DeallocationStack = alloc.StackBase;
+         stack->StackBase = (char *)alloc.StackBase + reserve;
+-        stack->StackLimit = (char *)alloc.StackBase + 2 * page_size;
++        stack->StackLimit = (char *)alloc.StackBase + 2 * page;
+     }
+     return status;
+ }
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 81b5471..4f5a55e 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -324,7 +324,8 @@ struct thread_data *virtual_alloc_thread_data(void);
+ extern void virtual_free_thread_data( struct thread_data *data );
+ extern NTSTATUS virtual_clear_tls_index( ULONG index );
+ extern NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, ULONG_PTR limit_high,
+-                                            SIZE_T reserve_size, SIZE_T commit_size, BOOL guard_page );
++                                            SIZE_T reserve_size, SIZE_T commit_size, SIZE_T guard_size );
++extern SIZE_T get_wow_page_size(void);
+ extern void virtual_map_user_shared_data(void);
+ extern void virtual_init_user_shared_data(void);
+ extern NTSTATUS virtual_handle_fault( struct thread_data *data, EXCEPTION_RECORD *rec, void *stack );
+diff --git a/dlls/ntdll/unwind.c b/dlls/ntdll/unwind.c
+index d6a301c..ed9fe55 100644
+--- a/dlls/ntdll/unwind.c
++++ b/dlls/ntdll/unwind.c
+@@ -2374,6 +2374,56 @@ BOOLEAN CDECL RtlAddFunctionTable( RUNTIME_FUNCTION *table, DWORD count, ULONG_P
+ #endif  /* __x86_64__ */
+ 
+ 
++/***********************************************************************
++ * Alpha support
++ */
++#ifdef __alpha__
++
++/**********************************************************************
++ *              RtlLookupFunctionEntry   (NTDLL.@)
++ */
++PRUNTIME_FUNCTION WINAPI RtlLookupFunctionEntry( ULONG_PTR pc )
++{
++    RUNTIME_FUNCTION *func;
++    ULONG_PTR base;
++    ULONG size, pos;
++    int min, max;
++
++    if ((func = RtlLookupFunctionTable( pc, &base, &size ))) size /= sizeof(*func);
++    else if (!(func = lookup_dynamic_function_table( pc, &base, &size ))) return NULL;
++
++    min = 0;
++    max = size - 1;
++    while (min <= max)
++    {
++        pos = (min + max) / 2;
++        if (pc < func[pos].BeginAddress) max = pos - 1;
++        else if (pc >= (func[pos].EndAddress & ~3)) min = pos + 1;  /* CS 8.1: the two low bits do not belong to the address */
++        else return func + pos;
++    }
++
++    /* There are libraries whose table is not sorted. Only functions without a frame have no entry, and they can only be
++     * the first frame of a stack, so the search through the whole table is rare. */
++    for (pos = 0; pos < size; pos++)
++        if (pc >= func[pos].BeginAddress && pc < (func[pos].EndAddress & ~3)) return func + pos;
++    return NULL;
++}
++
++
++/**********************************************************************
++ *              RtlAddFunctionTable   (NTDLL.@)
++ */
++BOOLEAN CDECL RtlAddFunctionTable( RUNTIME_FUNCTION *table, DWORD count, ULONG_PTR base )
++{
++    void *ret;
++
++    if (!count) return FALSE;
++    return !RtlAddGrowableFunctionTable( &ret, table, count, 0, table[0].BeginAddress,
++                                         table[count - 1].EndAddress );
++}
++
++#else  /* __alpha__ */
++
+ /***********************************************************************
+  * Generic unwind functions
+  */
+@@ -2399,4 +2449,6 @@ void WINAPI _local_unwind( void *frame, void *target_ip )
+     RtlUnwind( frame, target_ip, NULL, NULL );
+ }
+ 
++#endif  /* __alpha__ */
++
+ #endif  /* !__i386__ */

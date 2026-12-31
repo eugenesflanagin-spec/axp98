@@ -1,0 +1,460 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] Build PE files for Alpha.
+
+configure, winebuild and winegcc: target alpha-windows, import thunks, delay import libraries and relay code.
+---
+ configure.ac             | 31 ++++++++++----
+ tools/tools.h            |  7 +++-
+ tools/winebuild/build.h  |  2 +-
+ tools/winebuild/import.c | 89 ++++++++++++++++++++++++++++++++++++++--
+ tools/winebuild/spec32.c | 44 +++++++++++++++++++-
+ tools/winebuild/utils.c  |  7 ++++
+ tools/winegcc/winegcc.c  |  6 ++-
+ 7 files changed, 168 insertions(+), 18 deletions(-)
+
+diff --git a/configure.ac b/configure.ac
+index 1ff1767..95247b7 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -16,7 +16,7 @@ AC_PREREQ([2.69d],[AC_CONFIG_AUX_DIR(tools)],
+ 
+ dnl **** Command-line arguments ****
+ 
+-AC_ARG_ENABLE(archs, AS_HELP_STRING([--enable-archs={i386,x86_64,arm,aarch64,arm64ec,none}],[enable multiple architectures for PE compilation]))
++AC_ARG_ENABLE(archs, AS_HELP_STRING([--enable-archs={i386,x86_64,arm,aarch64,arm64ec,alpha,none}],[enable multiple architectures for PE compilation]))
+ AC_ARG_ENABLE(win16, AS_HELP_STRING([--disable-win16],[do not include Win16 support]))
+ AC_ARG_ENABLE(win64, AS_HELP_STRING([--enable-win64],[build a Win64 emulator on AMD64 (won't run Win32 binaries)]))
+ AC_ARG_ENABLE(tests, AS_HELP_STRING([--disable-tests],[do not build the regression tests]))
+@@ -170,7 +170,7 @@ case "$host_cpu" in
+   i[[3456789]]86*) HOST_ARCH=i386 ;;
+   x86_64)          HOST_ARCH=x86_64 ;;
+ esac
+-m4_set_add_all([_AC_SUBST_VARS],[HOST_ARCH]m4_foreach([cpu],[aarch64,arm,arm64ec,i386,x86_64],
++m4_set_add_all([_AC_SUBST_VARS],[HOST_ARCH]m4_foreach([cpu],[aarch64,alpha,arm,arm64ec,i386,x86_64],
+                                 [m4_foreach([var],[CC,CXX,CFLAGS,CXXFLAGS,EXTRACFLAGS,EXTRACXXFLAGS,LDFLAGS,DEBUG,TARGET,STRIP,DELAYLOADFLAG],[,cpu[_]var])]))
+ 
+ dnl Some special cases for the Windows platform
+@@ -385,7 +385,7 @@ AS_VAR_SET_IF([enable_archs],
+      for arch
+      do
+          case $arch in
+-           i386|x86_64|arm|aarch64|arm64ec) cross_archs="$cross_archs $arch" ;;
++           i386|x86_64|arm|aarch64|arm64ec|alpha) cross_archs="$cross_archs $arch" ;;
+            no|none) PE_ARCHS=none ;;
+            *) AC_MSG_ERROR([Unknown cross-compilation architecture '$arch']) ;;
+          esac
+@@ -445,6 +445,9 @@ do
+           arm64ec)
+             AC_CHECK_PROGS(arm64ec_CC,[arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-gcc clang],[false])
+             ;;
++          alpha)
++            AC_CHECK_PROGS(alpha_CC,[clang],[false])
++            ;;
+           arm)
+             AC_CHECK_PROGS(arm_CC,[armv7-w64-mingw32-clang armv7-w64-mingw32-gcc clang],[false])
+             ;;
+@@ -510,7 +513,8 @@ do
+     if test -n "$llvm_extra_cflags"
+     then
+         target=$llvm_target
+-        AS_VAR_SET([${wine_arch}_DELAYLOADFLAG],["-Wl,-delayload,"])
++        dnl lld doesn't create delay import thunks for Alpha, use the .delay.a import libraries instead
++        AS_CASE([$wine_arch],[alpha],[],[AS_VAR_SET([${wine_arch}_DELAYLOADFLAG],["-Wl,-delayload,"])])
+         AS_VAR_APPEND([${wine_arch}_EXTRACFLAGS],[" $llvm_extra_cflags"])
+         AS_VAR_APPEND([${wine_arch}_LDFLAGS],[" $llvm_extra_ldflags"])
+         CFLAGS="$CFLAGS $llvm_extra_cflags $llvm_cflags"
+@@ -551,7 +555,8 @@ Please install mingw-w64, clang/llvm-dlltool/lld, or llvm-mingw.])
+     esac
+     WINE_NO_PE_ERROR([test "x$res" = xno],[The $wine_arch PE compiler doesn't support C99.])
+ 
+-    AS_VAR_IF([wine_arch],[i386],[],
++    dnl i386 and alpha don't use SEH directives
++    AS_CASE([$wine_arch],[i386|alpha],[],
+               [AS_VAR_PUSHDEF([wine_cv_seh_support],[ac_cv_${wine_arch}_seh_support])
+                AC_CACHE_CHECK([whether $CC supports SEH directives], wine_cv_seh_support,
+                    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[asm(".text\nac_test:\t.seh_proc ac_test\n\tnop\n\t.seh_stackalloc 16\n\t.seh_endprologue\n\t.seh_endproc");]])],
+@@ -618,9 +623,10 @@ Please install mingw-w64, clang/llvm-dlltool/lld, or llvm-mingw.])
+     WINE_TRY_PE_CFLAGS([-ffp-exception-behavior=maytrap])
+ 
+     dnl clang had broken -fms-hotpatch support before version 18 (https://github.com/llvm/llvm-project/pull/77245)
+-    WINE_TRY_PE_CFLAGS([-fms-hotpatch -DMIN_CLANG_VERSION=18],
+-                       [AS_VAR_APPEND([${wine_arch}_EXTRACFLAGS],[" -fms-hotpatch"])
+-                        AS_VAR_APPEND([${wine_arch}_LDFLAGS],[" -fms-hotpatch"])])
++    AS_VAR_IF([wine_arch],[alpha],[],
++        [WINE_TRY_PE_CFLAGS([-fms-hotpatch -DMIN_CLANG_VERSION=18],
++                           [AS_VAR_APPEND([${wine_arch}_EXTRACFLAGS],[" -fms-hotpatch"])
++                            AS_VAR_APPEND([${wine_arch}_LDFLAGS],[" -fms-hotpatch"])])])
+ 
+     dnl GCC can't handle large files when -Wmisleading-indentation is enabled (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=89549)
+     WINE_TRY_PE_CFLAGS([-flarge-source-files -Wmisleading-indentation],[AS_VAR_APPEND(${wine_arch}_EXTRACFLAGS,[" -Wno-misleading-indentation"])])
+@@ -637,6 +643,12 @@ Please install mingw-w64, clang/llvm-dlltool/lld, or llvm-mingw.])
+               WINE_TRY_PE_CFLAGS([-mlong-double-64])
+               WINE_TRY_PE_CFLAGS([-mcx16])
+               WINE_TRY_PE_CFLAGS([-mcmodel=small]) ;;
++      alpha) dnl byte/word memory instructions are needed for atomic byte stores
++             WINE_TRY_PE_CFLAGS([-Xclang -target-cpu -Xclang ev56])
++             dnl software completion of denormals, infinities and NaNs
++             WINE_TRY_PE_CFLAGS([-mieee])
++             dnl all calling conventions are identical
++             WINE_TRY_PE_CFLAGS([-Wno-ignored-attributes]) ;;
+     esac
+ 
+     dnl Determine debug info format
+@@ -688,7 +700,8 @@ Please install mingw-w64, clang/llvm-dlltool/lld, or llvm-mingw.])
+     WINE_TRY_PE_CFLAGS([-Wdeclaration-after-statement])
+     WINE_TRY_PE_CFLAGS([-Wstrict-prototypes])
+     WINE_TRY_PE_CFLAGS([-Wabsolute-value])
+-    WINE_TRY_PE_CFLAGS([-fasync-exceptions -DMIN_CLANG_VERSION=19], AS_VAR_APPEND([${wine_arch}_EXTRACFLAGS],[" -fasync-exceptions"]))
++    AS_VAR_IF([wine_arch],[alpha],[],
++        [WINE_TRY_PE_CFLAGS([-fasync-exceptions -DMIN_CLANG_VERSION=19], AS_VAR_APPEND([${wine_arch}_EXTRACFLAGS],[" -fasync-exceptions"]))])
+ 
+ done
+ 
+diff --git a/tools/tools.h b/tools/tools.h
+index 69ce404..18364e3 100644
+--- a/tools/tools.h
++++ b/tools/tools.h
+@@ -97,7 +97,7 @@ extern char **environ;
+ #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
+ #endif
+ 
+-enum target_cpu { CPU_i386, CPU_x86_64, CPU_ARM, CPU_ARM64, CPU_ARM64EC };
++enum target_cpu { CPU_i386, CPU_x86_64, CPU_ARM, CPU_ARM64, CPU_ARM64EC, CPU_ALPHA };
+ 
+ struct target
+ {
+@@ -595,6 +595,7 @@ static inline unsigned int get_target_ptr_size( struct target target )
+         [CPU_ARM]       = 4,
+         [CPU_ARM64]     = 8,
+         [CPU_ARM64EC]   = 8,
++        [CPU_ALPHA]     = 4,
+     };
+     return sizes[target.cpu];
+ }
+@@ -617,6 +618,8 @@ static inline void set_target_ptr_size( struct target *target, unsigned int size
+     case CPU_ARM64EC:
+         if (size == 4) target->cpu = CPU_ARM;
+         break;
++    case CPU_ALPHA:
++        break;
+     }
+ }
+ 
+@@ -653,6 +656,7 @@ static inline int get_cpu_from_name( const char *name )
+         { "arm64ec",   CPU_ARM64EC },
+         { "arm64",     CPU_ARM64 },
+         { "arm",       CPU_ARM },
++        { "alpha",     CPU_ALPHA },
+     };
+     unsigned int i;
+ 
+@@ -700,6 +704,7 @@ static inline const char *get_cpu_name( enum target_cpu cpu )
+         [CPU_ARM]     = "arm",
+         [CPU_ARM64]   = "aarch64",
+         [CPU_ARM64EC] = "arm64ec",
++        [CPU_ALPHA]   = "alpha",
+     };
+     return cpu_names[cpu];
+ }
+diff --git a/tools/winebuild/build.h b/tools/winebuild/build.h
+index 644e600..5f51e86 100644
+--- a/tools/winebuild/build.h
++++ b/tools/winebuild/build.h
+@@ -184,7 +184,7 @@ static inline int is_pe(void)
+ #define FLAG_CPU(cpu)  (0x10000 << (cpu))
+ #define FLAG_CPU_MASK  (FLAG_CPU_WIN32 | FLAG_CPU_WIN64)
+ #define FLAG_CPU_WIN64 (FLAG_CPU(CPU_x86_64) | FLAG_CPU(CPU_ARM64) | FLAG_CPU(CPU_ARM64EC))
+-#define FLAG_CPU_WIN32 (FLAG_CPU(CPU_i386) | FLAG_CPU(CPU_ARM))
++#define FLAG_CPU_WIN32 (FLAG_CPU(CPU_i386) | FLAG_CPU(CPU_ARM) | FLAG_CPU(CPU_ALPHA))
+ 
+ #define MAX_ORDINALS  65535
+ 
+diff --git a/tools/winebuild/import.c b/tools/winebuild/import.c
+index 3757468..d0648d7 100644
+--- a/tools/winebuild/import.c
++++ b/tools/winebuild/import.c
+@@ -1103,6 +1103,34 @@ void output_stubs( DLLSPEC *spec )
+             output_cfi( ".cfi_endproc" );
+             output_seh( ".seh_endproc" );
+             break;
++        case CPU_ALPHA:
++            output( "\tlda $sp,-16($sp)\n" );
++            output( "\tstq $ra,0($sp)\n" );
++            output( ".L__wine_stub_prologue_%s:\n", name );
++            output( "\tldah $16,%%hi(.L__wine_spec_file_name)($31)\n" );
++            output( "\tlda $16,%%lo(.L__wine_spec_file_name)($16)\n" );
++            if (exp_name)
++            {
++                output( "\tldah $17,%%hi(.L%s_string)($31)\n", name );
++                output( "\tlda $17,%%lo(.L%s_string)($17)\n", name );
++            }
++            else
++            {
++                output( "\tlda $17,%d($31)\n", (short)odp->ordinal );
++                if (odp->ordinal & 0x8000) output( "\tldah $17,1($17)\n" );
++            }
++            output( "\tbsr $26,%s\n", asm_name("__wine_spec_unimplemented_stub") );
++            output( "\tcall_pal 0x80\n" );
++            output( ".L__wine_stub_end_%s:\n", name );
++            output( "\t.section .pdata,\"dr\"\n" );
++            output( "\t.balign 4\n" );
++            output( "\t.long %s\n", asm_name(name) );
++            output( "\t.long .L__wine_stub_end_%s\n", name );
++            output( "\t.long 0\n" );
++            output( "\t.long 0\n" );
++            output( "\t.long .L__wine_stub_prologue_%s\n", name );
++            output( "\t.text\n" );
++            break;
+         case CPU_ARM:
+             output( "\t.seh_proc %s\n", asm_name(name) );
+             output( "\t.seh_endprologue\n" );
+@@ -1200,6 +1228,7 @@ static const char *get_target_machine(void)
+         [CPU_ARM]     = "arm",
+         [CPU_ARM64]   = "arm64",
+         [CPU_ARM64EC] = "arm64ec",
++        [CPU_ALPHA]   = "alpha",
+     };
+ 
+     return machine_names[target.cpu];
+@@ -1209,8 +1238,10 @@ static const char *get_target_machine(void)
+ void output_static_lib( const char *output_name, struct strarray files, int create )
+ {
+     struct strarray args;
++    /* llvm-lib doesn't support Alpha objects */
++    int use_ar = !create || !is_llvm_pe_target( target ) || target.cpu == CPU_ALPHA;
+ 
+-    if (!create || !is_llvm_pe_target( target ))
++    if (use_ar)
+     {
+         args = find_tool( "ar", NULL );
+         strarray_add( &args, create ? "rc" : "r" );
+@@ -1228,7 +1259,7 @@ void output_static_lib( const char *output_name, struct strarray files, int crea
+     if (create) unlink( output_name );
+     spawn( args );
+ 
+-    if (!is_llvm_pe_target( target ))
++    if (use_ar)
+     {
+         struct strarray ranlib = find_tool( "ranlib", NULL );
+         strarray_add( &ranlib, output_name );
+@@ -1289,6 +1320,10 @@ static void build_dlltool_import_lib( const char *lib_name, DLLSPEC *spec, struc
+             strarray_add( &args, "-m" );
+             strarray_add( &args, "arm64ec" );
+             break;
++        case CPU_ALPHA:
++            strarray_add( &args, "-m" );
++            strarray_add( &args, "alpha" );
++            break;
+         default:
+             break;
+     }
+@@ -1304,8 +1339,8 @@ static void output_import_section( int index, int is_delay )
+         output( "\n\t.section .idata$%d\n", index );
+     else if (index == 5)
+         output( "\n\t.section .data$didat%d\n", index );
+-    else
+-        output( "\n\t.section .rdata$didat%d\n", index );
++    else  /* LLVM doesn't derive the section flags from the name */
++        output( "\n\t.section .rdata$didat%d%s\n", index, target.cpu == CPU_ALPHA ? ",\"dr\"" : "" );
+ }
+ 
+ /* create a Windows-style import library */
+@@ -1410,6 +1445,39 @@ static void build_windows_import_lib( const char *lib_name, DLLSPEC *spec, struc
+             output( "\tbr x16\n" );
+             output( "\t.seh_endproc\n" );
+             break;
++        case CPU_ALPHA:
++            /* $28 points to the import address table entry */
++            output( "\tlda $sp,-112($sp)\n" );
++            output( "\tstq $ra,0($sp)\n" );
++            output( ".L__wine_delay_load_prologue:\n" );
++            for (i = 0; i < 6; i++)
++            {
++                output( "\tstt $f%u,%u($sp)\n", 16 + i, 16 + 8 * i );
++                output( "\tstq $%u,%u($sp)\n", 16 + i, 64 + 8 * i );
++            }
++            output( "\tbis $31,$28,$17\n" );
++            output( "\tldah $16,%%hi(%s)($31)\n", asm_name( import_desc ) );
++            output( "\tlda $16,%%lo(%s)($16)\n", asm_name( import_desc ) );
++            output( "\tbsr $ra,__delayLoadHelper2\n" );
++            output( "\tbis $31,$0,$27\n" );
++            for (i = 0; i < 6; i++)
++            {
++                output( "\tldt $f%u,%u($sp)\n", 16 + i, 16 + 8 * i );
++                output( "\tldq $%u,%u($sp)\n", 16 + i, 64 + 8 * i );
++            }
++            output( "\tldq $ra,0($sp)\n" );
++            output( "\tlda $sp,112($sp)\n" );
++            output( "\tjmp $31,($27),0\n" );
++            output( ".L__wine_delay_load_end:\n" );
++            output( "\t.section .pdata,\"dr\"\n" );
++            output( "\t.balign 4\n" );
++            output( "\t.long %s\n", asm_name( delay_load ) );
++            output( "\t.long .L__wine_delay_load_end\n" );
++            output( "\t.long 0\n" );
++            output( "\t.long 0\n" );
++            output( "\t.long .L__wine_delay_load_prologue\n" );
++            output( "\t.text\n" );
++            break;
+         case CPU_ARM64EC:
+             assert( 0 );
+             break;
+@@ -1556,6 +1624,19 @@ static void build_windows_import_lib( const char *lib_name, DLLSPEC *spec, struc
+                     output( "\tb %s\n", asm_name( delay_load ) );
+                 }
+                 break;
++            case CPU_ALPHA:
++                output( "\tldah $28,%%hi(%s)($31)\n", asm_name( imp_name ) );
++                output( "\tldl $27,%%lo(%s)($28)\n", asm_name( imp_name ) );
++                output( "\tjmp $31,($27),0\n" );
++                if (is_delay)
++                {
++                    output( "\n\t.section .text$1,\"xr\"\n" );
++                    output( ".L__wine_delay_import:\n" );
++                    output( "\tldah $28,%%hi(%s)($31)\n", asm_name( imp_name ) );
++                    output( "\tlda $28,%%lo(%s)($28)\n", asm_name( imp_name ) );
++                    output( "\tbr $31,%s\n", asm_name( delay_load ) );
++                }
++                break;
+             case CPU_ARM64EC:
+                 assert( 0 );
+                 break;
+diff --git a/tools/winebuild/spec32.c b/tools/winebuild/spec32.c
+index a9e547b..73c2f49 100644
+--- a/tools/winebuild/spec32.c
++++ b/tools/winebuild/spec32.c
+@@ -33,6 +33,7 @@
+ 
+ #define IMAGE_FILE_MACHINE_UNKNOWN 0
+ #define IMAGE_FILE_MACHINE_I386    0x014c
++#define IMAGE_FILE_MACHINE_ALPHA   0x0184
+ #define IMAGE_FILE_MACHINE_POWERPC 0x01f0
+ #define IMAGE_FILE_MACHINE_AMD64   0x8664
+ #define IMAGE_FILE_MACHINE_ARMNT   0x01c4
+@@ -258,7 +259,7 @@ static void output_relay_debug( struct exports *exports )
+ 
+     output( "\t.text\n" );
+     output( "__wine_spec_relay_entry_points:\n" );
+-    output( "\tnop\n" );  /* to avoid 0 offset */
++    output( "\t%s\n", target.cpu == CPU_ALPHA ? "bis $31,$31,$31" : "nop" );  /* to avoid 0 offset */
+ 
+     for (i = exports->base; i <= exports->limit; i++)
+     {
+@@ -401,6 +402,45 @@ static void output_relay_debug( struct exports *exports )
+             output_seh( ".seh_endproc" );
+             break;
+ 
++        case CPU_ALPHA:
++        {
++            int j;
++
++            /* the frame is laid out so that the integer registers are contiguous with the
++             * stack arguments, and the floating point ones are stored right below them */
++            output( "\t.balign 16\n" );
++            output( "__wine_spec_relay_entry_point_%d:\n", i );
++            output( "\tlda $sp,-112($sp)\n" );
++            output( "\tstq $ra,0($sp)\n" );
++            output( ".L__wine_spec_relay_prologue_%d:\n", i );
++            for (j = 0; j < min( odp->u.func.nb_args, 6 ); j++)
++            {
++                if (is_float_arg( odp, j )) output( "\tstt $f%u,%u($sp)\n", 16 + j, 16 + 8 * j );
++                output( "\tstq $%u,%u($sp)\n", 16 + j, 64 + 8 * j );
++            }
++            output( "\tlda $18,64($sp)\n" );
++            output( "\tlda $17,%d($31)\n", (short)(i - exports->base) );
++            output( "\tldah $17,%d($17)\n",
++                    (short)(odp->u.func.args_str_offset + (((i - exports->base) & 0x8000) ? 1 : 0)) );
++            output( "\tldah $16,%%hi(.L__wine_spec_relay_descr)($31)\n" );
++            output( "\tlda $16,%%lo(.L__wine_spec_relay_descr)($16)\n" );
++            output( "\tldl $27,4($16)\n" );
++            output( "\tjsr $26,($27),0\n" );
++            output( "\tldq $26,0($sp)\n" );
++            output( "\tlda $sp,112($sp)\n" );
++            output( "\tret $31,($26),1\n" );
++            output( ".L__wine_spec_relay_end_%d:\n", i );
++            output( "\t.section .pdata,\"dr\"\n" );
++            output( "\t.balign 4\n" );
++            output( "\t.long __wine_spec_relay_entry_point_%d\n", i );
++            output( "\t.long .L__wine_spec_relay_end_%d\n", i );
++            output( "\t.long 0\n" );
++            output( "\t.long 0\n" );
++            output( "\t.long .L__wine_spec_relay_prologue_%d\n", i );
++            output( "\t.text\n" );
++            break;
++        }
++
+         default:
+             assert(0);
+         }
+@@ -841,6 +881,7 @@ void output_module( DLLSPEC *spec )
+     case CPU_x86_64:  machine = IMAGE_FILE_MACHINE_AMD64; break;
+     case CPU_ARM:     machine = IMAGE_FILE_MACHINE_ARMNT; break;
+     case CPU_ARM64:   machine = IMAGE_FILE_MACHINE_ARM64; break;
++    case CPU_ALPHA:   machine = IMAGE_FILE_MACHINE_ALPHA; break;
+     }
+     output( "\t.short 0x%04x\n",          /* Machine */
+              machine );
+@@ -1260,6 +1301,7 @@ static void output_pe_file( DLLSPEC *spec, const char signature[32] )
+     case CPU_x86_64:  put_word( IMAGE_FILE_MACHINE_AMD64 ); break;
+     case CPU_ARM:     put_word( IMAGE_FILE_MACHINE_ARMNT ); break;
+     case CPU_ARM64:   put_word( IMAGE_FILE_MACHINE_ARM64 ); break;
++    case CPU_ALPHA:   put_word( IMAGE_FILE_MACHINE_ALPHA ); break;
+     }
+     put_word( pe.sec_count );                        /* NumberOfSections */
+     put_dword( hash_filename(spec->file_name) );     /* TimeDateStamp */
+diff --git a/tools/winebuild/utils.c b/tools/winebuild/utils.c
+index ae7a3d8..86f9b17 100644
+--- a/tools/winebuild/utils.c
++++ b/tools/winebuild/utils.c
+@@ -716,6 +716,8 @@ unsigned int get_section_alignment(void)
+     case CPU_ARM64:
+     case CPU_ARM64EC:
+         return 0x10000;
++    case CPU_ALPHA:
++        return 0x2000;
+     default:
+         return 0x1000;
+     }
+@@ -728,6 +730,11 @@ unsigned int get_args_size( const ORDDEF *odp )
+ 
+     for (i = size = 0; i < odp->u.func.nb_args; i++)
+     {
++        if (target.cpu == CPU_ALPHA)  /* all arguments use 64-bit slots */
++        {
++            size += (odp->u.func.args[i] == ARG_INT128) ? 16 : 8;
++            continue;
++        }
+         switch (odp->u.func.args[i])
+         {
+         case ARG_INT64:
+diff --git a/tools/winegcc/winegcc.c b/tools/winegcc/winegcc.c
+index f800c0f..d8cb4d8 100644
+--- a/tools/winegcc/winegcc.c
++++ b/tools/winegcc/winegcc.c
+@@ -863,6 +863,7 @@ static struct strarray get_compat_defines( int gcc_defs )
+             strarray_add(&args, "-D__fastcall=__stdcall");
+             break;
+         case CPU_ARM64EC:
++        case CPU_ALPHA:
+             break;
+         }
+         strarray_add(&args, "-D_stdcall=__stdcall");
+@@ -2033,13 +2034,14 @@ int main(int argc, char **argv)
+     if (output && strendswith( output, ".fake" )) fake_module = true;
+ 
+     if (!section_align)
+-        section_align = (target.cpu == CPU_ARM64 || target.cpu == CPU_ARM64EC) ? "0x10000" : "0x1000";
++        section_align = (target.cpu == CPU_ARM64 || target.cpu == CPU_ARM64EC) ? "0x10000" :
++                        target.cpu == CPU_ALPHA ? "0x2000" : "0x1000";
+ 
+     if (!file_align) file_align = section_align;
+ 
+     if (!is_pe && target.cpu != CPU_i386 && target.cpu != CPU_x86_64)
+         error( "Non-PE builds are not supported on this platform. You need to use something like '--target=%s-windows'.\n",
+-               target.cpu == CPU_ARM ? "arm" : "aarch64" );
++               get_cpu_name( target.cpu ));
+ 
+     if (!subsystem) subsystem = is_gui_app ? "windows" : "console";
+     if (!strcmp( subsystem, "windows" ) || !strcmp( subsystem, "console" ))

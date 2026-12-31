@@ -1,0 +1,2258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 01:37:18 -0500
+Subject: [PATCH] Functions that the Microsoft compiler for Alpha calls.
+
+Most of these rules are in no public document. They were first found by examining existing programs and
+libraries. The comments name the public source of a rule where there is one. The page
+docs/how-the-alpha-rules-were-found.md of axp98 tells how the rules were found and how this code was written.
+---
+ dlls/crtdll/Makefile.in           |    2 +
+ dlls/kernel32/Makefile.in         |    1 +
+ dlls/kernel32/compiler_alpha.c    |   60 ++
+ dlls/kernel32/module.c            |    3 +-
+ dlls/kernelbase/Makefile.in       |    1 +
+ dlls/kernelbase/compiler_alpha.c  |   63 ++
+ dlls/kernelbase/loader.c          |    2 +
+ dlls/msvcr100/Makefile.in         |    2 +
+ dlls/msvcr110/Makefile.in         |    2 +
+ dlls/msvcr120/Makefile.in         |    2 +
+ dlls/msvcr70/Makefile.in          |    2 +
+ dlls/msvcr71/Makefile.in          |    2 +
+ dlls/msvcr80/Makefile.in          |    2 +
+ dlls/msvcr90/Makefile.in          |    2 +
+ dlls/msvcrt/Makefile.in           |    2 +
+ dlls/msvcrt/compiler_alpha.c      |  103 +++
+ dlls/msvcrt/compiler_alpha_math.c |   68 ++
+ dlls/msvcrtd/Makefile.in          |    2 +
+ dlls/ntdll/Makefile.in            |    1 +
+ dlls/ntdll/compiler_alpha.c       |  396 +++++++++++
+ dlls/rpcrt4/Makefile.in           |    1 +
+ dlls/rpcrt4/compiler_alpha.c      |  143 ++++
+ dlls/ucrtbase/Makefile.in         |    2 +
+ libs/winecrt0/Makefile.in         |    1 +
+ libs/winecrt0/alpha.c             | 1099 +++++++++++++++++++++++++++++
+ 25 files changed, 1963 insertions(+), 1 deletion(-)
+ create mode 100644 dlls/kernel32/compiler_alpha.c
+ create mode 100644 dlls/kernelbase/compiler_alpha.c
+ create mode 100644 dlls/msvcrt/compiler_alpha.c
+ create mode 100644 dlls/msvcrt/compiler_alpha_math.c
+ create mode 100644 dlls/ntdll/compiler_alpha.c
+ create mode 100644 dlls/rpcrt4/compiler_alpha.c
+ create mode 100644 libs/winecrt0/alpha.c
+
+diff --git a/dlls/crtdll/Makefile.in b/dlls/crtdll/Makefile.in
+index 7816b58..cb3077f 100644
+--- a/dlls/crtdll/Makefile.in
++++ b/dlls/crtdll/Makefile.in
+@@ -6,6 +6,8 @@ ENABLE_ARCHS = i386 alpha
+ PARENTSRC = ../msvcrt
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	console.c \
+ 	cpp.c \
+ 	ctype.c \
+diff --git a/dlls/kernel32/Makefile.in b/dlls/kernel32/Makefile.in
+index bd42e28..1e4ad03 100644
+--- a/dlls/kernel32/Makefile.in
++++ b/dlls/kernel32/Makefile.in
+@@ -8,6 +8,7 @@ EXTRADLLFLAGS = -nodefaultlibs -Wb,-F,KERNEL32.dll
+ SOURCES = \
+ 	atom.c \
+ 	comm.c \
++	compiler_alpha.c \
+ 	computername.c \
+ 	console.c \
+ 	debugger.c \
+diff --git a/dlls/kernel32/compiler_alpha.c b/dlls/kernel32/compiler_alpha.c
+new file mode 100644
+index 0000000..085f6c7
+--- /dev/null
++++ b/dlls/kernel32/compiler_alpha.c
+@@ -0,0 +1,60 @@
++/*
++ * GetProcAddress for Alpha
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __alpha__
++
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "wine/asm.h"
++
++/***********************************************************************
++ *           GetProcAddress   		(KERNEL32.@)
++ *
++ * get_proc_address( module, function ) of module.c that keeps f16-f21.
++ *
++ * It is the same problem as the one that module.c describes for x86_64: code that loads a function on its first use
++ * saves the integer arguments around this call, but not the floating point ones. That this happens on Alpha too was
++ * found by examining the code for delayed imports in existing programs. See also LoadLibraryA in kernelbase.
++ */
++__ASM_GLOBAL_FUNC( GetProcAddress,
++                   "lda $30,-64($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("GetProcAddress")
++                   "stt $f16,16($30)\n\t"
++                   "stt $f17,24($30)\n\t"
++                   "stt $f18,32($30)\n\t"
++                   "stt $f19,40($30)\n\t"
++                   "stt $f20,48($30)\n\t"
++                   "stt $f21,56($30)\n\t"
++                   "bsr $26,get_proc_address\n\t"
++                   "ldt $f16,16($30)\n\t"
++                   "ldt $f17,24($30)\n\t"
++                   "ldt $f18,32($30)\n\t"
++                   "ldt $f19,40($30)\n\t"
++                   "ldt $f20,48($30)\n\t"
++                   "ldt $f21,56($30)\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,64($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("GetProcAddress", "0", "0") )
++
++#endif /* __alpha__ */
+diff --git a/dlls/kernel32/module.c b/dlls/kernel32/module.c
+index ac88010..7524740 100644
+--- a/dlls/kernel32/module.c
++++ b/dlls/kernel32/module.c
+@@ -193,6 +193,7 @@ BOOL WINAPI GetBinaryTypeW( LPCWSTR name, LPDWORD type )
+             {
+             case IMAGE_FILE_MACHINE_I386:
+             case IMAGE_FILE_MACHINE_ARMNT:
++            case IMAGE_FILE_MACHINE_ALPHA:
+                 *type = SCS_32BIT_BINARY;
+                 return TRUE;
+             case IMAGE_FILE_MACHINE_AMD64:
+@@ -347,7 +348,7 @@ __ASM_GLOBAL_FUNC( GetProcAddress,
+                    __ASM_CFI(".cfi_adjust_cfa_offset -8\n\t")
+                    __ASM_CFI(".cfi_same_value %rbp\n\t")
+                    "ret" )
+-#else /* __x86_64__ */
++#elif !defined(__alpha__)  /* see compiler_alpha.c */
+ 
+ FARPROC WINAPI GetProcAddress( HMODULE module, LPCSTR function )
+ {
+diff --git a/dlls/kernelbase/Makefile.in b/dlls/kernelbase/Makefile.in
+index 6229e27..597461f 100644
+--- a/dlls/kernelbase/Makefile.in
++++ b/dlls/kernelbase/Makefile.in
+@@ -6,6 +6,7 @@ IMPORTS   = uuid ntdll
+ EXTRADLLFLAGS = -nodefaultlibs -nostartfiles
+ 
+ SOURCES = \
++	compiler_alpha.c \
+ 	console.c \
+ 	debug.c \
+ 	file.c \
+diff --git a/dlls/kernelbase/compiler_alpha.c b/dlls/kernelbase/compiler_alpha.c
+new file mode 100644
+index 0000000..dc6ee31
+--- /dev/null
++++ b/dlls/kernelbase/compiler_alpha.c
+@@ -0,0 +1,63 @@
++/*
++ * LoadLibraryA for Alpha
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __alpha__
++
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "wine/asm.h"
++
++/***********************************************************************
++ *	LoadLibraryA   (kernelbase.@)
++ *
++ * LoadLibraryExA( name, 0, 0 ) that keeps f16-f21.
++ *
++ * The code for delayed imports in existing programs calls this function while the arguments of the imported function
++ * are still in their registers, and it saves only the integer ones itself. Found by examining such programs; none is
++ * known that really fails without this. The calling standard doesn't ask for it: f16-f21 are scratch registers.
++ * See also GetProcAddress in kernel32.
++ */
++__ASM_GLOBAL_FUNC( LoadLibraryA,
++                   "lda $30,-64($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("LoadLibraryA")
++                   "stt $f16,16($30)\n\t"
++                   "stt $f17,24($30)\n\t"
++                   "stt $f18,32($30)\n\t"
++                   "stt $f19,40($30)\n\t"
++                   "stt $f20,48($30)\n\t"
++                   "stt $f21,56($30)\n\t"
++                   "bis $31,$31,$17\n\t"     /* file */
++                   "bis $31,$31,$18\n\t"     /* flags */
++                   "bsr $26,LoadLibraryExA\n\t"
++                   "ldt $f16,16($30)\n\t"
++                   "ldt $f17,24($30)\n\t"
++                   "ldt $f18,32($30)\n\t"
++                   "ldt $f19,40($30)\n\t"
++                   "ldt $f20,48($30)\n\t"
++                   "ldt $f21,56($30)\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,64($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("LoadLibraryA", "0", "0") )
++
++#endif /* __alpha__ */
+diff --git a/dlls/kernelbase/loader.c b/dlls/kernelbase/loader.c
+index 6c6f1f3..456b8b1 100644
+--- a/dlls/kernelbase/loader.c
++++ b/dlls/kernelbase/loader.c
+@@ -522,10 +522,12 @@ BOOL WINAPI IsApiSetImplemented( LPCSTR name )
+ /***********************************************************************
+  *	LoadLibraryA   (kernelbase.@)
+  */
++#ifndef __alpha__  /* see compiler_alpha.c */
+ HMODULE WINAPI DECLSPEC_HOTPATCH LoadLibraryA( LPCSTR name )
+ {
+     return LoadLibraryExA( name, 0, 0 );
+ }
++#endif
+ 
+ 
+ /***********************************************************************
+diff --git a/dlls/msvcr100/Makefile.in b/dlls/msvcr100/Makefile.in
+index 2b4e261..8832448 100644
+--- a/dlls/msvcr100/Makefile.in
++++ b/dlls/msvcr100/Makefile.in
+@@ -9,6 +9,8 @@ VER_FILEDESCRIPTION_STR = "Wine CRT library"
+ VER_PRODUCTVERSION      = 10,0,40219,0
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	concurrency.c \
+ 	console.c \
+ 	cpp.c \
+diff --git a/dlls/msvcr110/Makefile.in b/dlls/msvcr110/Makefile.in
+index 913d8bd..250912b 100644
+--- a/dlls/msvcr110/Makefile.in
++++ b/dlls/msvcr110/Makefile.in
+@@ -9,6 +9,8 @@ VER_FILEDESCRIPTION_STR = "Wine CRT library"
+ VER_PRODUCTVERSION      = 11,0,61030,0
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	concurrency.c \
+ 	console.c \
+ 	cpp.c \
+diff --git a/dlls/msvcr120/Makefile.in b/dlls/msvcr120/Makefile.in
+index c8d8b42..8cb0351 100644
+--- a/dlls/msvcr120/Makefile.in
++++ b/dlls/msvcr120/Makefile.in
+@@ -9,6 +9,8 @@ VER_FILEDESCRIPTION_STR = "Wine CRT library"
+ VER_PRODUCTVERSION      = 12,0,40664,0
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	concurrency.c \
+ 	console.c \
+ 	cpp.c \
+diff --git a/dlls/msvcr70/Makefile.in b/dlls/msvcr70/Makefile.in
+index f29e7f2..8cfb5fb 100644
+--- a/dlls/msvcr70/Makefile.in
++++ b/dlls/msvcr70/Makefile.in
+@@ -7,6 +7,8 @@ ENABLE_ARCHS = i386
+ PARENTSRC = ../msvcrt
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	console.c \
+ 	cpp.c \
+ 	crt_gccmain.c \
+diff --git a/dlls/msvcr71/Makefile.in b/dlls/msvcr71/Makefile.in
+index 018bf5a..682689f 100644
+--- a/dlls/msvcr71/Makefile.in
++++ b/dlls/msvcr71/Makefile.in
+@@ -7,6 +7,8 @@ ENABLE_ARCHS = i386
+ PARENTSRC = ../msvcrt
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	console.c \
+ 	cpp.c \
+ 	crt_gccmain.c \
+diff --git a/dlls/msvcr80/Makefile.in b/dlls/msvcr80/Makefile.in
+index 4c0979c..ed56495 100644
+--- a/dlls/msvcr80/Makefile.in
++++ b/dlls/msvcr80/Makefile.in
+@@ -6,6 +6,8 @@ DELAYIMPORTS = advapi32 user32
+ PARENTSRC = ../msvcrt
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	console.c \
+ 	cpp.c \
+ 	crt_gccmain.c \
+diff --git a/dlls/msvcr90/Makefile.in b/dlls/msvcr90/Makefile.in
+index 647661f..856a042 100644
+--- a/dlls/msvcr90/Makefile.in
++++ b/dlls/msvcr90/Makefile.in
+@@ -6,6 +6,8 @@ DELAYIMPORTS = advapi32 user32
+ PARENTSRC = ../msvcrt
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	console.c \
+ 	cpp.c \
+ 	crt_gccmain.c \
+diff --git a/dlls/msvcrt/Makefile.in b/dlls/msvcrt/Makefile.in
+index 40d0787..180bf71 100644
+--- a/dlls/msvcrt/Makefile.in
++++ b/dlls/msvcrt/Makefile.in
+@@ -8,6 +8,8 @@ VER_FILEDESCRIPTION_STR = "Wine CRT library"
+ VER_PRODUCTVERSION      = 7,0,2600,2180
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	concurrency.c \
+ 	console.c \
+ 	cpp.c \
+diff --git a/dlls/msvcrt/compiler_alpha.c b/dlls/msvcrt/compiler_alpha.c
+new file mode 100644
+index 0000000..bbebfcd
+--- /dev/null
++++ b/dlls/msvcrt/compiler_alpha.c
+@@ -0,0 +1,103 @@
++/*
++ * Rules of the Alpha compilers for C++ exception handling
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __alpha__
++
++#include <stdarg.h>
++
++#include "ntstatus.h"
++#include "windef.h"
++#include "winbase.h"
++#include "winternl.h"
++#include "msvcrt.h"
++#include "wine/exception.h"
++#include "wine/debug.h"
++#include "wine/asm.h"
++
++#include "cppexcept.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(seh);
++
++/* Sources that the comments refer to:
++ *   CS        Windows NT for Alpha Calling Standard, version 1.11 (MSDN Library)
++ *   nt31      the public project nt31toolchain, docs/internals.md and its library for C++ exceptions
++ *   observed  found by examining existing programs and libraries, no public document is known
++ * The functions here are the parts of except_alpha.c that depend on such rules. */
++
++
++/*******************************************************************
++ *              call_cxx_funclet
++ *
++ * Call a catch or unwind funclet, a part of a function that is compiled as a separate one. It finds the variables of
++ * the function with the frame pointer in t0 (nt31); a1 contains it too (observed). The result of a catch funclet is
++ * the address to continue at (nt31).
++ * Exceptions in the funclet are unwound through this function, so it has a table entry.
++ */
++__ASM_GLOBAL_FUNC( call_cxx_funclet,
++                   "lda $30,-16($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("call_cxx_funclet")
++                   "addl $17,$31,$17\n\t"    /* frame */
++                   "bis $31,$17,$1\n\t"
++                   "bis $31,$16,$27\n\t"     /* func */
++                   "jsr $26,($27),0\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,16($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("call_cxx_funclet", "0", "0") )
++
++
++/*******************************************************************
++ *              cxx_state_after_catch
++ *
++ * State of a function while one of its catch blocks runs; the argument is the first state of the try block. The catch
++ * block is outside of the try block, so an exception in it must not be caught there again (nt31, handling of catch
++ * blocks for Alpha).
++ */
++int cxx_state_after_catch( const cxx_function_descr *descr, int state )
++{
++    return descr->unwind_table[state].prev;
++}
++
++
++/*********************************************************************
++ *              __CxxEHGoto (MSVCRT.@)
++ *
++ * Leave a catch block and continue in the function that it belongs to. The arguments are the address, the state of the
++ * function at this address, and its real frame (observed).
++ * The unwind ends the catch block on its way. The frame handler of the function takes a STATUS_UNWIND record with one
++ * parameter as the request to go to this state, see _CxxFrameHandler.
++ */
++void CDECL __CxxEHGoto( void *target, int state, void *frame )
++{
++    EXCEPTION_RECORD rec;
++
++    TRACE( "target %p state %d frame %p\n", target, state, frame );
++
++    rec.ExceptionCode    = STATUS_UNWIND;
++    rec.ExceptionFlags   = EXCEPTION_UNWINDING;  /* CS 5.2.4 */
++    rec.ExceptionRecord  = NULL;
++    rec.ExceptionAddress = NULL;
++    rec.NumberParameters = 1;
++    rec.ExceptionInformation[0] = state;
++    RtlUnwindRfp( frame, target, &rec, NULL );
++}
++
++#endif  /* __alpha__ */
+diff --git a/dlls/msvcrt/compiler_alpha_math.c b/dlls/msvcrt/compiler_alpha_math.c
+new file mode 100644
+index 0000000..c1bbf5e
+--- /dev/null
++++ b/dlls/msvcrt/compiler_alpha_math.c
+@@ -0,0 +1,68 @@
++/*
++ * msvcrt math functions that only exist on Alpha
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __alpha__
++
++#include <math.h>
++#include <stdarg.h>
++
++#include "windef.h"
++#include "wine/asm.h"
++
++/* Compiled programs import these two functions. What they do was found by examining programs that call them. */
++
++/*********************************************************************
++ *		__rsqrt (MSVCRT.@)
++ *
++ * 1 / sqrt(x)
++ */
++double CDECL __rsqrt( double x )
++{
++    return 1.0 / sqrt( x );
++}
++
++static void CDECL __attribute__((used)) store_sin_cos( double x, double *s, double *c )
++{
++    *s = sin( x );
++    *c = cos( x );
++}
++
++/*********************************************************************
++ *		sincos (MSVCRT.@)
++ *
++ * Returns sin(x) in f0 and cos(x) in f1, the two registers for complex results (Windows NT for Alpha Calling Standard,
++ * section 2.3.2). C can't return a pair of values in them. This isn't the function of the same name with two pointers
++ * that some other C libraries have.
++ */
++__ASM_GLOBAL_FUNC( sincos,
++                   "lda $30,-32($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("sincos")
++                   "lda $17,8($30)\n\t"      /* s */
++                   "lda $18,16($30)\n\t"     /* c */
++                   "bsr $26,store_sin_cos\n\t"
++                   "ldt $f0,8($30)\n\t"
++                   "ldt $f1,16($30)\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,32($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("sincos", "0", "0") )
++
++#endif /* __alpha__ */
+diff --git a/dlls/msvcrtd/Makefile.in b/dlls/msvcrtd/Makefile.in
+index 860c31e..f83e8c9 100644
+--- a/dlls/msvcrtd/Makefile.in
++++ b/dlls/msvcrtd/Makefile.in
+@@ -7,6 +7,8 @@ ENABLE_ARCHS = i386 alpha
+ PARENTSRC = ../msvcrt
+ 
+ SOURCES = \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	console.c \
+ 	cpp.c \
+ 	ctype.c \
+diff --git a/dlls/ntdll/Makefile.in b/dlls/ntdll/Makefile.in
+index a75fc4e..3f0d769 100644
+--- a/dlls/ntdll/Makefile.in
++++ b/dlls/ntdll/Makefile.in
+@@ -15,6 +15,7 @@ SOURCES = \
+ 	actctx.c \
+ 	alpc.c \
+ 	atom.c \
++	compiler_alpha.c \
+ 	crypt.c \
+ 	debugbuffer.c \
+ 	env.c \
+diff --git a/dlls/ntdll/compiler_alpha.c b/dlls/ntdll/compiler_alpha.c
+new file mode 100644
+index 0000000..b3c6998
+--- /dev/null
++++ b/dlls/ntdll/compiler_alpha.c
+@@ -0,0 +1,396 @@
++/*
++ * Support functions for the code of the Alpha compilers: C exception blocks, setjmp and longjmp
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * _OtsCSpecificHandler follows __C_specific_handler in unwind.c:
++ * Copyright 1999, 2005, 2019, 2024 Alexandre Julliard
++ * Copyright 2021 Martin Storsjö
++ *
++ * setjmp and longjmp are based on signal_x86_64.c and on libs/winecrt0/setjmp.c:
++ * Copyright 1999, 2005, 2010 Alexandre Julliard
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __alpha__
++
++#include <stdlib.h>
++#include <stdarg.h>
++#include <setjmp.h>
++
++#include "ntstatus.h"
++#include "windef.h"
++#include "winternl.h"
++#include "wine/exception.h"
++#include "ntdll_misc.h"
++#include "wine/debug.h"
++#include "wine/asm.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(seh);
++
++/* Sources that the comments refer to:
++ *   CS        Windows NT for Alpha Calling Standard, version 1.11 (MSDN Library)
++ *   SETJMP.H  header file that was published with Visual C++ 4.0 for Alpha
++ *   observed  found by examining existing programs and libraries, no public document is known
++ * The virtual frame of a function is the stack pointer on entry, the real frame the one after the prologue (CS 7.3). */
++
++
++/**********************************************************************
++ *              RtlVirtualUnwind   (NTDLL.@)
++ *
++ * CS 7.3 names the two frame addresses that are returned. The virtual one comes first (observed).
++ */
++ULONG_PTR WINAPI RtlVirtualUnwind( ULONG_PTR pc, RUNTIME_FUNCTION *func, CONTEXT *context,
++                                   BOOLEAN *in_function, ULONG_PTR *frame, KNONVOLATILE_CONTEXT_POINTERS *ptrs )
++{
++    struct unwind_frame addr;
++    ULONG_PTR next = unwind_function( pc, func, context, in_function, &addr, ptrs );
++
++    frame[0] = addr.virtual;
++    frame[1] = addr.real;
++    return next;
++}
++
++
++/***********************************************************************
++ * C exception blocks
++ *
++ * There is no table of address ranges. A function with __try blocks keeps a pointer to the record of its innermost
++ * active block in its stack frame, and writes it when it enters or leaves a block. (observed)
++ */
++
++/* constant data of the program, one for each __try block (observed) */
++struct scope_record
++{
++    void                      *func;          /* filter or __finally function */
++    void                      *except_block;  /* address of the __except block, NULL for a __finally block */
++    const struct scope_record *parent;        /* enclosing block */
++    DWORD                      unknown;       /* nearly always 0, not used */
++};
++
++/* part of the stack frame of the function (observed) */
++struct scope_state
++{
++    const struct scope_record *current;  /* innermost active block, NULL if there is none */
++    DWORD                      code;     /* exception code for the __except block */
++    DWORD                      frame;    /* frame pointer for the filter and __finally functions */
++};
++
++/* HandlerData of the main entry is the offset of the state from the virtual frame. All of its bits count. (observed) */
++static inline struct scope_state *get_scope_state( void *frame, const RUNTIME_FUNCTION *func )
++{
++    return (struct scope_state *)((char *)frame + (LONG)get_primary_function( func )->HandlerData);
++}
++
++
++/**********************************************************************
++ *           call_scope_func
++ *
++ * Call a filter or __finally function. It uses the variables of its parent function, so it needs the frame pointer of
++ * that one, in a2, t0 and v0. a1 is the address of the function itself. (observed)
++ */
++LONG WINAPI call_scope_func( void *arg, void *func, DWORD frame );
++__ASM_GLOBAL_FUNC( call_scope_func,
++                   "lda $30,-16($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("call_scope_func")
++                   "addl $18,$31,$18\n\t"    /* frame */
++                   "bis $31,$18,$1\n\t"
++                   "bis $31,$18,$0\n\t"
++                   "bis $31,$17,$27\n\t"     /* func */
++                   "jsr $26,($27),0\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,16($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("call_scope_func", "0", "0") )
++
++
++/**********************************************************************
++ *           leave_scopes
++ *
++ * Leave all active blocks inside of the target and call their __finally functions with TRUE for AbnormalTermination().
++ * A result other than 0 of such a function is the address where its parent continues, because the block was left with
++ * a goto or return (observed). In this case the rest of the blocks stays active and the address is returned.
++ * If the target is not an active block, all of them are left.
++ */
++static LONG leave_scopes( struct scope_state *state, const struct scope_record *target, DWORD frame )
++{
++    const struct scope_record *scope;
++    LONG addr;
++
++    while ((scope = state->current) && scope != target)
++    {
++        /* do this first: a block must not be left again if its function raises an exception or unwinds (CS 5.1.9) */
++        state->current = scope->parent;
++        if (scope->except_block) continue;
++
++        TRACE( "scope %p calling __finally %p frame %lx\n", scope, scope->func, frame );
++        if ((addr = call_scope_func( (void *)TRUE, scope->func, frame )))
++        {
++            TRACE( "__finally %p continues at %lx\n", scope->func, addr );
++            return addr;
++        }
++    }
++    if (scope != target) WARN( "scope %p is not active\n", target );
++    return 0;
++}
++
++
++/* Fill the record for an unwind to a function with C exception blocks. Code and flag: CS 5.2.4. The parameter is the
++ * block that is active when the function continues (observed). Programs contain handlers of their own that use it. */
++static void init_unwind_record( EXCEPTION_RECORD *rec, const struct scope_record *scope )
++{
++    rec->ExceptionCode    = STATUS_UNWIND;
++    rec->ExceptionFlags   = EXCEPTION_UNWINDING;
++    rec->ExceptionRecord  = NULL;
++    rec->ExceptionAddress = NULL;
++    rec->NumberParameters = 1;
++    rec->ExceptionInformation[0] = (ULONG_PTR)scope;
++}
++
++
++/* continue at an address in the function with the given virtual frame; doesn't return */
++static void continue_in_function( void *frame, void *addr, const struct scope_record *scope, DWORD retval )
++{
++    EXCEPTION_RECORD rec;
++
++    init_unwind_record( &rec, scope );
++    RtlUnwind( frame, addr, &rec, ULongToPtr( retval ));
++}
++
++
++/*******************************************************************
++ *		_OtsCSpecificHandler (NTDLL.@)
++ *
++ * Handler of all functions with C exception blocks. Arguments and results: CS 5.1.9, 5.1.11.
++ */
++EXCEPTION_DISPOSITION WINAPI _OtsCSpecificHandler( EXCEPTION_RECORD *rec, void *frame,
++                                                   CONTEXT *context, DISPATCHER_CONTEXT *dispatch )
++{
++    struct scope_state *state = get_scope_state( frame, dispatch->FunctionEntry );
++    const struct scope_record *scope;
++
++    TRACE( "%p %p %p %p pc %lx code %lx flags %lx scope %p\n", rec, frame, context, dispatch,
++           dispatch->ControlPc, rec->ExceptionCode, rec->ExceptionFlags, state->current );
++
++    if (rec->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND))
++    {
++        const struct scope_record *target = NULL;
++        LONG addr;
++
++        /* only the function that the unwind goes to stays in some of its blocks */
++        if ((rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND) && rec->NumberParameters)
++            target = (const struct scope_record *)rec->ExceptionInformation[0];
++
++        /* CS 5.2.5: a new unwind to this function takes the place of the present one */
++        if ((addr = leave_scopes( state, target, state->frame )))
++            continue_in_function( frame, LongToPtr( addr ), state->current, 0 );
++    }
++    else
++    {
++        EXCEPTION_POINTERS ptrs = { rec, context };
++        LONG result;
++
++        for (scope = state->current; scope; scope = scope->parent)
++        {
++            if (!scope->except_block) continue;  /* __finally */
++
++            TRACE( "scope %p calling filter %p ptrs %p frame %lx\n", scope, scope->func, &ptrs, state->frame );
++            result = call_scope_func( &ptrs, scope->func, state->frame );
++            TRACE( "filter %p returned %ld\n", scope->func, result );
++
++            if (result < 0) return ExceptionContinueExecution;
++            if (result > 0)
++            {
++                /* The __except block reads the code from the stack frame. It is outside of its own __try block. */
++                state->code = rec->ExceptionCode;
++                TRACE( "unwinding to __except block %p\n", scope->except_block );
++                continue_in_function( frame, scope->except_block, scope->parent, rec->ExceptionCode );
++            }
++        }
++    }
++    return ExceptionContinueSearch;
++}
++
++
++/*******************************************************************
++ *		_OtsLocalFinallyUnwind (NTDLL.@)
++ *
++ * Called by a function that leaves __finally blocks with goto, return or break. The arguments are the state in its
++ * stack frame, the block that is active afterwards, and the frame pointer for the __finally functions. If one of these
++ * gives an address the caller has to continue there. (observed)
++ */
++LONG WINAPI _OtsLocalFinallyUnwind( void *block, void *target_record, DWORD frame )
++{
++    TRACE( "%p %p %lx\n", block, target_record, frame );
++    return leave_scopes( block, target_record, frame );
++}
++
++
++/***********************************************************************
++ * setjmp and longjmp
++ *
++ * The layout of the buffer is the one of SETJMP.H. Its field Type tells how the buffer was made (observed), with the
++ * exception of the last value.
++ */
++#define JUMP_VIRTUAL    0           /* older form, Fp is the virtual frame */
++#define JUMP_REGISTERS  1           /* saved registers, no unwinding */
++#define JUMP_VIRTUAL2   2           /* like 0 */
++#define JUMP_SCOPE      3           /* Fp is the real frame, Seb the active block */
++#define JUMP_WINE       0x656e6957  /* own form: saved registers, with gp in the first field of the filler */
++
++C_ASSERT( sizeof(_JUMP_BUFFER) == 0xc0 );
++C_ASSERT( offsetof( _JUMP_BUFFER, Pc ) == 0x04 );
++C_ASSERT( offsetof( _JUMP_BUFFER, Seb ) == 0x08 );
++C_ASSERT( offsetof( _JUMP_BUFFER, Type ) == 0x0c );
++C_ASSERT( offsetof( _JUMP_BUFFER, FltF2 ) == 0x10 );
++C_ASSERT( offsetof( _JUMP_BUFFER, IntS0 ) == 0x50 );
++C_ASSERT( offsetof( _JUMP_BUFFER, IntFp ) == 0x80 );
++C_ASSERT( offsetof( _JUMP_BUFFER, IntSp ) == 0x88 );
++C_ASSERT( offsetof( _JUMP_BUFFER, Fir ) == 0x90 );
++C_ASSERT( offsetof( _JUMP_BUFFER, Fill ) == 0x98 );
++
++
++/*******************************************************************
++ *		_Otssetjmpex3 (NTDLL.@)
++ *
++ * int _Otssetjmpex3( _JUMP_BUFFER *buf, void *real_frame, const struct scope_record *scope )
++ *
++ * Compiled code keeps values in scratch registers during this call, only v0 and t0 can be changed (observed).
++ * The other registers of the caller are restored by unwinding, so they aren't stored.
++ */
++__ASM_GLOBAL_FUNC( _Otssetjmpex3,
++                   "stl $17,0x00($16)\n\t"   /* buf->Fp */
++                   "stl $26,0x04($16)\n\t"   /* buf->Pc */
++                   "stl $18,0x08($16)\n\t"   /* buf->Seb */
++                   "lda $1,3($31)\n\t"       /* JUMP_SCOPE */
++                   "stl $1,0x0c($16)\n\t"    /* buf->Type */
++                   "bis $31,$31,$0\n\t"
++                   "ret $31,($26),1" )
++
++
++/*******************************************************************
++ *		_setjmp   (NTDLL.@)
++ *		_setjmpex (NTDLL.@)
++ *
++ * int NTDLL__setjmpex( _JUMP_BUFFER *buf, void *frame )
++ *
++ * For code that was built with Wine's compiler, which can't supply its frame address. Therefore the frame is ignored,
++ * all registers that a function must preserve (CS table 2-1) are stored, and longjmp doesn't unwind. gp is one of them
++ * if the program doesn't use it as global pointer.
++ */
++__ASM_GLOBAL_FUNC( NTDLL__setjmpex,
++                   "stl $31,0x00($16)\n\t"   /* buf->Fp */
++                   "stl $26,0x04($16)\n\t"   /* buf->Pc */
++                   "stl $31,0x08($16)\n\t"   /* buf->Seb */
++                   "ldah $1,0x656e($31)\n\t" /* JUMP_WINE */
++                   "lda $1,0x6957($1)\n\t"
++                   "stl $1,0x0c($16)\n\t"    /* buf->Type */
++                   "stt $f2,0x10($16)\n\t"   /* buf->FltF2 */
++                   "stt $f3,0x18($16)\n\t"
++                   "stt $f4,0x20($16)\n\t"
++                   "stt $f5,0x28($16)\n\t"
++                   "stt $f6,0x30($16)\n\t"
++                   "stt $f7,0x38($16)\n\t"
++                   "stt $f8,0x40($16)\n\t"
++                   "stt $f9,0x48($16)\n\t"
++                   "stq $9,0x50($16)\n\t"    /* buf->IntS0 */
++                   "stq $10,0x58($16)\n\t"
++                   "stq $11,0x60($16)\n\t"
++                   "stq $12,0x68($16)\n\t"
++                   "stq $13,0x70($16)\n\t"
++                   "stq $14,0x78($16)\n\t"
++                   "stq $15,0x80($16)\n\t"   /* buf->IntFp */
++                   "stq $30,0x88($16)\n\t"   /* buf->IntSp */
++                   "stq $26,0x90($16)\n\t"   /* buf->Fir */
++                   "stq $29,0x98($16)\n\t"   /* buf->Fill[0], gp */
++                   "bis $31,$31,$0\n\t"
++                   "ret $31,($26),1" )
++
++
++/* load the saved registers and continue at buf->Fir */
++void WINAPI DECLSPEC_NORETURN longjmp_regs( _JUMP_BUFFER *buf, int retval );
++__ASM_GLOBAL_FUNC( longjmp_regs,
++                   "addl $17,$31,$0\n\t"     /* retval */
++                   "ldl $1,0x0c($16)\n\t"    /* buf->Type */
++                   "subq $1,1,$1\n\t"
++                   "beq $1,1f\n\t"           /* JUMP_REGISTERS has no gp */
++                   "ldq $29,0x98($16)\n"     /* buf->Fill[0] */
++                   "1:\tldt $f2,0x10($16)\n\t" /* buf->FltF2 */
++                   "ldt $f3,0x18($16)\n\t"
++                   "ldt $f4,0x20($16)\n\t"
++                   "ldt $f5,0x28($16)\n\t"
++                   "ldt $f6,0x30($16)\n\t"
++                   "ldt $f7,0x38($16)\n\t"
++                   "ldt $f8,0x40($16)\n\t"
++                   "ldt $f9,0x48($16)\n\t"
++                   "ldq $9,0x50($16)\n\t"    /* buf->IntS0 */
++                   "ldq $10,0x58($16)\n\t"
++                   "ldq $11,0x60($16)\n\t"
++                   "ldq $12,0x68($16)\n\t"
++                   "ldq $13,0x70($16)\n\t"
++                   "ldq $14,0x78($16)\n\t"
++                   "ldq $15,0x80($16)\n\t"   /* buf->IntFp */
++                   "ldq $26,0x90($16)\n\t"   /* buf->Fir */
++                   "ldq $30,0x88($16)\n\t"   /* buf->IntSp */
++                   "ret $31,($26),1" )
++
++
++/*******************************************************************
++ *		longjmp (NTDLL.@)
++ *
++ * The result of setjmp is never 0 here (C standard).
++ */
++void __cdecl NTDLL_longjmp( _JUMP_BUFFER *buf, int retval )
++{
++    EXCEPTION_REGISTRATION_RECORD *teb_frame;
++    EXCEPTION_RECORD rec;
++
++    TRACE( "buf %p type %lx fp %lx pc %lx seb %lx retval %d\n",
++           buf, buf->Type, buf->Fp, buf->Pc, buf->Seb, retval );
++
++    if (!retval) retval = 1;
++
++    switch (buf->Type)
++    {
++    case JUMP_SCOPE:
++        if (!buf->Fp) break;
++        init_unwind_record( &rec, ULongToPtr( buf->Seb ));
++        RtlUnwindRfp( ULongToPtr( buf->Fp ), ULongToPtr( buf->Pc ), &rec, LongToPtr( retval ));
++        break;
++
++    case JUMP_VIRTUAL:
++    case JUMP_VIRTUAL2:
++        /* CS 5.2.7: frame and address are sufficient, the default record is used */
++        if (!buf->Fp) break;
++        RtlUnwind( ULongToPtr( buf->Fp ), ULongToPtr( buf->Pc ), NULL, LongToPtr( retval ));
++        break;
++
++    case JUMP_REGISTERS:
++    case JUMP_WINE:
++        /* hack: remove no longer accessible TEB frames, like RtlRestoreContext */
++        teb_frame = NtCurrentTeb()->Tib.ExceptionList;
++        while (is_valid_frame( (ULONG_PTR)teb_frame ) && (ULONG_PTR)teb_frame < (ULONG_PTR)buf->IntSp)
++            teb_frame = __wine_pop_frame( teb_frame );
++        longjmp_regs( buf, retval );
++    }
++
++    /* a frame of 0 would end the thread (CS 5.2.4) */
++    ERR( "invalid jump buffer %p type %lx fp %lx\n", buf, buf->Type, buf->Fp );
++    raise_status( STATUS_INVALID_UNWIND_TARGET, NULL );
++}
++
++#endif  /* __alpha__ */
+diff --git a/dlls/rpcrt4/Makefile.in b/dlls/rpcrt4/Makefile.in
+index 78e8cbf..a95d769 100644
+--- a/dlls/rpcrt4/Makefile.in
++++ b/dlls/rpcrt4/Makefile.in
+@@ -7,6 +7,7 @@ DELAYIMPORTS = iphlpapi wininet secur32 user32 ws2_32 ole32 oleaut32
+ VER_PRODUCTVERSION = 5,1,2600,2180
+ 
+ SOURCES = \
++	compiler_alpha.c \
+ 	cproxy.c \
+ 	cpsf.c \
+ 	cstub.c \
+diff --git a/dlls/rpcrt4/compiler_alpha.c b/dlls/rpcrt4/compiler_alpha.c
+new file mode 100644
+index 0000000..54a3e58
+--- /dev/null
++++ b/dlls/rpcrt4/compiler_alpha.c
+@@ -0,0 +1,143 @@
++/*
++ * NdrClientCall2 for Alpha
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * The search for the parameter descriptions follows ndr_stubless.c:
++ * Copyright 2001 Ove Kåven, TransGaming Technologies
++ * Copyright 2003-5 Robert Shearman (for CodeWeavers)
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __alpha__
++
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "objbase.h"
++#include "rpc.h"
++#include "rpcproxy.h"
++#include "wine/asm.h"
++
++#include "ndr_stubless.h"
++
++/* number of arguments that are passed in registers */
++#define REGISTER_ARGS 6
++
++/* Find the descriptions of the parameters of a procedure, the same ones that NdrpClientCall2 uses. Old format strings
++ * have another form of description; it is converted to the new one in the buffer. */
++static const NDR_PARAM_OIF *get_param_descriptions( PMIDL_STUB_DESC desc, PFORMAT_STRING format,
++                                                    NDR_PARAM_OIF *buffer, unsigned int size, unsigned int *count )
++{
++    const NDR_PROC_HEADER *proc = (const NDR_PROC_HEADER *)format;
++    BOOL object_proc = (proc->Oi_flags & Oi_OBJECT_PROC) != 0;
++    const NDR_PROC_PARTIAL_OIF_HEADER *header;
++    unsigned short stack_size;
++    MIDL_STUB_MESSAGE msg;
++
++    if (proc->Oi_flags & Oi_HAS_RPCFLAGS)
++    {
++        stack_size = ((const NDR_PROC_HEADER_RPC *)format)->stack_size;
++        format += sizeof(NDR_PROC_HEADER_RPC);
++    }
++    else
++    {
++        stack_size = proc->stack_size;
++        format += sizeof(NDR_PROC_HEADER);
++    }
++
++    if (!object_proc && !proc->handle_type)  /* description of an explicit handle */
++    {
++        switch (*format)
++        {
++        case FC_BIND_PRIMITIVE: format += sizeof(NDR_EHD_PRIMITIVE); break;
++        case FC_BIND_GENERIC:   format += sizeof(NDR_EHD_GENERIC); break;
++        case FC_BIND_CONTEXT:   format += sizeof(NDR_EHD_CONTEXT); break;
++        }
++    }
++
++    if (desc->Version < 0x20000)
++    {
++        msg.StubDesc = desc;  /* the only field that convert_old_args needs */
++        return (const NDR_PARAM_OIF *)convert_old_args( &msg, format, stack_size, object_proc, buffer, size, count );
++    }
++
++    header = (const NDR_PROC_PARTIAL_OIF_HEADER *)format;
++    format += sizeof(*header);
++    if (header->Oi2Flags.HasExtensions) format += ((const NDR_PROC_HEADER_EXTS *)format)->Size;
++    *count = header->number_of_params;
++    return (const NDR_PARAM_OIF *)format;
++}
++
++/* A float in a register has the exponent of a double, and stt stores it in this form. Take the 32 bits that sts would
++ * have stored (Alpha Architecture Reference Manual, description of STS). Unlike a conversion from double to float this
++ * is right for denormal numbers and NaNs too, and it never causes an exception. */
++static ULONG float_from_register( ULONGLONG reg )
++{
++    return ((reg >> 32) & 0xc0000000) | ((reg >> 29) & 0x3fffffff);
++}
++
++/* args points to the stored arguments of the stub, as they are for a function with variable arguments (Windows NT for
++ * Alpha Calling Standard, section 4.1.3): one slot of 8 bytes for each argument, and in front of them six more slots
++ * for f16-f21. A floating point value among the first six arguments is only valid in the slots in front.
++ * NdrpClientCall2 expects all values in one row, so they are moved there. The stub doesn't use its copy of the
++ * arguments again.
++ *
++ * The stub itself has a prototype, so its caller didn't make a double of a float: from the seventh argument on a float
++ * is a 32-bit number in the low half of its slot (section 4.1.5, table 4-2). The first six get the same form here, and
++ * fpu_args = TRUE says that all of them have it.
++ *
++ * The types are taken from the descriptions of the parameters. The mask of get_fpu_mask isn't enough, because old
++ * format strings and those without extensions don't have one. */
++static LONG_PTR CDECL __attribute__((used)) client_call_stored_args( PMIDL_STUB_DESC desc, PFORMAT_STRING format,
++                                                                     ULONGLONG *args )
++{
++    const ULONGLONG *fpu_args = args - REGISTER_ARGS;
++    const NDR_PARAM_OIF *params;
++    NDR_PARAM_OIF buffer[256];
++    unsigned int i, slot, count;
++
++    params = get_param_descriptions( desc, format, buffer, sizeof(buffer), &count );
++
++    for (i = 0; i < count; i++)
++    {
++        /* the result has no argument slot, and a simple reference is a pointer to the value */
++        if (!params[i].attr.IsBasetype || params[i].attr.IsSimpleRef || params[i].attr.IsReturn) continue;
++        if ((slot = params[i].stack_offset / STACK_SLOT_SIZE) >= REGISTER_ARGS) continue;
++
++        if (params[i].u.type_format_char == FC_FLOAT) args[slot] = float_from_register( fpu_args[slot] );
++        else if (params[i].u.type_format_char == FC_DOUBLE) args[slot] = fpu_args[slot];
++    }
++
++    return NdrpClientCall2( desc, format, (void **)args, TRUE );
++}
++
++/***********************************************************************
++ *            NdrClientCall2 [RPCRT4.@]
++ *
++ * The third argument is not the first argument of the remote procedure, as on other processors, but a pointer to the
++ * stored arguments. The C files that Microsoft's MIDL compiler writes show it: for Alpha they contain va_start() and
++ * NdrClientCall2( ..., ..., vlist.a0 ), and a0 points to the first integer argument (STDARG.H of Visual C++ 4.0 for
++ * Alpha). GeoIpComEx_p.c in the GitHub repository maxmind/geoip-api-mscom is a published example.
++ *
++ * The registers are already right for the C function. It isn't called NdrClientCall2 itself because our compiler clears
++ * the high half of v0 for the type CLIENT_CALL_RETURN, but a 32-bit result has to be sign-extended (section 4.1.7).
++ */
++__ASM_GLOBAL_FUNC( NdrClientCall2,
++                   "br $31,client_call_stored_args" )
++
++#endif /* __alpha__ */
+diff --git a/dlls/ucrtbase/Makefile.in b/dlls/ucrtbase/Makefile.in
+index b3a5a46..98827ac 100644
+--- a/dlls/ucrtbase/Makefile.in
++++ b/dlls/ucrtbase/Makefile.in
+@@ -10,6 +10,8 @@ VER_PRODUCTVERSION      = 10,0,14393,2247
+ 
+ SOURCES = \
+ 	atexit.c \
++	compiler_alpha.c \
++	compiler_alpha_math.c \
+ 	console.c \
+ 	cpp.c \
+ 	crt_gccmain.c \
+diff --git a/libs/winecrt0/Makefile.in b/libs/winecrt0/Makefile.in
+index 5893c98..f55f68b 100644
+--- a/libs/winecrt0/Makefile.in
++++ b/libs/winecrt0/Makefile.in
+@@ -1,6 +1,7 @@
+ STATICLIB = libwinecrt0.a
+ 
+ SOURCES = \
++	alpha.c \
+ 	arm64ec.c \
+ 	crt_dllmain.c \
+ 	crt_fltused.c \
+diff --git a/libs/winecrt0/alpha.c b/libs/winecrt0/alpha.c
+new file mode 100644
+index 0000000..da79f5b
+--- /dev/null
++++ b/libs/winecrt0/alpha.c
+@@ -0,0 +1,1099 @@
++/*
++ * Support functions that compilers for Alpha call: division, memory, strings and bit fields
++ *
++ * Copyright 2026 Eugene Flanagin
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __alpha__
++
++#include <stdarg.h>
++#include <stddef.h>
++
++#include "windef.h"
++#include "wine/asm.h"
++
++/* Rules for all functions of this file
++ *
++ * - They are not normal calls. Compiled code keeps values in all registers that a function isn't known to change, also
++ *   in scratch registers and in the floating point registers. The list in front of each function or group says what may
++ *   change. This is why everything is written in assembler: the compiler would take any scratch register.
++ * - The lists, the arguments, the results and the special cases were found by examining existing programs and
++ *   libraries, except where a comment names another source. Partly they are public: the project gcc-alpha-pe describes
++ *   the arguments of the divisions, and ytrezq/test-windows-dec-alpha-builds those of the memory and string functions.
++ * - Except for _OtsMoveMinimum they have no stack frame and no function table entry. Then sp and ra must be those of
++ *   the caller at every instruction that can fault (Windows NT for Alpha Calling Standard, sections 3.1.4 and 5.1.9),
++ *   so that an exception block of the caller can catch the fault.
++ * - 32-bit values are sign-extended in registers, unsigned ones too (Calling Standard, section 4.1.5).
++ * - Only instructions of the processors up to 21164A (EV56) are used: loads and stores of bytes and words, but no
++ *   instruction that counts zero bits.
++ * - The memory and string functions write only the bytes of their target. _OtsFieldInsert writes whole quadwords: the
++ *   bits beside the field get the value back that they had. If another thread changes them at the same moment, its change
++ *   can be lost.
++ * - Reading goes at most to the end of the aligned quadword that holds a wanted byte, which can't touch another page.
++ *
++ * Registers: $0 v0, $1 t0, $16-$21 a0-a5, $26 ra, $27 t12, $28 at, $30 sp, $31 zero.
++ */
++
++/* Instructions that our assembler doesn't know, for register numbers a, b and c. The numbers are from the Alpha
++ * Architecture Reference Manual, 4th edition, appendix C. */
++#define EXTQL(a,b,c)  ".long 0x480006c0 + (" #a " << 21) + (" #b " << 16) + " #c "\n\t"
++#define EXTQH(a,b,c)  ".long 0x48000f40 + (" #a " << 21) + (" #b " << 16) + " #c "\n\t"
++#define ZAPNOT(a,b,c) ".long 0x48000620 + (" #a " << 21) + (" #b " << 16) + " #c "\n\t"
++
++#define RETURN "ret $31,($26),1\n\t"
++
++/* Reading 8 bytes at any address (Architecture Reference Manual, section 4.6): the two quadwords that hold the first
++ * and the last byte are loaded, EXTQL gives the low part of the result and EXTQH the high part. */
++
++
++/***********************************************************************
++ * Division
++ *
++ * a0 = dividend, a1 = divisor, result in v0. May change: v0 t0 a0 a1 a2 a3 t12 at; not a3 in the unsigned 32-bit forms.
++ * The 32-bit functions use the low 32 bits of the arguments. Quotients are rounded towards zero, as in C.
++ *
++ * The processor has no instruction for it. A multiplication with the inverse of the divisor, scaled by 2^64, gives the
++ * quotient or a number that is a little too small, and the remainder shows which one it is.
++ *
++ *  - Divisors below 128 have their inverse in a table. It is rounded down, so the error of the quotient is below 1.
++ *  - For a larger divisor, the table is used with its first 7 bits, rounded up. The inverse is then up to 1/64 too
++ *    small. The remainder is divided again until it is smaller than the divisor.
++ */
++
++#define INVERSE(n)    (~(ULONGLONG)0 / (n))
++#define INVERSE_4(n)  INVERSE(n), INVERSE((n) + 1), INVERSE((n) + 2), INVERSE((n) + 3)
++#define INVERSE_16(n) INVERSE_4(n), INVERSE_4((n) + 4), INVERSE_4((n) + 8), INVERSE_4((n) + 12)
++#define EIGHT_TIMES(n) n, n, n, n, n, n, n, n
++
++static const struct
++{
++    ULONGLONG inverse[129];  /* (2^64 - 1) / n */
++    BYTE      bits[128];     /* number of significant bits in n */
++} divide_table __attribute__((used)) =
++{
++    {
++        0, INVERSE(1), INVERSE(2), INVERSE(3), INVERSE_4(4), INVERSE_4(8), INVERSE_4(12),
++        INVERSE_16(16), INVERSE_16(32), INVERSE_16(48), INVERSE_16(64), INVERSE_16(80), INVERSE_16(96), INVERSE_16(112),
++        INVERSE(128)
++    },
++    {
++        0, 1, 2, 2, 3, 3, 3, 3, EIGHT_TIMES(4), EIGHT_TIMES(5), EIGHT_TIMES(5),
++        EIGHT_TIMES(6), EIGHT_TIMES(6), EIGHT_TIMES(6), EIGHT_TIMES(6),
++        EIGHT_TIMES(7), EIGHT_TIMES(7), EIGHT_TIMES(7), EIGHT_TIMES(7),
++        EIGHT_TIMES(7), EIGHT_TIMES(7), EIGHT_TIMES(7), EIGHT_TIMES(7)
++    }
++};
++
++#define TABLE_BITS "1032"  /* offset of bits in divide_table */
++C_ASSERT( offsetof( __typeof__(divide_table), bits ) == 1032 );
++
++#define LOAD_TABLE \
++    "ldah $1,%hi(divide_table)($31)\n\t" \
++    "lda $1,%lo(divide_table)($1)\n\t"
++
++/* continue at label if the divisor is 128 or more */
++#define BRANCH_IF_LARGE(label) \
++    "cmpult $17,128,$28\n\t" \
++    "beq $28," label "\n\t"
++
++/* t0 = inverse of a divisor from 1 to 127 */
++#define LOAD_INVERSE \
++    LOAD_TABLE \
++    "s8addq $17,$1,$1\n\t" \
++    "ldq $1,0($1)\n\t"
++
++/* replace a register by its absolute value; the smallest number becomes 2^63, which is right as an unsigned number */
++#define ABSOLUTE(reg) \
++    "subq $31," reg ",$28\n\t" \
++    "cmovlt " reg ",$28," reg "\n\t"
++
++#define CALL_PAL_GENTRAP "call_pal 0xaa\n\t"
++
++/* The two functions below are called with the return address in a2, because ra has to stay as it is.
++ *
++ * a0 = dividend, a1 = divisor, not 0, both unsigned
++ * Returns the quotient in v0 and the remainder in a0; a1 is unchanged. Changes t0, a2, t12, at. */
++asm( ".text\n\t"
++     ".align 4\n"
++     ".L_divide:\n\t"
++     BRANCH_IF_LARGE( ".L_divide_large" )
++     LOAD_INVERSE
++     "umulh $16,$1,$0\n\t"
++     "mulq $0,$17,$1\n\t"
++     "subq $16,$1,$16\n\t"
++     "subq $16,$17,$1\n\t"
++     "cmpule $17,$16,$28\n\t"         /* quotient too small by 1? */
++     "addq $0,$28,$0\n\t"
++     "cmovne $28,$1,$16\n\t"
++     "ret $31,($18),0\n"
++
++     /* the same for divisors from 128 on */
++     ".L_divide_large:\n\t"
++     "cmpule $17,$16,$0\n\t"
++     "beq $0,5f\n\t"                  /* dividend < divisor: quotient 0 */
++     LOAD_TABLE
++     /* at = number of bits below the first 7 bits of the divisor */
++     "srl $17,7,$27\n\t"
++     "bis $31,$31,$28\n\t"
++     "cmpult $27,128,$0\n\t"
++     "bne $0,2f\n"
++     "1:\tsrl $27,7,$27\n\t"
++     "addq $28,7,$28\n\t"
++     "cmpult $27,128,$0\n\t"
++     "beq $0,1b\n"
++     "2:\taddq $27,$1,$27\n\t"
++     "ldbu $27," TABLE_BITS "($27)\n\t"
++     "addq $28,$27,$28\n\t"
++     /* t0 = inverse of the first 7 bits + 1, moved to the right place */
++     "srl $17,$28,$27\n\t"
++     "s8addq $27,$1,$27\n\t"
++     "ldq $1,8($27)\n\t"
++     "srl $1,$28,$1\n\t"
++     "bis $31,$31,$0\n"
++     "3:\tumulh $16,$1,$27\n\t"
++     "cmoveq $27,1,$27\n\t"           /* the divisor fits at least once */
++     "mulq $27,$17,$28\n\t"
++     "addq $0,$27,$0\n\t"
++     "subq $16,$28,$16\n\t"
++     "cmpule $17,$16,$28\n\t"
++     "bne $28,3b\n"
++     "5:\tret $31,($18),0\n"
++
++     /* Division by zero: gentrap with the reason -2 (Calling Standard, section 5.1.8). The result is 0 if a handler
++      * lets the program continue. */
++     ".L_divide_by_zero:\n\t"
++     "lda $16,-2($31)\n\t"
++     CALL_PAL_GENTRAP
++     "bis $31,$31,$0\n\t"
++     RETURN );
++
++/***********************************************************************
++ *           _OtsDivide32Unsigned (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsDivide32Unsigned,
++                   "zapnot $16,15,$16\n\t"
++                   "zapnot $17,15,$17\n"
++                   ".L_divide32:\n\t"         /* zero-extended arguments */
++                   BRANCH_IF_LARGE( "1f" )
++                   "beq $17,.L_divide_by_zero\n\t"
++                   LOAD_INVERSE
++                   /* With dividend + 1 the quotient of 32-bit numbers is always right: the inverse is a little too
++                    * small, so the product is less than (dividend + 1) / divisor, but by less than 1 / divisor. */
++                   "addq $16,1,$16\n\t"
++                   "umulh $16,$1,$0\n\t"
++                   "addl $0,$31,$0\n\t"
++                   RETURN
++                   "\n1:\tbsr $18,.L_divide_large\n\t"
++                   "addl $0,$31,$0\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsRemainder32Unsigned (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsRemainder32Unsigned,
++                   "zapnot $16,15,$16\n\t"
++                   "zapnot $17,15,$17\n"
++                   ".L_remainder32:\n\t"
++                   BRANCH_IF_LARGE( "1f" )
++                   "beq $17,.L_divide_by_zero\n\t"
++                   LOAD_INVERSE
++                   "addq $16,1,$28\n\t"       /* see _OtsDivide32Unsigned */
++                   "umulh $28,$1,$0\n\t"
++                   "mulq $0,$17,$0\n\t"
++                   "subl $16,$0,$0\n\t"
++                   RETURN
++                   "\n1:\tbsr $18,.L_divide_large\n\t"
++                   "addl $16,$31,$0\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsDivide64Unsigned (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsDivide64Unsigned,
++                   ".L_divide64:\n\t"
++                   BRANCH_IF_LARGE( "1f" )
++                   "beq $17,.L_divide_by_zero\n\t"
++                   LOAD_INVERSE
++                   "umulh $16,$1,$0\n\t"
++                   "mulq $0,$17,$1\n\t"
++                   "subq $16,$1,$16\n\t"
++                   "cmpule $17,$16,$1\n\t"    /* quotient too small by 1? */
++                   "addq $0,$1,$0\n\t"
++                   RETURN
++                   "\n1:\tbsr $18,.L_divide_large\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsRemainder64Unsigned (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsRemainder64Unsigned,
++                   ".L_remainder64:\n\t"
++                   BRANCH_IF_LARGE( "1f" )
++                   "beq $17,.L_divide_by_zero\n\t"
++                   LOAD_INVERSE
++                   "umulh $16,$1,$0\n\t"
++                   "mulq $0,$17,$1\n\t"
++                   "subq $16,$1,$0\n\t"
++                   "subq $0,$17,$1\n\t"       /* the remainder is below 256 here, so a signed test is enough */
++                   "cmovge $1,$1,$0\n\t"
++                   RETURN
++                   "\n1:\tbsr $18,.L_divide_large\n\t"
++                   "bis $16,$31,$0\n\t"
++                   RETURN )
++
++/* The signed functions go to the unsigned code when both numbers are positive or 0, which is the usual case.
++ * The smallest number divided by -1 gives the smallest number and the remainder 0, without an exception. */
++
++/***********************************************************************
++ *           _OtsDivide32 (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsDivide32,
++                   "addl $16,$31,$16\n\t"
++                   "addl $17,$31,$17\n"
++                   ".L_divide32_signed:\n\t"  /* sign-extended arguments */
++                   "bis $16,$17,$28\n\t"
++                   "bge $28,.L_divide32\n\t"
++                   "beq $17,.L_divide_by_zero\n\t"
++                   "xor $16,$17,$19\n\t"      /* sign of the quotient */
++                   ABSOLUTE( "$16" )
++                   ABSOLUTE( "$17" )
++                   "bsr $18,.L_divide\n\t"
++                   "subq $31,$0,$28\n\t"
++                   "cmovlt $19,$28,$0\n\t"
++                   "addl $0,$31,$0\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsDivide64 (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsDivide64,
++                   ".L_divide64_signed:\n\t"
++                   "bis $16,$17,$28\n\t"
++                   "bge $28,.L_divide64\n\t"
++                   "beq $17,.L_divide_by_zero\n\t"
++                   "xor $16,$17,$19\n\t"      /* sign of the quotient */
++                   ABSOLUTE( "$16" )
++                   ABSOLUTE( "$17" )
++                   "bsr $18,.L_divide\n\t"
++                   "subq $31,$0,$28\n\t"
++                   "cmovlt $19,$28,$0\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsRemainder32 (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsRemainder32,
++                   "addl $16,$31,$16\n\t"
++                   "addl $17,$31,$17\n\t"
++                   "bis $16,$17,$28\n\t"
++                   "bge $28,.L_remainder32\n\t"
++                   "br $31,.L_remainder_signed" )
++
++/***********************************************************************
++ *           _OtsRemainder64 (NTDLL.@)
++ *
++ * The remainder has the sign of the dividend.
++ */
++__ASM_GLOBAL_FUNC( _OtsRemainder64,
++                   "bis $16,$17,$28\n\t"
++                   "bge $28,.L_remainder64\n"
++                   ".L_remainder_signed:\n\t"
++                   "beq $17,.L_divide_by_zero\n\t"
++                   "bis $16,$31,$19\n\t"      /* sign of the remainder */
++                   ABSOLUTE( "$16" )
++                   ABSOLUTE( "$17" )
++                   "bsr $18,.L_divide\n\t"
++                   "subq $31,$16,$0\n\t"
++                   "cmovge $19,$16,$0\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsModulus32 (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsModulus32,
++                   "addl $16,$31,$16\n\t"
++                   "addl $17,$31,$17\n\t"
++                   "bis $16,$17,$28\n\t"
++                   "bge $28,.L_remainder32\n\t"
++                   "br $31,.L_modulus_signed" )
++
++/***********************************************************************
++ *           _OtsModulus64 (NTDLL.@)
++ *
++ * The result has the sign of the divisor. If the signs of the arguments differ, it is the distance to the next multiple
++ * of the divisor on the other side.
++ */
++__ASM_GLOBAL_FUNC( _OtsModulus64,
++                   "bis $16,$17,$28\n\t"
++                   "bge $28,.L_remainder64\n"
++                   ".L_modulus_signed:\n\t"
++                   "beq $17,.L_divide_by_zero\n\t"
++                   /* a3: bit 63 = the signs differ, bit 0 = the divisor is negative */
++                   "xor $16,$17,$19\n\t"
++                   "srl $17,63,$28\n\t"
++                   "bic $19,1,$19\n\t"
++                   "bis $19,$28,$19\n\t"
++                   ABSOLUTE( "$16" )
++                   ABSOLUTE( "$17" )
++                   "bsr $18,.L_divide\n\t"
++                   "subq $17,$16,$28\n\t"
++                   "cmoveq $16,$31,$28\n\t"
++                   "cmovlt $19,$28,$16\n\t"
++                   "subq $31,$16,$0\n\t"
++                   "cmovlbc $19,$16,$0\n\t"
++                   RETURN )
++
++/* The Overflow forms raise an exception for the smallest number divided by -1. That the overflow is signalled, and that
++ * gentrap can be used for it, is in Microsoft's assembler manual for Alpha (MSDN Library, "Divide Longword"); the
++ * reason -1 is from the Calling Standard, section 5.1.8. */
++
++/***********************************************************************
++ *           _OtsDivide32Overflow (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsDivide32Overflow,
++                   "addl $16,$31,$16\n\t"
++                   "addl $17,$31,$17\n\t"
++                   "addq $17,1,$28\n\t"
++                   "bne $28,.L_divide32_signed\n\t"
++                   "ldah $0,-32768($31)\n\t"  /* smallest number */
++                   "cmpeq $16,$0,$28\n\t"
++                   "beq $28,.L_divide32_signed\n\t"
++                   "lda $16,-1($31)\n\t"
++                   CALL_PAL_GENTRAP
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsDivide64Overflow (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsDivide64Overflow,
++                   "addq $17,1,$28\n\t"
++                   "bne $28,.L_divide64_signed\n\t"
++                   "lda $0,1($31)\n\t"
++                   "sll $0,63,$0\n\t"         /* smallest number */
++                   "cmpeq $16,$0,$28\n\t"
++                   "beq $28,.L_divide64_signed\n\t"
++                   "lda $16,-1($31)\n\t"
++                   CALL_PAL_GENTRAP
++                   RETURN )
++
++
++/***********************************************************************
++ * Memory
++ */
++
++/***********************************************************************
++ *           _OtsMove (NTDLL.@)
++ *
++ * a0 = target, a1 = length, a2 = source. May change: a0 a1 a2 a3 a4 t12 at. No result.
++ *
++ * The length is the second argument, not the third one as for memmove; the public description that is named above has
++ * it the other way round, but that doesn't work with existing programs. The areas may overlap.
++ */
++__ASM_GLOBAL_FUNC( _OtsMove,
++                   "cmpult $17,8,$19\n\t"
++                   "bne $19,.L_move_short\n\t"
++                   "subq $16,$18,$19\n\t"
++                   "cmpult $19,$17,$19\n\t"
++                   "bne $19,.L_move_down\n\t" /* the target begins inside of the source */
++
++                   /* align the target: up to 7 bytes, from the first 8 bytes of the source */
++                   "and $16,7,$19\n\t"
++                   "beq $19,3f\n\t"
++                   "ldq_u $27,0($18)\n\t"
++                   "ldq_u $28,7($18)\n\t"
++                   EXTQL( 27, 18, 27 )
++                   EXTQH( 28, 18, 28 )
++                   "bis $27,$28,$27\n\t"
++                   "subq $19,8,$19\n\t"       /* minus the number of bytes */
++                   "addq $17,$19,$17\n\t"
++                   "subq $18,$19,$18\n\t"
++                   "blbc $16,1f\n\t"
++                   "stb $27,0($16)\n\t"
++                   "srl $27,8,$27\n\t"
++                   "addq $16,1,$16\n"
++                   "1:\tand $16,2,$19\n\t"
++                   "beq $19,2f\n\t"
++                   "stw $27,0($16)\n\t"
++                   "srl $27,16,$27\n\t"
++                   "addq $16,2,$16\n"
++                   "2:\tand $16,4,$19\n\t"
++                   "beq $19,3f\n\t"
++                   "stl $27,0($16)\n\t"
++                   "addq $16,4,$16\n"
++
++                   "3:\tand $18,7,$19\n\t"
++                   "bne $19,.L_move_shifted\n\t"
++
++                   /* target and source are aligned */
++                   "subq $17,32,$17\n\t"
++                   "blt $17,5f\n"
++                   "4:\tldq $19,0($18)\n\t"
++                   "ldq $20,8($18)\n\t"
++                   "ldq $27,16($18)\n\t"
++                   "ldq $28,24($18)\n\t"
++                   "stq $19,0($16)\n\t"
++                   "stq $20,8($16)\n\t"
++                   "stq $27,16($16)\n\t"
++                   "stq $28,24($16)\n\t"
++                   "lda $18,32($18)\n\t"
++                   "lda $16,32($16)\n\t"
++                   "subq $17,32,$17\n\t"
++                   "bge $17,4b\n"
++                   /* the length is negative now, but its low 5 bits are the number of bytes that are left */
++                   "5:\tand $17,16,$19\n\t"
++                   "beq $19,6f\n\t"
++                   "ldq $27,0($18)\n\t"
++                   "ldq $28,8($18)\n\t"
++                   "stq $27,0($16)\n\t"
++                   "stq $28,8($16)\n\t"
++                   "lda $18,16($18)\n\t"
++                   "lda $16,16($16)\n"
++                   "6:\tand $17,8,$19\n\t"
++                   "beq $19,7f\n\t"
++                   "ldq $27,0($18)\n\t"
++                   "stq $27,0($16)\n\t"
++                   "lda $18,8($18)\n\t"
++                   "lda $16,8($16)\n"
++                   "7:\tand $17,7,$17\n\t"
++                   "bne $17,.L_move_short\n\t"
++                   RETURN
++
++                   /* Only the target is aligned. t12 and at take turns in holding the quadword with the next byte. */
++                   "\n.L_move_shifted:\n\t"
++                   "ldq_u $27,0($18)\n\t"
++                   "subq $17,16,$17\n\t"
++                   "blt $17,2f\n"
++                   "1:\tldq_u $28,8($18)\n\t"
++                   EXTQL( 27, 18, 19 )
++                   EXTQH( 28, 18, 20 )
++                   "bis $19,$20,$19\n\t"
++                   "stq $19,0($16)\n\t"
++                   "ldq_u $27,16($18)\n\t"
++                   EXTQL( 28, 18, 19 )
++                   EXTQH( 27, 18, 20 )
++                   "bis $19,$20,$19\n\t"
++                   "stq $19,8($16)\n\t"
++                   "lda $18,16($18)\n\t"
++                   "lda $16,16($16)\n\t"
++                   "subq $17,16,$17\n\t"
++                   "bge $17,1b\n"
++                   "2:\tand $17,8,$19\n\t"
++                   "beq $19,3f\n\t"
++                   "ldq_u $28,8($18)\n\t"
++                   EXTQL( 27, 18, 19 )
++                   EXTQH( 28, 18, 20 )
++                   "bis $19,$20,$19\n\t"
++                   "stq $19,0($16)\n\t"
++                   "lda $18,8($18)\n\t"
++                   "lda $16,8($16)\n"
++                   "3:\tand $17,7,$17\n"
++
++                   /* 0 to 7 bytes, any alignment. Everything is read before the first write, so overlapping areas
++                    * need no care. If all bytes are in one quadword, EXTQH puts wrong bytes behind the wanted ones,
++                    * where nobody looks. */
++                   ".L_move_short:\n\t"
++                   "beq $17,4f\n\t"
++                   "addq $18,$17,$28\n\t"
++                   "ldq_u $27,0($18)\n\t"
++                   "ldq_u $28,-1($28)\n\t"
++                   EXTQL( 27, 18, 27 )
++                   EXTQH( 28, 18, 28 )
++                   "bis $27,$28,$27\n\t"
++                   "and $16,3,$19\n\t"
++                   "bne $19,5f\n\t"
++                   "and $17,4,$19\n\t"
++                   "beq $19,2f\n\t"
++                   "stl $27,0($16)\n\t"
++                   "srl $27,32,$27\n\t"
++                   "addq $16,4,$16\n"
++                   "2:\tand $17,2,$19\n\t"
++                   "beq $19,3f\n\t"
++                   "stw $27,0($16)\n\t"
++                   "srl $27,16,$27\n\t"
++                   "addq $16,2,$16\n"
++                   "3:\tblbc $17,4f\n\t"
++                   "stb $27,0($16)\n"
++                   "4:\t" RETURN
++                   "\n5:\tstb $27,0($16)\n\t"
++                   "srl $27,8,$27\n\t"
++                   "addq $16,1,$16\n\t"
++                   "subq $17,1,$17\n\t"
++                   "bne $17,5b\n\t"
++                   RETURN
++
++                   /* 8 bytes or more, from the end to the beginning; a0 and a2 point behind the rest */
++                   "\n.L_move_down:\n\t"
++                   "addq $16,$17,$16\n\t"
++                   "addq $18,$17,$18\n\t"
++                   "and $16,7,$19\n\t"
++                   "beq $19,3f\n\t"
++                   /* align the end of the target, from the last 8 bytes of the source */
++                   "ldq_u $27,-8($18)\n\t"
++                   "ldq_u $28,-1($18)\n\t"
++                   EXTQL( 27, 18, 27 )
++                   EXTQH( 28, 18, 28 )
++                   "bis $27,$28,$27\n\t"
++                   "subq $17,$19,$17\n\t"
++                   "subq $18,$19,$18\n\t"
++                   "blbc $16,1f\n\t"
++                   "srl $27,56,$28\n\t"
++                   "stb $28,-1($16)\n\t"
++                   "sll $27,8,$27\n\t"
++                   "subq $16,1,$16\n"
++                   "1:\tand $16,2,$19\n\t"
++                   "beq $19,2f\n\t"
++                   "srl $27,48,$28\n\t"
++                   "stw $28,-2($16)\n\t"
++                   "sll $27,16,$27\n\t"
++                   "subq $16,2,$16\n"
++                   "2:\tand $16,4,$19\n\t"
++                   "beq $19,3f\n\t"
++                   "srl $27,32,$28\n\t"
++                   "stl $28,-4($16)\n\t"
++                   "subq $16,4,$16\n"
++                   "3:\tsubq $17,8,$17\n\t"
++                   "blt $17,6f\n\t"
++                   "and $18,7,$19\n\t"
++                   "bne $19,5f\n"
++                   "4:\tldq $27,-8($18)\n\t"
++                   "stq $27,-8($16)\n\t"
++                   "lda $18,-8($18)\n\t"
++                   "lda $16,-8($16)\n\t"
++                   "subq $17,8,$17\n\t"
++                   "bge $17,4b\n\t"
++                   "br $31,6f\n"
++                   "5:\tldq_u $27,-8($18)\n\t"
++                   "ldq_u $28,-1($18)\n\t"
++                   EXTQL( 27, 18, 27 )
++                   EXTQH( 28, 18, 28 )
++                   "bis $27,$28,$27\n\t"
++                   "stq $27,-8($16)\n\t"
++                   "lda $18,-8($18)\n\t"
++                   "lda $16,-8($16)\n\t"
++                   "subq $17,8,$17\n\t"
++                   "bge $17,5b\n"
++                   "6:\taddq $17,8,$17\n\t"
++                   "subq $16,$17,$16\n\t"
++                   "subq $18,$17,$18\n\t"
++                   "br $31,.L_move_short" )
++
++/***********************************************************************
++ *           _OtsMoveMinimum (NTDLL.@)
++ *
++ * a0 = target, a1 = its length, a2 = source, a3 = its length. May change: a0 a1 a2 a3 a4 a5 t12 at.
++ *
++ * Copies as many bytes as fit. The results are the arguments for filling the rest with _OtsZero or _OtsFill:
++ * a0 = address behind the copied bytes, a1 = number of bytes that are left in the target. v0 must survive.
++ */
++__ASM_GLOBAL_FUNC( _OtsMoveMinimum,
++                   "lda $30,-16($30)\n\t"
++                   "stq $26,0($30)\n"
++                   __ASM_ALPHA_PROLOGUE_END("_OtsMoveMinimum")
++                   "bis $17,$31,$21\n\t"
++                   "cmpult $19,$17,$20\n\t"
++                   "cmovne $20,$19,$17\n\t"
++                   "addq $16,$17,$20\n\t"
++                   "stq $20,8($30)\n\t"
++                   "subq $21,$17,$21\n\t"     /* _OtsMove doesn't change a5 */
++                   "bsr $26,_OtsMove\n\t"
++                   "ldq $16,8($30)\n\t"
++                   "bis $21,$31,$17\n\t"
++                   "ldq $26,0($30)\n\t"
++                   "lda $30,16($30)\n\t"
++                   "ret $31,($26),1\n"
++                   __ASM_ALPHA_PDATA("_OtsMoveMinimum", "0", "0") )
++
++/* Set a1 bytes at a0 to the value in reg, which has the same byte 8 times. Changes a0, a1 and at.
++ * From 2: on, the length may be negative; its low bits are the number of bytes that are left. */
++#define FILL_MEMORY(reg) \
++    "cmpult $17,8,$28\n\t" \
++    "bne $28,8f\n\t" \
++    /* align the target */ \
++    "and $16,7,$28\n\t" \
++    "beq $28,2f\n\t" \
++    "blbc $16,1f\n\t" \
++    "stb " reg ",0($16)\n\t" \
++    "addq $16,1,$16\n\t" \
++    "subq $17,1,$17\n" \
++    "1:\tand $16,2,$28\n\t" \
++    "beq $28,1f\n\t" \
++    "stw " reg ",0($16)\n\t" \
++    "addq $16,2,$16\n\t" \
++    "subq $17,2,$17\n" \
++    "1:\tand $16,4,$28\n\t" \
++    "beq $28,2f\n\t" \
++    "stl " reg ",0($16)\n\t" \
++    "addq $16,4,$16\n\t" \
++    "subq $17,4,$17\n" \
++    "2:\tsubq $17,64,$17\n\t" \
++    "blt $17,4f\n" \
++    "3:\tstq " reg ",0($16)\n\t" \
++    "stq " reg ",8($16)\n\t" \
++    "stq " reg ",16($16)\n\t" \
++    "stq " reg ",24($16)\n\t" \
++    "stq " reg ",32($16)\n\t" \
++    "stq " reg ",40($16)\n\t" \
++    "stq " reg ",48($16)\n\t" \
++    "stq " reg ",56($16)\n\t" \
++    "lda $16,64($16)\n\t" \
++    "subq $17,64,$17\n\t" \
++    "bge $17,3b\n" \
++    "4:\tand $17,32,$28\n\t" \
++    "beq $28,5f\n\t" \
++    "stq " reg ",0($16)\n\t" \
++    "stq " reg ",8($16)\n\t" \
++    "stq " reg ",16($16)\n\t" \
++    "stq " reg ",24($16)\n\t" \
++    "lda $16,32($16)\n" \
++    "5:\tand $17,16,$28\n\t" \
++    "beq $28,5f\n\t" \
++    "stq " reg ",0($16)\n\t" \
++    "stq " reg ",8($16)\n\t" \
++    "lda $16,16($16)\n" \
++    "5:\tand $17,8,$28\n\t" \
++    "beq $28,5f\n\t" \
++    "stq " reg ",0($16)\n\t" \
++    "lda $16,8($16)\n" \
++    "5:\tand $17,7,$28\n\t" \
++    "beq $28,7f\n" \
++    /* up to 7 bytes, the target is a multiple of 4 */ \
++    "6:\tand $17,4,$28\n\t" \
++    "beq $28,5f\n\t" \
++    "stl " reg ",0($16)\n\t" \
++    "addq $16,4,$16\n" \
++    "5:\tand $17,2,$28\n\t" \
++    "beq $28,5f\n\t" \
++    "stw " reg ",0($16)\n\t" \
++    "addq $16,2,$16\n" \
++    "5:\tblbc $17,7f\n\t" \
++    "stb " reg ",0($16)\n" \
++    "7:\t" RETURN \
++    /* less than 8 bytes, any alignment */ \
++    "\n8:\tand $16,3,$28\n\t" \
++    "beq $28,6b\n\t" \
++    "beq $17,7b\n" \
++    "9:\tstb " reg ",0($16)\n\t" \
++    "addq $16,1,$16\n\t" \
++    "subq $17,1,$17\n\t" \
++    "bne $17,9b\n\t" \
++    RETURN
++
++/***********************************************************************
++ *           _OtsZero (NTDLL.@)
++ *
++ * a0 = target, a1 = length. May change: a0 a1 t12 at. No result.
++ */
++__ASM_GLOBAL_FUNC( _OtsZero,
++                   FILL_MEMORY("$31") )
++
++/***********************************************************************
++ *           _OtsFill (NTDLL.@)
++ *
++ * a0 = target, a1 = length, a2 = byte. May change: a0 a1 a2 a3 t12 at. No result.
++ * Programs pass 0 to 255; to use only the low 8 bits of other values is our own choice.
++ */
++__ASM_GLOBAL_FUNC( _OtsFill,
++                   "zapnot $18,1,$18\n\t"
++                   "sll $18,8,$19\n\t"
++                   "bis $18,$19,$18\n\t"
++                   "sll $18,16,$19\n\t"
++                   "bis $18,$19,$18\n\t"
++                   "sll $18,32,$19\n\t"
++                   "bis $18,$19,$18\n\t"
++                   FILL_MEMORY("$18") )
++
++
++/***********************************************************************
++ * Strings
++ *
++ * CMPBGE with 0 as the first operand gives one bit for each byte that is 0. The lowest bit is that of the first byte.
++ */
++
++/***********************************************************************
++ *           _Otsstrlen (NTDLL.@)
++ *
++ * a0 = string. May change: v0 a0 t12 at. Result in v0.
++ */
++__ASM_GLOBAL_FUNC( _Otsstrlen,
++                   "ldq_u $27,0($16)\n\t"
++                   "and $16,7,$28\n\t"
++                   "bis $31,$31,$0\n\t"
++                   "cmpbge $31,$27,$27\n\t"
++                   "srl $27,$28,$27\n\t"      /* without the bytes in front of the string */
++                   "bne $27,2f\n\t"
++                   "bic $16,7,$28\n"
++                   "1:\tldq $27,8($28)\n\t"
++                   "addq $28,8,$28\n\t"
++                   "cmpbge $31,$27,$27\n\t"
++                   "beq $27,1b\n\t"
++                   "subq $28,$16,$0\n"
++                   /* add the number of the lowest bit in t12 */
++                   "2:\tand $27,15,$28\n\t"
++                   "bne $28,3f\n\t"
++                   "srl $27,4,$27\n\t"
++                   "addq $0,4,$0\n"
++                   "3:\tand $27,3,$28\n\t"
++                   "bne $28,4f\n\t"
++                   "srl $27,2,$27\n\t"
++                   "addq $0,2,$0\n"
++                   "4:\tblbs $27,5f\n\t"
++                   "addq $0,1,$0\n"
++                   "5:\t" RETURN )
++
++/***********************************************************************
++ *           _Otsstrcpy (NTDLL.@)
++ *
++ * a0 = target, a1 = source. May change: v0 a0 a1 a2 a3 a4 a5 t12 at. Result in v0 = target.
++ */
++__ASM_GLOBAL_FUNC( _Otsstrcpy,
++                   "bis $16,$31,$0\n"
++                   /* single bytes until the target is aligned */
++                   "1:\tand $16,7,$28\n\t"
++                   "beq $28,2f\n\t"
++                   "ldbu $27,0($17)\n\t"
++                   "stb $27,0($16)\n\t"
++                   "addq $17,1,$17\n\t"
++                   "addq $16,1,$16\n\t"
++                   "bne $27,1b\n\t"
++                   RETURN
++                   "\n2:\tand $17,7,$28\n\t"
++                   "bne $28,4f\n\t"
++
++                   /* target and source are aligned */
++                   "ldq $18,0($17)\n\t"
++                   "cmpbge $31,$18,$19\n\t"
++                   "bne $19,6f\n"
++                   "3:\tstq $18,0($16)\n\t"
++                   "ldq $18,8($17)\n\t"
++                   "lda $16,8($16)\n\t"
++                   "lda $17,8($17)\n\t"
++                   "cmpbge $31,$18,$19\n\t"
++                   "beq $19,3b\n\t"
++                   "br $31,6f\n"
++
++                   /* Only the target is aligned. The next quadword of the source is read only when the string is
++                    * known to go on there, because it can be on a page that doesn't exist.
++                    * a2 = next bytes of the string, from the quadword that was read already; the rest of it is 0 */
++                   "4:\tldq_u $20,0($17)\n\t"
++                   EXTQL( 20, 17, 18 )
++                   "cmpbge $31,$20,$19\n\t"
++                   "srl $19,$28,$19\n\t"
++                   "bne $19,6f\n"
++                   "5:\tldq_u $20,8($17)\n\t"
++                   EXTQH( 20, 17, 21 )
++                   "bis $18,$21,$18\n\t"
++                   "cmpbge $31,$18,$19\n\t"
++                   "bne $19,6f\n\t"
++                   "stq $18,0($16)\n\t"
++                   "lda $16,8($16)\n\t"
++                   "lda $17,8($17)\n\t"
++                   EXTQL( 20, 17, 18 )
++                   "cmpbge $31,$20,$19\n\t"
++                   "srl $19,$28,$19\n\t"
++                   "beq $19,5b\n"
++
++                   /* store a2 up to and with its first zero byte; a3 = bits of the zero bytes */
++                   "6:\tand $19,15,$27\n\t"
++                   "bne $27,7f\n\t"
++                   "stl $18,0($16)\n\t"
++                   "srl $18,32,$18\n\t"
++                   "srl $19,4,$19\n\t"
++                   "addq $16,4,$16\n"
++                   "7:\tand $19,3,$27\n\t"
++                   "bne $27,8f\n\t"
++                   "stw $18,0($16)\n\t"
++                   "srl $18,16,$18\n\t"
++                   "srl $19,2,$19\n\t"
++                   "addq $16,2,$16\n"
++                   "8:\tblbs $19,9f\n\t"
++                   "stw $18,0($16)\n\t"
++                   RETURN
++                   "\n9:\tstb $31,0($16)\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _Otsstrcmp (NTDLL.@)
++ *
++ * a0, a1 = strings. May change: v0 a0 a1 a2 a3 a4 a5 t12 at. Result in v0 = -1, 0 or 1.
++ *
++ * The next quadword of a string is read only when all bytes in front of it are equal and none of them is the end.
++ */
++__ASM_GLOBAL_FUNC( _Otsstrcmp,
++                   "xor $16,$17,$28\n\t"
++                   "and $28,7,$28\n\t"
++                   "bne $28,2f\n\t"
++
++                   /* The same alignment. The first quadwords are shifted, so that they begin with the strings. */
++                   "ldq_u $20,0($16)\n\t"
++                   "ldq_u $21,0($17)\n\t"
++                   "and $16,7,$28\n\t"
++                   EXTQL( 20, 16, 18 )
++                   EXTQL( 21, 17, 19 )
++                   "xor $18,$19,$27\n\t"
++                   "bne $27,6f\n\t"
++                   "cmpbge $31,$20,$20\n\t"
++                   "srl $20,$28,$20\n\t"
++                   "bne $20,7f\n"             /* equal and the end is in there */
++                   "1:\tldq_u $18,8($16)\n\t"
++                   "ldq_u $19,8($17)\n\t"
++                   "lda $16,8($16)\n\t"
++                   "lda $17,8($17)\n\t"
++                   "xor $18,$19,$27\n\t"
++                   "cmpbge $31,$18,$28\n\t"
++                   "bne $27,6f\n\t"
++                   "beq $28,1b\n\t"
++                   "br $31,7f\n"
++
++                   /* different alignment: single bytes until the first string is aligned */
++                   "2:\tand $16,7,$28\n\t"
++                   "beq $28,3f\n\t"
++                   "ldbu $18,0($16)\n\t"
++                   "ldbu $19,0($17)\n\t"
++                   "addq $16,1,$16\n\t"
++                   "addq $17,1,$17\n\t"
++                   "xor $18,$19,$27\n\t"
++                   "bne $27,6f\n\t"
++                   "bne $18,2b\n\t"
++                   "br $31,7f\n"
++
++                   /* The first string is aligned. a4 = quadword of the second one that was read already, with n = 1 to 7
++                    * bytes in hand. They are compared before the next quadword is read. v0 = 64 - 8 * n, the shift that
++                    * leaves only the first n bytes of a comparison. */
++                   "3:\tand $17,7,$28\n\t"
++                   "sll $28,3,$0\n\t"
++                   "ldq_u $20,0($17)\n\t"
++                   "cmpbge $31,$20,$27\n\t"
++                   "srl $27,$28,$27\n\t"
++                   "bne $27,5f\n"
++                   "4:\tldq $18,0($16)\n\t"
++                   EXTQL( 20, 17, 19 )
++                   "xor $18,$19,$27\n\t"
++                   "sll $27,$0,$21\n\t"
++                   "bne $21,6f\n\t"
++                   "ldq_u $20,8($17)\n\t"
++                   EXTQH( 20, 17, 21 )
++                   "bis $19,$21,$19\n\t"
++                   "xor $18,$19,$27\n\t"
++                   "bne $27,6f\n\t"
++                   "cmpbge $31,$18,$27\n\t"
++                   "bne $27,7f\n\t"
++                   "lda $16,8($16)\n\t"
++                   "lda $17,8($17)\n\t"
++                   "cmpbge $31,$20,$27\n\t"
++                   "srl $27,$28,$27\n\t"
++                   "beq $27,4b\n"
++                   "5:\t"                     /* the second string ends in this quadword */
++                   EXTQL( 20, 17, 19 )
++                   "ldq $18,0($16)\n\t"
++                   "xor $18,$19,$27\n\t"
++                   "beq $27,7f\n"
++
++                   /* a2 and a3 = up to 8 bytes of the strings, not all equal; t12 = a2 ^ a3. The first byte decides
++                    * that differs or is 0 in the first string. at gets a bit for each such byte. Its bits from 8 on
++                    * are set too, but there is always a lower one. */
++                   "6:\tcmpbge $31,$27,$27\n\t"
++                   "cmpbge $31,$18,$28\n\t"
++                   "ornot $28,$27,$28\n\t"
++                   "subq $31,$28,$27\n\t"
++                   "and $28,$27,$28\n\t"      /* only the lowest bit */
++                   ZAPNOT( 18, 28, 18 )
++                   ZAPNOT( 19, 28, 19 )
++                   "cmpult $19,$18,$0\n\t"
++                   "cmpult $18,$19,$28\n\t"
++                   "subq $0,$28,$0\n\t"
++                   RETURN
++                   "\n7:\tbis $31,$31,$0\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsStringCompareEql (NTDLL.@)
++ *
++ * a0 = first string, a1 = its length, a2 = second string, a3 = its length. Result in v0 = 1 if they are equal, else 0.
++ * May change: v0 a0 a1 a2 a3 a4 a5 t12 at.
++ */
++__ASM_GLOBAL_FUNC( _OtsStringCompareEql,
++                   "cmpeq $17,$19,$0\n\t"
++                   "bne $0,_OtsStringCompareEqlSameLen\n\t"
++                   RETURN )
++
++/***********************************************************************
++ *           _OtsStringCompareEqlSameLen (NTDLL.@)
++ *
++ * a0 = first string, a1 = length of both, a2 = second string. Result and registers as for _OtsStringCompareEql.
++ * The strings can contain zero bytes.
++ */
++__ASM_GLOBAL_FUNC( _OtsStringCompareEqlSameLen,
++                   "bis $31,$31,$0\n\t"
++                   "subq $17,8,$17\n\t"
++                   "blt $17,3f\n\t"
++                   "bis $16,$18,$28\n\t"
++                   "and $28,7,$28\n\t"
++                   "bne $28,2f\n"
++
++                   /* both are aligned */
++                   "1:\tldq $19,0($16)\n\t"
++                   "ldq $20,0($18)\n\t"
++                   "lda $16,8($16)\n\t"
++                   "lda $18,8($18)\n\t"
++                   "xor $19,$20,$19\n\t"
++                   "bne $19,5f\n\t"
++                   "subq $17,8,$17\n\t"
++                   "bge $17,1b\n\t"
++                   "br $31,3f\n"
++
++                   "2:\tldq_u $19,0($16)\n\t"
++                   "ldq_u $20,7($16)\n\t"
++                   "ldq_u $21,0($18)\n\t"
++                   "ldq_u $27,7($18)\n\t"
++                   EXTQL( 19, 16, 19 )
++                   EXTQH( 20, 16, 20 )
++                   EXTQL( 21, 18, 21 )
++                   EXTQH( 27, 18, 27 )
++                   "bis $19,$20,$19\n\t"
++                   "bis $21,$27,$21\n\t"
++                   "xor $19,$21,$19\n\t"
++                   "bne $19,5f\n\t"
++                   "lda $16,8($16)\n\t"
++                   "lda $18,8($18)\n\t"
++                   "subq $17,8,$17\n\t"
++                   "bge $17,2b\n"
++
++                   /* up to 7 bytes, read as in _OtsMove; the bytes behind them are shifted out */
++                   "3:\taddq $17,8,$17\n\t"
++                   "beq $17,4f\n\t"
++                   "addq $16,$17,$20\n\t"
++                   "addq $18,$17,$27\n\t"
++                   "ldq_u $19,0($16)\n\t"
++                   "ldq_u $20,-1($20)\n\t"
++                   "ldq_u $21,0($18)\n\t"
++                   "ldq_u $27,-1($27)\n\t"
++                   EXTQL( 19, 16, 19 )
++                   EXTQH( 20, 16, 20 )
++                   EXTQL( 21, 18, 21 )
++                   EXTQH( 27, 18, 27 )
++                   "bis $19,$20,$19\n\t"
++                   "bis $21,$27,$21\n\t"
++                   "xor $19,$21,$19\n\t"
++                   "sll $17,3,$17\n\t"
++                   "subq $31,$17,$17\n\t"     /* a shift uses the count modulo 64 */
++                   "sll $19,$17,$19\n\t"
++                   "bne $19,5f\n"
++                   "4:\tlda $0,1($31)\n"
++                   "5:\t" RETURN )
++
++
++/***********************************************************************
++ * Bit fields
++ *
++ * a0 = address, a1 = number of the first bit, a2 = number of bits (0 to 64).
++ *
++ * Bits are counted from bit 0 of the byte at the address. The number can be negative or larger than 63. A quadword
++ * without any bit of the field is not touched. The forms with Volatile do the same.
++ */
++
++/* a0 = address of the byte with the first bit, a1 = number of this bit in its quadword
++ * The bit gets a number that counts from address 0. Addresses have 32 bits, so this number fits into a register. */
++#define FIND_FIELD \
++    "s8addq $16,$17,$17\n\t" \
++    "sra $17,3,$16\n\t" \
++    "and $17,63,$17\n\t"
++
++/***********************************************************************
++ *           _OtsFieldInsert (NTDLL.@)
++ *
++ * a3 = value. May change: v0 t0 a0 a1 a3 t12 at. No result.
++ */
++__ASM_GLOBAL_FUNC( _OtsFieldInsert,
++                   "beq $18,1f\n\t"
++                   FIND_FIELD
++                   "subq $31,$18,$28\n\t"
++                   "ornot $31,$31,$27\n\t"
++                   "srl $27,$28,$27\n\t"      /* mask with a2 bits */
++                   "and $19,$27,$19\n\t"
++                   "ldq_u $0,0($16)\n\t"
++                   "sll $27,$17,$28\n\t"
++                   "bic $0,$28,$0\n\t"
++                   "sll $19,$17,$28\n\t"
++                   "bis $0,$28,$0\n\t"
++                   "stq_u $0,0($16)\n\t"
++                   "addq $17,$18,$28\n\t"
++                   "cmpule $28,64,$28\n\t"
++                   "bne $28,1f\n\t"
++                   /* the rest is in the next quadword */
++                   "subq $31,$17,$28\n\t"
++                   "ldq_u $0,8($16)\n\t"
++                   "srl $27,$28,$27\n\t"
++                   "bic $0,$27,$0\n\t"
++                   "srl $19,$28,$19\n\t"
++                   "bis $0,$19,$0\n\t"
++                   "stq_u $0,8($16)\n"
++                   "1:\t" RETURN )
++
++/***********************************************************************
++ *           _OtsFieldInsertVolatile (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsFieldInsertVolatile,
++                   "br $31,_OtsFieldInsert" )
++
++/* v0 = the field, extended to 64 bits with the given shift instruction */
++#define EXTRACT_FIELD(shift) \
++    "bis $31,$31,$0\n\t" \
++    "beq $18,2f\n\t" \
++    FIND_FIELD \
++    "ldq_u $0,0($16)\n\t" \
++    "srl $0,$17,$0\n\t" \
++    "addq $17,$18,$27\n\t" \
++    "cmpule $27,64,$27\n\t" \
++    "bne $27,1f\n\t" \
++    "ldq_u $28,8($16)\n\t" \
++    "subq $31,$17,$27\n\t" \
++    "sll $28,$27,$28\n\t" \
++    "bis $0,$28,$0\n" \
++    "1:\tsubq $31,$18,$27\n\t" \
++    "sll $0,$27,$0\n\t" \
++    shift " $0,$27,$0\n" \
++    "2:\t" RETURN
++
++/***********************************************************************
++ *           _OtsFieldExtractSigned (NTDLL.@)
++ *
++ * May change: v0 a0 a1 t12 at. Result in v0.
++ */
++__ASM_GLOBAL_FUNC( _OtsFieldExtractSigned,
++                   EXTRACT_FIELD("sra") )
++
++/***********************************************************************
++ *           _OtsFieldExtractSignedVolatile (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsFieldExtractSignedVolatile,
++                   "br $31,_OtsFieldExtractSigned" )
++
++/***********************************************************************
++ *           _OtsFieldExtractUnsigned (NTDLL.@)
++ *
++ * Registers as for _OtsFieldExtractSigned.
++ */
++__ASM_GLOBAL_FUNC( _OtsFieldExtractUnsigned,
++                   EXTRACT_FIELD("srl") )
++
++/***********************************************************************
++ *           _OtsFieldExtractUnsignedVolatile (NTDLL.@)
++ */
++__ASM_GLOBAL_FUNC( _OtsFieldExtractUnsignedVolatile,
++                   "br $31,_OtsFieldExtractUnsigned" )
++
++#endif /* __alpha__ */
