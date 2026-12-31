@@ -10,10 +10,11 @@ moved or renamed. The keys are explained in alpha/docs/settings.md.
 """
 
 import configparser
+import io
 import os
 from dataclasses import dataclass, field
 
-from . import libs
+from . import files, libs
 from .ui import Stop
 
 AUTO = "auto"
@@ -72,7 +73,9 @@ def check(key, value, place):
     if key == "cores":
         if value.lower() == "all":
             return 0
-        if value.isascii() and value.isdigit() and 1 <= int(value) <= 4096:
+        # Python refuses to turn thousands of digits into a number.
+        if value.isascii() and value.isdigit() and len(value) < 10 and \
+                1 <= int(value) <= 4096:
             return int(value)
         choices = ("all", "1", "2", "3", "...")
     else:
@@ -86,8 +89,7 @@ def check(key, value, place):
 def _read(path):
     parser = configparser.ConfigParser(interpolation=None)
     try:
-        with open(path, encoding="utf-8", errors=ERRORS) as handle:
-            parser.read_file(handle)
+        parser.read_string(files.read(path, ERRORS))
     except FileNotFoundError:
         pass
     except OSError as error:
@@ -122,7 +124,12 @@ def load(digest, given=None):
 
 def remember(digest, name, values):
     """Write settings into the file of one program."""
-    path = program_file(digest)
+    # What another start of axp98 writes at this moment must not get lost.
+    with files.lock(os.path.join(data_folder(), "settings.lock")):
+        _remember(program_file(digest), name, values)
+
+
+def _remember(path, name, values):
     parser = _read(path)
     for section in ("program", "run"):
         if not parser.has_section(section):
@@ -139,10 +146,8 @@ def remember(digest, name, values):
                 old + [item for item in value if item not in old])
         parser.set("run", key, value)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    new = path + ".new"
-    with open(new, "w", encoding="utf-8", errors=ERRORS) as handle:
-        handle.write("# Settings of one program for axp98.\n"
-                     "# The name is only for you; the file name decides.\n")
-        parser.write(handle)
-    os.replace(new, path)
-    return path
+    text = io.StringIO()
+    text.write("# Settings of one program for axp98.\n"
+               "# The name is only for you; the file name decides.\n")
+    parser.write(text)
+    files.write(path, text.getvalue(), ERRORS)

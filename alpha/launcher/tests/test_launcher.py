@@ -126,8 +126,8 @@ class Texts(unittest.TestCase):
         for values in settings.CHOICES.values():
             for value in values:
                 self.assertIn("`%s`" % value, page)
-        for code in (result.REFUSED, result.NOT_READY, result.STOPPED,
-                     result.ENGINE):
+        for code in (cli.USAGE, result.REFUSED, result.NOT_READY,
+                     result.STOPPED, result.ENGINE):
             self.assertIn("| %d |" % code, page)
         for code in (result.ENGINE_DEFECT, result.ENGINE_DEFECT_OLD):
             self.assertIn("| `%08X` |" % code, page)
@@ -145,6 +145,63 @@ class Texts(unittest.TestCase):
                      "alpha/own/", "alpha/drives/", "alpha/logs/",
                      "alpha/reports/", "alpha/last-error.txt"):
             self.assertIn(name, page)
+
+    def test_documents_say_when_the_users_own_wine_is_used(self):
+        """A file that is not for Alpha goes to the program of the desktop,
+        and that can be the user's own Wine."""
+        found = 0
+        for name in ("alpha/docs/settings.md", "docs/GUIDE.md",
+                     "CHANGELOG.md", "README.md"):
+            with open(os.path.join(SOURCE, "../..", name),
+                      encoding="utf-8") as file:
+                text = file.read()
+            for part in re.split(r"\n\s*\n|\n(?=\s*[-|])", text):
+                if "~/.wine" in part and re.search("never|not use", part):
+                    found += 1
+                    self.assertIn("not for Alpha", part, name)
+        self.assertGreaterEqual(found, 3)
+
+    def test_guide_quotes_messages_that_exist(self):
+        """The tables about axp98 and its build in chapter 10.1. What other
+        programs say is left out."""
+        known = ""
+        for name in ("alpha/launcher/messages.json", "alpha/wine/apply.sh",
+                     "alpha/wine/install.py", "alpha/tools/axpdlls",
+                     "alpha/launcher/src/axp98/cli.py"):
+            with open(os.path.join(SOURCE, "../..", name),
+                      encoding="utf-8") as file:
+                known += re.sub(r"\s+", " ", re.sub(
+                    r'"\s*\n\s*"', "", file.read()))
+        with open(os.path.join(SOURCE, "../../docs/GUIDE.md"),
+                  encoding="utf-8") as file:
+            table = file.read().split("\n**Alpha: messages of `axp98`.**")[
+                1].split("\n**Alpha: messages of the test tools.**")[0]
+        others = ("axp98: command not found", "configure: error:", "make")
+        rows = 0
+        for line in table.splitlines():
+            row = line.split("|")[1] if line.startswith("| ") else ""
+            for quoted in re.findall(r"`([^`]+)`", row):
+                if quoted in others:
+                    continue
+                rows += 1
+                # all parts in this order in one message
+                parts = re.split(r"\.\.\.|C0000005\)?|wine-12\S*|\b\d+\b",
+                                 quoted)
+                self.assertRegex(known, r'[^"]*?'.join(
+                    re.escape(part.strip(" .:")) for part in parts), row)
+        self.assertGreater(rows, 20)
+
+    def test_credits_name_what_the_helper_names(self):
+        with open(os.path.join(SOURCE, "axpcon/axpcon.c"),
+                  encoding="utf-8") as file:
+            helper = file.read()
+        with open(os.path.join(SOURCE, "../../CREDITS.md"),
+                  encoding="utf-8") as file:
+            part = file.read().split("\n## The command axp98")[1]
+        part = part.split("\n#")[0]
+        for name in ("mountmgr.h", "wineconsole", "Eric Pouech"):
+            self.assertIn(name, helper)
+            self.assertIn(name, part)
 
     def test_every_file_names_its_owner_and_licence(self):
         found = []
@@ -164,6 +221,9 @@ class Texts(unittest.TestCase):
     def test_strange_names_stay_on_one_line(self):
         self.assertEqual(ui.shown("a\nb\x1b[1m\u202ec").count("\n"), 0)
         self.assertLess(len(ui.shown("x" * 5000)), 320)
+        self.assertEqual(ui.plain("x" * 5000), "x" * 5000)
+        self.assertEqual(ui.plain("\u30b2\u30fc\u30e0 a"),
+                         "\u30b2\u30fc\u30e0 a")
 
 
 class Scratch(unittest.TestCase):
@@ -256,7 +316,7 @@ class Scratch(unittest.TestCase):
             [self.bin + "/axp98", *words], env=self.env, check=False,
             cwd=cwd or self.home, stdin=options.pop(
                 "stdin", subprocess.DEVNULL), capture_output=True, text=True,
-            timeout=60, **options)
+            timeout=options.pop("timeout", 60), **options)
 
     def in_terminal(self, *words):
         """Start axp98 in a terminal: its exit code and what it wrote."""
@@ -380,6 +440,92 @@ class Messages(Scratch):
 
     def test_name_that_windows_cannot_have(self):
         self.refused(self.program("a:b.exe"), "a:b.exe")
+
+    def test_name_that_windows_keeps_for_a_device(self):
+        for name in ("CON.exe", "nul.txt.exe", "Com1.EXE", "aux .exe",
+                     "conin$.exe"):
+            self.refused(self.program(name), "keeps the name " + name)
+            os.unlink(self.base + "/dialogs.jsonl")
+        for name in ("CONSOLE.exe", "com10.exe", "x.con.exe"):
+            self.assertEqual(self.start(self.program(name)).returncode, 0)
+
+    def test_current_folder_that_windows_keeps_for_a_device(self):
+        path = self.program()
+        folder = self.games + "/con/in"
+        os.makedirs(folder)
+        shutil.copy(path, folder + "/../GAME.EXE")
+        done = self.start(path, cwd=self.games + "/con")
+        self.assertEqual(done.returncode, 120)
+        self.assertIn("current folder " + self.games + "/con for a device",
+                      self.said(self.shown()[-1]))
+        self.assertEqual(self.calls(".exe"), [])
+        # as the folder of a program, which has a letter of its own, it is
+        # good, and so is a folder in it
+        self.assertEqual(self.start(self.games + "/con/GAME.EXE",
+                                    cwd=self.games + "/con").returncode, 0)
+        self.assertEqual(self.start(path, cwd=folder).returncode, 0)
+
+    def test_folder_that_is_too_long(self):
+        """Only the folder where the program starts has this limit."""
+        path = self.program()
+        good = self.games + ("/" + "x" * 84) * 3    # D:\\ and 255 letters
+        os.makedirs(good + "x")
+        os.makedirs(good)
+        self.assertEqual(self.start(path, cwd=good).returncode, 0)
+        words = self.helper()["words"]
+        self.assertEqual(len(words[words.index("/dir") + 1]), 257)
+        done = self.start(path, cwd=good + "x")     # exactly the limit
+        self.assertEqual(done.returncode, 0)
+        folder = good + "xx"
+        os.makedirs(folder)
+        done = self.start(path, cwd=folder)
+        self.assertEqual(done.returncode, 120)
+        self.assertIn("current folder", self.said(self.shown()[-1]))
+        self.assertIn("too long", self.said(self.shown()[-1]))
+        self.assertEqual(len(self.calls(".exe")), 2)
+        shutil.copy(path, folder)
+        self.assertEqual(self.start(folder + "/GAME.EXE",
+                                    cwd=folder).returncode, 0)
+        # the same limit for a program deep on drive C:
+        deep = self.prefix + "/drive_c" + ("/" + "x" * 100) * 3
+        os.makedirs(deep)
+        shutil.copy(path, deep)
+        done = self.start(deep + "/GAME.EXE")
+        self.assertEqual(done.returncode, 120)
+        self.assertIn("too long", self.said(self.shown()[-1]))
+
+    def test_too_many_arguments(self):
+        path = self.program()
+        self.assertEqual(self.start(path, "a" * 32000).returncode, 0)
+        for words in (["a" * 33000], ["\U0001f600" * 17000],
+                      ["a b"] * 7000):
+            done = self.start(path, *words)
+            self.assertEqual(done.returncode, 120)
+            self.assertIn("behind GAME.EXE is too long",
+                          self.said(self.shown()[-1]))
+        self.assertEqual(len(self.calls(".exe")), 1)
+        # exactly at the border, as it was measured with the real Wine
+        rest = 32764 - len(subprocess.list2cmdline(self.helper()["words"]))
+        self.assertEqual(self.start(path, "a" * (
+            32000 + rest)).returncode, 0)
+        self.assertEqual(self.start(path, "a" * (
+            32001 + rest)).returncode, 120)
+
+    def test_error_of_our_own(self):
+        """A mistake in the launcher ends with 123 and no page of Python."""
+        with open(self.launcher + "/src/axp98/peinfo.py", "a",
+                  encoding="utf-8") as file:
+            file.write("\n\ndef sha256(path):\n    raise KeyError(path)\n")
+        path = self.program()
+        done = self.start(path)
+        self.assertEqual(done.returncode, 123)
+        self.assertNotIn("Traceback", done.stderr)
+        text = self.said(self.shown()[-1])
+        self.assertRegex(text, r"\(KeyError, peinfo\.py, line \d+\)")
+        self.assertNotIn(self.home, text)
+        done = self.start("--debug", "+x", path)
+        self.assertEqual(done.returncode, 123)
+        self.assertIn("Traceback", done.stderr)
 
     def test_no_screen(self):
         del self.env["DISPLAY"]
@@ -560,6 +706,145 @@ class FirstStart(Scratch):
         self.assertTrue(os.path.isfile(old + "/drive_c/mine.txt"))
         self.assertEqual(self.start("--reset-alpha").returncode, 0)
         self.assertIn("nothing was changed", self.shown()[-1][-1])
+
+
+class OurFiles(Scratch):
+    """Something else lies where axp98 keeps its own small files."""
+
+    def test_links_do_not_lead_outside(self):
+        path = self.program(imports=("own.dll", "kernel32.dll"))
+        own = self.write(self.home + "/more/own.dll", b.pe(dll=True))
+        data = self.home + "/data/axp98/alpha"
+        windows = self.prefix + "/drive_c/windows"
+        digest = peinfo.sha256(path)
+        words = ("--own-library", own, "--share", self.home + "/Documents",
+                 "--windows", "nt40", "--remember", path)
+        self.assertEqual(self.start(*words).returncode, 0)
+        places = [
+            windows + "/axp98.reg", data + "/last-error.txt",
+            self.home + "/config/axp98/programs/%s.ini.new" % digest,
+            self.prefix + "/axp98.json.new",
+            data + "/drives/letters.json.new",
+            windows + "/axp98/axpcon.exe.new"]
+        victims = []
+        for place in places:
+            victims.append(self.write(
+                self.home + "/victim%d" % len(victims), b"my own text"))
+            if os.path.lexists(place):
+                os.unlink(place)
+            os.symlink(victims[-1], place)
+        for name in ("axpcon.exe", "axpwin.exe"):   # an update of axp98
+            self.write(self.launcher + "/axpcon/" + name, b"newer")
+        self.write(self.wine + "/share/wine/wine.inf", b"newer")
+        self.play(code=0xC0000005)
+        for version in ("win2000", "nt40"):
+            self.assertEqual(self.start(
+                "--windows", version, "--cores", "2", "--share",
+                self.games + "/..", "--remember", path).returncode, 122)
+        for victim, place in zip(victims, places):
+            with open(victim, "rb") as file:
+                self.assertEqual(file.read(), b"my own text", place)
+        with open(data + "/last-error.txt", encoding="utf-8") as file:
+            self.assertIn("C0000005", file.read())
+
+    def test_linked_folder_of_the_helpers(self):
+        path = self.program()
+        self.start(path)
+        folder = self.prefix + "/drive_c/windows/axp98"
+        shutil.rmtree(folder)
+        os.makedirs(self.home + "/mine")
+        os.symlink(self.home + "/mine", folder)
+        self.assertEqual(self.start(path).returncode, 0)
+        self.assertEqual(os.listdir(self.home + "/mine"), [])
+        self.assertTrue(os.path.isfile(folder + "/axpwin.exe"))
+
+    def test_pipes_do_not_stop_us_for_ever(self):
+        path = self.program()
+        self.assertEqual(self.start(path).returncode, 0)
+        data = self.home + "/data/axp98/alpha"
+        for place, words, code in (
+                (self.home + "/config/axp98/alpha.ini", [path], 120),
+                (self.home + "/config/axp98/programs/%s.ini" %
+                 peinfo.sha256(path), [path], 120),
+                (self.prefix + "/axp98.json", [path], 0),
+                (data + "/drives/letters.json", [path], 0),
+                (data + "/last-error.txt", ["--save-report"], 120)):
+            if os.path.lexists(place):
+                os.unlink(place)
+            os.makedirs(os.path.dirname(place), exist_ok=True)
+            os.mkfifo(place)
+            done = self.start(*words, timeout=20)
+            self.assertEqual(done.returncode, code, (place, done))
+            self.assertNotIn("Traceback", done.stderr)
+            if os.path.exists(place) and words == [path] and code:
+                self.assertIn(place + " cannot be read. It is not an "
+                              "ordinary file.", self.said(self.shown()[-1]))
+                os.unlink(place)
+
+    def test_locks_are_ordinary_files(self):
+        path = self.program()
+        self.assertEqual(self.start(path).returncode, 0)
+        data = self.home + "/data/axp98/alpha"
+        for place in ("prefix.lock", "settings.lock", "drives/lock",
+                      "drives/d"):
+            place = data + "/" + place
+            victim = self.home + "/victim"
+            for make in (os.mkfifo, lambda name: os.symlink(victim, name)):
+                if os.path.lexists(place):
+                    os.unlink(place)
+                make(place)
+                done = self.start("--remember", path, timeout=20)
+                self.assertEqual(done.returncode, 121, (place, done))
+                self.assertNotIn("Traceback", done.stderr)
+                self.assertIn(place, self.said(self.shown()[-1]))
+                self.assertFalse(os.path.exists(victim))
+            os.unlink(place)
+        self.assertEqual(self.start(path).returncode, 0)
+
+    def test_damaged_notes(self):
+        """What axp98 has written down is made again, not trusted."""
+        path = self.program()
+        self.start("--windows", "nt40", path)
+        marker = self.prefix + "/axp98.json"
+        with open(marker, encoding="utf-8") as file:
+            good = json.load(file)
+        letters = self.home + "/data/axp98/alpha/drives/letters.json"
+        for text in ([json.dumps(dict(good, versions=value))
+                      for value in ([], "x", 5, None)] +
+                     ["", "[]", "{", "[" * 200000, "\xff"]):
+            for place in (marker, letters):
+                self.write(place, text.encode("latin-1"))
+                before = len(self.calls("regedit"))
+                done = self.start("--windows", "nt40", path)
+                self.assertEqual(done.returncode, 0, (place, text[:80], done))
+                if place == marker:
+                    self.assertGreater(len(self.calls("regedit")), before)
+
+    def test_remember_at_the_same_moment(self):
+        """No start may disturb another one, and no setting gets lost."""
+        path = self.program()
+        self.start(path)
+        words = (["--cores", "3"], ["--display", "x11"], ["--jit", "off"],
+                 ["--windows", "nt40"])
+        file = self.home + "/config/axp98/programs/%s.ini" % \
+            peinfo.sha256(path)
+        for _ in range(8):
+            if os.path.exists(file):
+                os.unlink(file)
+            running = [subprocess.Popen(
+                [self.bin + "/axp98", *more, "--remember", path],
+                env=self.env, cwd=self.home, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                for more in words]
+            for one in running:
+                text = one.communicate(timeout=60)[0]
+                self.assertEqual(one.returncode, 0, text)
+            with open(file, encoding="utf-8") as handle:
+                text = handle.read()
+            for key, value in (more for more in words):
+                self.assertIn("%s = %s" % (key[2:], value), text)
+        self.assertEqual(os.listdir(os.path.dirname(file)),
+                         [os.path.basename(file)])
 
 
 class Environment(Scratch):
@@ -820,9 +1105,23 @@ class Ends(Scratch):
         import hashlib
         self.assertIn(hashlib.sha256(data).hexdigest(), text)
         self.assertIn("010012A4", text)
-        for private in (self.home, "GAME", os.uname().nodename,
-                        os.environ.get("USER") or "\0"):
-            self.assertNotIn(private, text)
+        # The names of the user and of the computer can be everyday words. So
+        # every line must be exactly what it may be, and no line is more.
+        words = [
+            r"axp98 error report, \d{4}-\d\d-\d\d",
+            r"axp98:      \d+\.\d+\.\d+", r"Wine:       wine-0\.0-stand-in",
+            r"Linux:      [\d.]+", r"processors: \d+", "",
+            r"program:    SHA-256 [0-9a-f]{64}", r"size:       \d+ bytes",
+            r"kind:       a Windows NT program for Alpha",
+            r"linker:     \d+\.\d+", r"libraries:  (kernel32\.dll)?", "",
+            r"exit code:  C0000005", r"address:    010012A4",
+            r"whose:      program or Windows library", "",
+            r"cores:      all", r"jit:        default", r"windows:    win2000",
+            r"own files:  none"]
+        lines = text.splitlines()
+        self.assertEqual(len(lines), len(words), text)
+        for line, word in zip(lines, words):
+            self.assertRegex(line, "^(?:%s)$" % word)
 
     def test_report_later(self):
         self.end(code=0xC0000005)
@@ -868,6 +1167,17 @@ class Ends(Scratch):
         # the folder in the way does not matter for a name of one's own
         self.assertEqual(self.start("--save-report",
                                     self.home + "/r.txt").returncode, 0)
+
+    def test_report_with_strange_library_names(self):
+        self.play(code=0xC0000005)
+        name = "a\x1b[31m\nwhose: you.dll"
+        self.program(name, dll=True)
+        self.start(self.program(imports=(name,)))
+        with open(self.home + "/data/axp98/alpha/last-error.txt",
+                  encoding="utf-8") as file:
+            text = file.read()
+        self.assertNotIn("\x1b", text)
+        self.assertEqual(len(re.findall("^whose:", text, re.M)), 1)
 
     def test_no_report_yet(self):
         self.assertEqual(self.start("--save-report").returncode, 120)
@@ -1155,6 +1465,18 @@ class Options(Scratch):
         self.assertEqual(self.start("--share", "/not/there",
                                     path).returncode, 120)
 
+    def test_number_with_thousands_of_digits(self):
+        """Python itself refuses to read such a number."""
+        path = self.program()
+        self.write(self.home + "/config/axp98/alpha.ini",
+                   "[run]\ncores = %s\n" % ("9" * 5000))
+        for words in ([], ["--cores", "9" * 5000], ["--dry-run"]):
+            done = self.start(*words, path)
+            self.assertEqual(done.returncode, 120, done)
+            self.assertNotIn("Traceback", done.stderr)
+            self.assertIn("cores = 999", self.said(self.shown()[-1]))
+        self.assertEqual(self.calls(), [])
+
     def test_settings_file_that_cannot_be_read(self):
         path = self.program()
         file = self.write(self.home + "/config/axp98/alpha.ini", "[run]\n", 0)
@@ -1212,6 +1534,29 @@ class Options(Scratch):
         done = self.start("--info")
         self.assertIn("wine-0.0-stand-in", done.stdout)
         self.assertIn("not made yet", done.stdout)
+
+    def test_answers_stay_plain_text(self):
+        """Names out of a file must not steer the terminal or add lines."""
+        bad = "a\x1b[31mRED\x1b]0;TITLE\x07\r\nSHA-256:   00 (forged).dll"
+        folder = self.home + "/games/two\x1b[1m\nlines"
+        path = self.write(folder + "/X\x1b[2J.EXE", b.pe(
+            imports=(bad, "kernel32.dll")))
+        plain = self.program(imports=("x.dll", "kernel32.dll"))
+        self.env["XDG_CONFIG_HOME"] = self.home + "/config\x1b[1m"
+        nice = self.write(folder + "/X.EXE", b.pe(imports=("x.dll",)))
+        self.write(folder + "/x.dll", b.pe(dll=True))
+        self.program("x.dll", dll=True)
+        for words, path in ((["--info"], path), (["--dry-run"], nice)):
+            done = self.start(*words, path)
+            self.assertEqual(done.returncode, 0, done)
+            self.assertNotRegex(done.stdout, r"[^\S\n ]|[\x00-\x09\x0b-\x1f]"
+                                r"|[\x7f-\x9f]")
+            self.assertEqual(
+                done.stdout.count("\n"),
+                self.start(*words, plain).stdout.count("\n"), done.stdout)
+        done = self.start("--info")
+        self.assertIn("config", done.stdout)
+        self.assertNotIn("\x1b", done.stdout)
 
     def test_split(self):
         self.assertEqual(cli.split(["--info", "a", "--info"]),
@@ -1335,6 +1680,84 @@ class PassingOn(Scratch):
             self.default("other.desktop")
             self.start(path)
             self.assertEqual(self.shown()[-1][1:-2], words)
+
+    def test_codes_in_the_name_of_a_file(self):
+        """What is put in for a code is not read as a code again."""
+        self.default("other.desktop")
+        path = self.write(self.games + "/%U 100%% %k %c.exe", b.dos())
+        entry = self.base + "/share/applications/other.desktop"
+        for line, words in (
+                ("otherwine --file=%f", ["--file=" + path]),
+                ("otherwine --file=%U%%", ["--file=" + path + "%"]),
+                ("otherwine --from=%k --name=%c %u",
+                 ["--from=" + entry, "--name=other.desktop", path]),
+                ("otherwine --old=%d --new=%% %f",
+                 ["--old=", "--new=%", path]),
+                ("otherwine %i %m a\\\\sb %f", ["a\\sb", path])):
+            self.entry("other.desktop", line.replace("\\\\s", "\\\\\\\\s"))
+            self.start(path)
+            self.assertEqual(self.shown()[-1][1:-2], words, line)
+
+    def test_name_inside_a_text_for_a_shell(self):
+        """`sh -c "program %f"` would carry out what the name says."""
+        os.symlink(shutil.which("sh"), self.bin + "/sh")
+        os.symlink(shutil.which("touch"), self.bin + "/touch")
+        self.default("other.desktop")
+        names = ("$(touch BAD).exe", "x;touch BAD;.exe", "`touch BAD`.exe",
+                 "a b.exe", "a'b.exe", "x&touch BAD&.exe",
+                 "a\ntouch BAD\n.exe")
+        for line in ('sh -c "otherwine %f"', "sh -c 'otherwine \"%f\"'",
+                     'env A=1 sh -ec "otherwine %u"', "sh -c %f",
+                     'env -S "sh -c otherwine\\\\ %f"'):
+            self.entry("other.desktop", line)
+            for name in names:
+                path = self.write(self.games + "/" + name, b.dos())
+                for more in ([], ["--dry-run"]):
+                    done = self.start(*more, path, cwd=self.home)
+                    self.assertEqual(done.returncode, 120, (line, name, done))
+                    self.assertIn("through a shell",
+                                  self.said(self.shown()[-1]))
+        self.assertFalse(os.path.exists(self.home + "/BAD"))
+        self.assertNotIn("otherwine", [one[0] for one in self.shown()])
+        # A name without such signs is no danger, and a name that arrives as
+        # one argument is none either.
+        path = self.write(self.games + "/GAME-1.0.exe", b.dos())
+        self.entry("other.desktop", 'sh -c "otherwine %f"')
+        self.assertEqual(self.start(path).returncode, 0)
+        self.assertEqual(self.shown()[-1][:2], ["otherwine", path])
+        path = self.games + "/" + names[0]
+        self.entry("other.desktop", "sh -c 'otherwine \"$1\"' x %f")
+        self.assertEqual(self.start(path).returncode, 0)
+        self.assertEqual(self.shown()[-1][:2], ["otherwine", path])
+        self.assertFalse(os.path.exists(self.home + "/BAD"))
+
+    def test_the_next_program_is_taken_instead(self):
+        os.symlink(shutil.which("sh"), self.bin + "/sh")
+        self.entry("shell.desktop", 'sh -c "otherwine %f"')
+        self.default("shell.desktop", "other.desktop")
+        path = self.write(self.games + "/a b.exe", b.dos())
+        self.assertEqual(self.start(path).returncode, 0)
+        self.assertEqual(self.shown()[-1][1:-2], ["start", "/unix", path])
+
+    def test_pipes_among_the_lists_of_the_desktop(self):
+        self.default("other.desktop")
+        for place in ("config/mimeapps.list", "data/mime/globs2",
+                      "data/applications/mimeapps.list"):
+            place = self.home + "/" + place
+            if os.path.exists(place):
+                os.unlink(place)
+            os.makedirs(os.path.dirname(place), exist_ok=True)
+            os.mkfifo(place)
+        done = self.start(self.program(machine=b.I386), timeout=20)
+        self.assertEqual(done.returncode, 120)
+
+    def test_dry_run_stays_plain_text(self):
+        self.default("other.desktop")
+        path = self.write(self.games + "/a\x1b[31m\nb.exe", b.dos())
+        done = self.start("--dry-run", path)
+        self.assertEqual(done.returncode, 0)
+        self.assertNotIn("\x1b", done.stdout)
+        self.assertEqual(done.stdout.count("\n"), 1)
 
     def test_an_alpha_program_started_from_there(self):
         self.env["AXP98_PASSED_ON"] = "0" * 32

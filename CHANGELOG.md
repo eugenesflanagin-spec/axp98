@@ -3,11 +3,11 @@
 ## Unreleased
 
 - **The command `axp98`** starts Alpha programs (`alpha/launcher/`). It was tested with the real Wine on private screens with X11, Wayland and Xwayland, not on a real desktop:
-  - checks what a file is, names missing libraries before the start, and shows the command that takes them from your own disc;
-  - keeps a Windows folder of its own and never uses `~/.wine`. A program sees drive C: of axp98 and its own folder, and more only with `--share`;
+  - checks what a file is, names missing libraries before the start, and shows the command that takes them from your own disc. It also says before the start when a name, a folder or an argument is one that Windows cannot take;
+  - keeps a Windows folder of its own and never uses `~/.wine` for Alpha programs. (A file that is not for Alpha is opened by the program of your desktop. That can be your own Wine, with your own folder.) A program sees drive C: of axp98 and its own folder, and more only with `--share`;
   - has settings for each program: processor cores, Windows version, display system, folders and libraries of your own. `--dry-run` shows what would be done;
   - gives back the exit code of the program, explains errors in one sentence, and saves a report when you ask for it;
-  - opens files that are not for Alpha with the program that your desktop has for them.
+  - opens files that are not for Alpha with the program that your desktop has for them, but not through a shell when the name of the file could be taken for a command.
 - **One way from the source code to `axp98 PROGRAM.EXE`**, in `alpha/wine/README.md`:
   - `apply.sh` applies the patches to Wine and stops at the first error;
   - `configure-desktop.sh` configures the complete Wine, with X11, Wayland, OpenGL, Vulkan, sound and printing, and stops when a part is missing;

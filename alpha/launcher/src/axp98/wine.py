@@ -7,14 +7,13 @@ another prefix and so another server.
 """
 
 import contextlib
-import fcntl
 import json
 import os
 import shutil
 import subprocess
 import time
 
-from . import settings
+from . import files, settings
 from .libs import overrides
 from .ui import Busy, Stop, tell
 
@@ -105,14 +104,6 @@ def graphics(wine, wanted=settings.AUTO):
     return ",".join(order or have or ["x11"])
 
 
-@contextlib.contextmanager
-def lock(path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        yield
-
-
 class Prefix:
     def __init__(self, wine):
         self.wine = wine
@@ -173,26 +164,28 @@ class Prefix:
     # ---- making it and keeping it right
 
     def marker(self):
+        """What was done to the prefix. Whatever is damaged is left out, and
+        then done again."""
         try:
-            with open(os.path.join(self.folder, MARKER),
-                      encoding="utf-8") as handle:
-                found = json.load(handle)
-            return found if isinstance(found, dict) else {}
-        except (OSError, ValueError):
+            found = json.loads(files.read(os.path.join(self.folder, MARKER)))
+        except (OSError, ValueError, RecursionError):
             return {}
+        if not isinstance(found, dict):
+            return {}
+        if not isinstance(found.get("versions", {}), dict):
+            del found["versions"]
+        return found
 
     def write_marker(self, values):
-        path = os.path.join(self.folder, MARKER)
-        with open(path + ".new", "w", encoding="utf-8") as handle:
-            json.dump(values, handle, indent=1)
-        os.replace(path + ".new", path)
+        files.write(os.path.join(self.folder, MARKER),
+                    json.dumps(values, indent=1))
 
     def fresh_marker(self, stamp):
         return {"stamp": stamp, "graphics": graphics(self.wine)}
 
     def prepare(self, name=""):
         """Make the prefix, or bring it up to date. Then check it."""
-        with lock(os.path.join(self.data, "prefix.lock")):
+        with files.lock(os.path.join(self.data, "prefix.lock")):
             stamp, old = self.wine.stamp(), self.marker()
             if not os.path.isdir(self.folder):
                 with Busy("first-start"):
@@ -255,8 +248,8 @@ class Prefix:
             if not self.complete():
                 failed = 1
             if not failed:
-                with open(script, "w", encoding="ascii") as handle:
-                    handle.write(REGISTRY % {"graphics": graphics(self.wine)})
+                files.write(script,
+                            REGISTRY % {"graphics": graphics(self.wine)})
                 failed = run("regedit", "/S", "C:\\windows\\axp98.reg") or \
                     run("winecfg", "/v", "win2k")
                 self.finish()
@@ -277,8 +270,8 @@ class Prefix:
                 os.unlink(os.path.join(self.dosdevices, name))
         users = os.path.join(self.drive_c, "users")
         inside = os.path.realpath(self.folder) + os.sep
-        for folder, names, files in os.walk(users):
-            for name in names + files:
+        for folder, names, others in os.walk(users):
+            for name in names + others:
                 path = os.path.join(folder, name)
                 if os.path.islink(path) and not (
                         os.path.realpath(path) + os.sep).startswith(inside):
@@ -289,16 +282,17 @@ class Prefix:
 
     def copy_helpers(self):
         folder = os.path.join(self.windows, HELPER_FOLDER)
+        if os.path.islink(folder):      # nothing of ours goes anywhere else
+            os.unlink(folder)
         os.makedirs(folder, exist_ok=True)
         for name in HELPERS:
             source, target = self.wine.helper(name), os.path.join(folder, name)
             if not _same(source, target):
-                shutil.copyfile(source, target + ".new")
-                os.replace(target + ".new", target)
+                files.copy(source, target)
 
     def choose(self, name, chosen):
         """Write the settings that Wine reads from its registry."""
-        with lock(os.path.join(self.data, "prefix.lock")):
+        with files.lock(os.path.join(self.data, "prefix.lock")):
             marker = self.marker()
             order = graphics(self.wine, chosen.display)
             versions = marker.setdefault("versions", {})
@@ -315,9 +309,8 @@ class Prefix:
             if not parts:
                 return
             script = os.path.join(self.windows, "axp98.reg")
-            with open(script, "w", encoding="utf-8") as handle:
-                handle.write(parts[0] + "".join(
-                    part.replace("REGEDIT4", "", 1) for part in parts[1:]))
+            files.write(script, parts[0] + "".join(
+                part.replace("REGEDIT4", "", 1) for part in parts[1:]))
             result = subprocess.run(
                 [self.wine.program, "regedit", "/S", "C:\\windows\\axp98.reg"],
                 env=self.environment(), cwd=self.drive_c, check=False,
@@ -333,7 +326,7 @@ class Prefix:
 
     def reset(self):
         """Put the prefix aside. It is renamed, never deleted."""
-        with lock(os.path.join(self.data, "prefix.lock")):
+        with files.lock(os.path.join(self.data, "prefix.lock")):
             if not os.path.isdir(self.folder):
                 tell("reset-nothing", error=False)
                 return

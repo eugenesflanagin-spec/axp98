@@ -20,14 +20,21 @@ build and install that is in [../wine/README.md](../wine/README.md). Every setti
 Options of axp98 stand before the program and are written in full. Everything after the program is given to the program. If
 the name of a program begins with `-`, put `--` before it: `axp98 --cores 1 -- -GAME.EXE`.
 
-Quotation marks that are part of an argument reach the program with a backslash before them. Tools that want quotation marks,
-such as `find` of Windows NT, do not understand that. There is no way around it yet.
+Quotation marks that are part of an argument are handed over with a backslash before them. Programs that use the usual C
+library take the backslash away again. Tools that read their line themselves, such as `find` of Windows NT, do not. There is
+no way around it yet.
 
 Messages appear in the terminal. Without a terminal, for example in a script that runs in the background, they appear in a
 window of `kdialog` or `zenity`, and axp98 waits until you close it.
 
-If a file is not for Alpha, axp98 says what it is and opens it with the program that your desktop has for such files, for
-example your own Wine. If there is none, nothing is started.
+If a file is not for Alpha, axp98 says what it is and opens it with the program that your desktop has for such files. That
+program works with its own settings, as if you had opened the file without axp98. **If it is your own Wine, it uses your own
+Windows folder, for example `~/.wine`.** `axp98 --dry-run FILE` shows which program it would be, and starts nothing. If there
+is none, nothing is started.
+
+Some desktops start a program through a shell, the part of Linux that carries out typed commands. Then a sign such as `$` or
+`;` in the name of the file could be taken for a command. axp98 does not use such a program for a file whose name, or whose
+folder, has a blank or a special sign in it. It takes the next one, or tells you.
 
 To end all Alpha programs at once, also those that no longer answer, type this. Work that is not saved is lost:
 
@@ -68,6 +75,28 @@ Start only programs that you trust. Two more limits:
 
 - Alpha programs that run at the same time share drive C: and can see each other's folders.
 - A letter stays in the list of drives until all Alpha programs are closed. Its folder can no longer be opened.
+
+## Names and lengths that Windows does not allow
+
+Windows has some limits that Linux does not have. axp98 checks these before the start. A message names the reason, and nothing
+is started:
+
+- **Names of devices.** Windows keeps `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, `conin$` and `conout$` for
+  devices such as a printer, also with an ending, as in `con.exe`. A program cannot have such a name, and the current folder
+  cannot have it either. The current folder is the one in which your terminal is.
+- **A long current folder.** Its Windows name can have 258 letters at most, for example `D:\` and 255 more. The folder of the
+  program itself may have a longer name on Linux, because it gets a drive letter of its own.
+- **Long arguments.** All that you type behind the program can have about 32000 letters together.
+
+If Windows refuses a program for another reason, the message is `could not be started (Windows error N)`. The number is the one
+of Microsoft's list of system error codes. These are some of them:
+
+| Number | Meaning |
+| --- | --- |
+| 2, 3 | a file or a folder was not found |
+| 5 | the access was refused |
+| 8, 1455 | there is not enough memory |
+| 123, 267 | the name of a file or a folder is not valid |
 
 ## Settings
 
@@ -140,10 +169,12 @@ The copies go to `C:\windows\alphadlls`, where all Alpha programs find them. A l
 | `~/.local/share/axp98/alpha/own/` | your own libraries, one folder for each program |
 | `~/.local/share/axp98/alpha/drives/` | which folder has which letter |
 | `~/.local/share/axp98/alpha/logs/` | the last messages of Wine, eight files at most |
-| `~/.local/share/axp98/alpha/last-error.txt` | the report about the last error, until you save it or the next one comes |
+| `~/.local/share/axp98/alpha/last-error.txt` | the report about the last error, until the next one takes its place. Saving it makes a copy |
 | `~/.local/share/axp98/alpha/reports/` | saved error reports |
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are respected. axp98 never uses `~/.wine`, your Wine, your Proton or their settings.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are respected. For Alpha programs, axp98 never uses `~/.wine`, your own Wine, your
+Proton or their settings. A file that is not for Alpha is opened by the program of your desktop, and that can be your own Wine
+with your own Windows folder, see [above](#in-short).
 
 You can delete all of these folders when no Alpha program is running. What your programs have saved on drive C: is in
 `prefix/drive_c`; copy it first if you want to keep it.
@@ -152,8 +183,8 @@ You can delete all of these folders when no Alpha program is running. What your 
 
 A report is saved only when you ask for it and is never sent. A file that is there already is never replaced. The report
 holds the versions of axp98, Wine and Linux, the number of processor cores, the checksum, size and libraries of the
-program, the exit code, the address of the error and the settings. It holds no name of a file, folder, person or
-computer. The files in `logs/` can hold names. Read them before you give them to anybody.
+program, the exit code, the address of the error and the settings. Apart from the names of these libraries, it holds no name
+of a file, folder, person or computer. The files in `logs/` can hold names. Read them before you give them to anybody.
 
 ## Exit codes
 
@@ -162,12 +193,14 @@ returns 1, so that an error never looks like success. These codes are its own:
 
 | Code | Meaning |
 | --- | --- |
+| 2 | the command was typed wrongly, for example with an option that does not exist. A short text shows how it is used |
 | 120 | nothing was started, and a message told why |
 | 121 | axp98 is not installed or prepared completely, or the system refused it a file or folder |
 | 122 | the program stopped with an error, for example C0000005 |
-| 123 | axp98 itself made an error |
+| 123 | axp98 itself made an error. A message names the error and its place |
 
-A program can use these numbers too. Only the message shows for certain which case it was.
+A program can use these numbers too. Only the message shows for certain which case it was. For a file that is not for Alpha,
+axp98 ends with the code of the program that opened it.
 
 ## For developers
 

@@ -14,6 +14,7 @@ it is in [../docs/settings.md](../docs/settings.md). How to build and install it
 | `src/axp98/libs.py` | missing libraries, your own libraries |
 | `src/axp98/settings.py` | options and settings files |
 | `src/axp98/result.py` | exit codes, reports |
+| `src/axp98/files.py` | reads and writes the small files of axp98 itself; safe against links, pipes and a full disk |
 | `src/axp98/ui.py`, `messages.json` | messages in a terminal, or with kdialog, zenity or notify-send |
 | `src/axp98/cli.py` | puts it together |
 | `axpcon/` | helper inside Wine: all 32 bits of the exit code, console window, new drive letters |
@@ -45,9 +46,9 @@ They use a stand-in for Wine and for the dialog programs and a home folder of th
 changed. `test_install.py` tests the two scripts in `alpha/wine` that patch and install Wine, also with stand-ins.
 
 `tests/real.sh` tests the launcher with the real Wine in a private session that nobody sees. It checks the first start,
-exit codes, messages, settings, what a program can see, windows, and `--own-library`. It uses `tests/guest/`, a small
-program for the Alpha side that tells what it can see. If you have the programs, it also opens `winmine.exe`, `notepad.exe`
-and `calc.exe` of your own Windows NT 4 for Alpha. The commands, with the names from [the Wine page](../wine/README.md):
+exit codes, messages, settings, what a program can see, the limits of Windows, links and pipes in the place of our own files,
+windows, and `--own-library`. It uses `tests/guest/`, a small program for the Alpha side that tells what it can see. If you
+have the programs, it also opens `winmine.exe`, `notepad.exe` and `calc.exe` of your own Windows NT 4 for Alpha. The commands, with the names from [the Wine page](../wine/README.md):
 
     export AXP98_DESKTOP=$WORK AXP98_TOOLS=$COMPILER AXP98_PROGRAMS=/path/to/your/programs
     box=alpha/tests/sessions/box.sh s=/axp98/alpha/tests/sessions

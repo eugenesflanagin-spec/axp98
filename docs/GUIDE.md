@@ -570,7 +570,7 @@ You do this once. You need about 12 GB of free space while you build, and about 
 5. **Put everything into one folder.** The script `install.py` does that, and it checks that nothing important is missing. It needs no administrator rights. The page uses the folder `~/.local/lib/axp98`.
 6. **Start a program.** See the next section.
 
-Your own Wine, its programs and its settings are not touched.
+Building and installing does not touch your own Wine, its programs and its settings.
 
 ### 7.3 Start a program
 
@@ -875,9 +875,9 @@ Sometimes this is not clear, for example when a file was changed or when only a 
 | `~/.local/share/axp98/alpha/logs/`, `reports/` and `last-error.txt` | The last messages of Wine, at most eight files, and reports about errors | Yes, at any time. |
 | `~/.config/axp98/` | Your settings | Yes. Then the usual values count again. |
 
-Close all Alpha programs before you delete something here. In our tests a new Windows folder had a size of about 840 MB, because Wine copies its libraries into it. The reports hold no names of files, folders or persons. The files in `logs/` can hold such names, so read them before you give them to somebody.
+Close all Alpha programs before you delete something here. In our tests a new Windows folder had a size of about 840 MB, because Wine copies its libraries into it. Apart from the libraries that a program needs, the reports hold no names of files, folders or persons. The files in `logs/` can hold such names, so read them before you give them to somebody.
 
-axp98 never uses `~/.wine`, your Proton or their settings. Tests check this, with a stand-in for Wine and with the real one in a closed box.
+For Alpha programs, axp98 never uses `~/.wine`, your Proton or their settings. Tests check this, with a stand-in for Wine and with the real one in a closed box. A file that is not for Alpha is another matter: axp98 gives it to the program that your desktop has for such files. If that is your own Wine, it works in your own Windows folder, for example `~/.wine`, as it always does.
 
 ### 9.4 Removing everything
 
@@ -943,7 +943,8 @@ axp98 has no uninstaller. These are all the places. Copy your saved games and ot
 | `axp98: command not found` | The link to the command is missing. | Type its full name, or make the link: step 6 in [alpha/wine/README.md](../alpha/wine/README.md). |
 | `is preparing its Windows folder` | This is the first start. | Wait. It took about half a minute in our tests. |
 | `needs libraries that are missing` | Neither the program's folder nor Wine has these files. | See [7.7](#77-missing-libraries). |
-| `is not a program for Windows NT on Alpha` | The file is made for another processor, or it is no program. | You do not need axp98 for it. If your desktop has a program for such files, axp98 opens the file with that. |
+| `is not a program for Windows NT on Alpha` | The file is made for another processor, or it is no program. | You do not need axp98 for it. If your desktop has a program for such files, axp98 opens the file with that. If that is your own Wine, it uses your own Windows folder. |
+| the same, and `through a shell` | The name of the file or its folder has a blank or a special sign in it. The way in which your desktop starts the program could take such a sign for a command. | Rename the file, or open it in the other program yourself. |
 | `is a program for 64-bit Windows on Alpha` | It is for the 64-bit test version of Windows. | It cannot be used today. |
 | `is a library` or `is part of Windows NT itself` | You opened a file that belongs to other programs. | Open the program itself. |
 | `is damaged or not complete` | The end of the file is missing, or it has errors. | Copy it again from its disc or archive. |
@@ -951,7 +952,11 @@ axp98 has no uninstaller. These are all the places. Copy your saved games and ot
 | `cannot see the file` | You named a file in another folder. | Use `--share`, see [7.4](#74-the-options-of-axp98). |
 | `stopped with an error (code C0000005)`, or another code | The program did something that is not allowed. The fault can be in the program or in axp98. | Try `--cores 1`, then `--windows nt40`. If it does not help, use `--save-report` and tell us ([chapter 12](#12-reporting-a-problem-or-helping)). |
 | `needs the Windows function ... which axp98 does not have yet` | Wine for Alpha does not have it. | This program cannot run yet. Please report it. |
-| `axp98 itself has made an error` | The engine has a fault. | Please report it, with `--save-report`. |
+| `axp98 itself has made an error` | The engine or the command has a fault. | Please report it. If the message offers a report, add it, see `--save-report`. |
+| `could not be started (Windows error 5)`, or another number | Windows refused to start the program. 2 and 3 mean that a file or folder was not found, 5 that the access was refused, 8 and 1455 that there is not enough memory. | Check the rights of the file, or close other programs. If that does not help, please report it with the number. |
+| `Windows keeps the name` | The program or the current folder has a name such as `con` or `aux`. Windows uses these names for devices, for example a printer. The current folder is the one in which your terminal is. | Rename the program, or go to another folder. |
+| `is too long` | The name of the current folder has more than 258 letters, or you typed more than about 32,000 letters behind the program. | Go to a folder with a shorter name, or type less. |
+| `because its own Wine did not work` | Wine ended before it could start the program, for example because the memory was full. | Close other programs and try again. The message names a folder with the details, which help when you report it. |
 | `axp98 is not installed completely` | You started the launcher in the project's folder, or step 5 was left out. | Do step 5 in [alpha/wine/README.md](../alpha/wine/README.md), and start the command from there. |
 | `needs a window, but there is no desktop here to show one` | You are in a text console or in a connection to another PC. | Start it in a terminal on your desktop. |
 | `Alpha programs are still running` | axp98 cannot change its Windows folder now. | Close them. If you see none, the line below this table ends them all. Work that is not saved is lost. |
@@ -973,7 +978,7 @@ WINEPREFIX=~/.local/share/axp98/alpha/prefix ~/.local/lib/axp98/wine/bin/wineser
 | `configure: error:` and the name of a part | The development files of this part are not installed. | Install them, and repeat step 4. |
 | `make` ends with an error | A few parts cannot be built for Alpha. | Nothing is wrong. Go on with step 5. |
 | `the build in ... is not complete` from `install.py` | Something else could not be built. In one of our tests, a compiler could not be started for a moment. | Type the `make` line again and look at its first error. |
-| `programs from ... are running` from `install.py` | An Alpha program is still open. | Close it, and try again. |
+| `Alpha programs are still running` from `install.py` | An Alpha program is still open. | Close it, and try again. |
 
 **Alpha: messages of the test tools.** `axprun` puts its own name and the file name in front of the first three messages, `pe_run` only its own name.
 
@@ -1237,7 +1242,7 @@ These tests are for people who change axp98. You do not need them to use it. Eac
 | `alpha/tests/wine/all.sh`, see [alpha/tests/wine/README.md](../alpha/tests/wine/README.md) | Threads, errors, the C library, typing and menus | A smaller build of Wine |
 | `show.sh`, `sound.sh` and others, see [alpha/tests/sessions/README.md](../alpha/tests/sessions/README.md) | Windows on X11 and Wayland, sound, and Wine's own tests | A build for these sessions |
 | `m00.sh` to `m09.sh`, see [alpha/tests/accept/README.md](../alpha/tests/accept/README.md) | Each milestone of the Alpha half, from a fresh build. The windows of old programs are compared with those of the same programs for normal PCs, point by point. | A few hours, and your own discs of Windows NT 4.0 |
-| `alpha/tests/accept/privacy_scan.py main` | Whether private details or files of other people have got into the project | Python 3 and Git |
+| `alpha/tests/accept/privacy_scan.py --all main` | Whether private details or files of other people have got into the project. It lists every place that a person should look at, and it finds a few on `main`. We looked at all of them on 31 December 2026: made-up names in tests and examples, and the address of the maker of another project in its own files. | Python 3 and Git |
 
 ### 11.9 Build this guide
 
@@ -1405,7 +1410,7 @@ A few facts about Windows NT that no document gives were first found in the orig
 
 Some rules that Alpha programs follow are in no public document. They were first found by reading machine code, and the code for them was then written again. The page [How the Alpha rules were found](../docs/how-the-alpha-rules-were-found.md) tells the whole story and says what is not proven.
 
-**The command axp98:** this is the project's own code. It needs Python and Wine. If [kdialog](https://apps.kde.org/kdialog/) or zenity is installed, it shows its messages in a window. Neither is included.
+**The command axp98:** this is the project's own code. Its small helper inside Wine follows Wine in two places: a request from a file by Alexandre Julliard, and the way to open a text window, learned from `wineconsole` by Eric Pouech. The command needs Python and Wine. If [kdialog](https://apps.kde.org/kdialog/) or zenity is installed, it shows its messages in a window. Neither is included.
 
 **The command pc98run:** this is the project's own code too. It was written with the help of the source files or documentation of these projects:
 

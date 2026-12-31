@@ -10,11 +10,13 @@ specifications for MIME applications, shared MIME info and desktop entries.
 import configparser
 import hashlib
 import os
+import re
 import shlex
 import shutil
 import subprocess
 
-from .ui import Stop, tell, visible_terminal
+from . import files
+from .ui import Stop, show, tell, visible_terminal
 
 MARK = "AXP98_PASSED_ON"
 OUR_TYPES = "application/x-axp98-"
@@ -53,8 +55,7 @@ def _ini(path):
                                           empty_lines_in_values=False)
     parser.optionxform = str
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            parser.read_file(handle)
+        parser.read_string(files.read(path, "replace"))
     except (OSError, configparser.Error):
         pass
     return parser
@@ -65,9 +66,8 @@ def types(path):
     name, found = os.path.basename(path).lower(), {}
     for folder in data_folders():
         try:
-            with open(os.path.join(folder, "mime", "globs2"),
-                      encoding="utf-8", errors="replace") as handle:
-                lines = handle.read().splitlines()
+            lines = files.read(os.path.join(folder, "mime", "globs2"),
+                               "replace").splitlines()
         except OSError:
             continue
         for line in lines:
@@ -138,31 +138,52 @@ def entry(name):
     return None
 
 
+# What stands behind the backslash and the percent sign of a desktop entry.
+# Each text is read once from left to right: a name that is put in for a code
+# can have a percent sign itself.
+ESCAPE, ESCAPES = re.compile(r"\\(.)", re.S), {
+    "s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
+CODE, FILE_CODES, OLD_CODES = re.compile(r"%(.)", re.S), "fFuU", "dDnNvmi"
+SHELL = re.compile(r"(?:|a|ba|c|da|fi|k|mk|tc|z)sh|su")
+SEVERAL = re.compile(r"[\s;&|<>()$`'\"\\]")   # more than one plain argument
+HARMLESS = re.compile(r"[\w@%+=:,./-]*")      # nothing that a shell acts on
+
+
+def for_a_shell(line, word):
+    """Is this word a text that a shell carries out, and not one argument?
+
+    `sh -c "program %f"` is such an entry. The specification forbids it, since
+    a name such as "$(command).txt" would then be carried out.
+    """
+    return bool(SEVERAL.search(CODE.sub("", word)) or
+                line and re.fullmatch(r"-\w*c", line[-1]) and
+                any(SHELL.fullmatch(os.path.basename(one)) for one in line))
+
+
 def command(found, path):
-    """The command line of a desktop entry for one file."""
-    value = found["Exec"]
-    for sign, meaning in (("s", " "), ("n", "\n"), ("t", "\t"), ("r", "\r")):
-        value = value.replace("\\" + sign, meaning)
-    value = value.replace("\\\\", "\\")
+    """The command line of a desktop entry for one file. None: it would be
+    dangerous with a file of this name. Empty: the entry is not valid."""
+    value = ESCAPE.sub(lambda sign: ESCAPES.get(sign[1], sign[0]),
+                       found["Exec"])
     try:
         words = shlex.split(value)
     except ValueError:
         return []
+    meanings = {**dict.fromkeys(FILE_CODES, path),
+                **dict.fromkeys(OLD_CODES, ""), "%": "%",
+                "c": found.get("Name", ""), "k": found["path"]}
     line, used = [], False
     for word in words:
-        if word in ("%f", "%F", "%u", "%U"):
-            line.append(path)
+        if set(CODE.findall(word)) & set(FILE_CODES):
             used = True
-        elif word == "%i":
+            if for_a_shell(line, word) and not HARMLESS.fullmatch(path):
+                return None
+        if word == "%i":
             if found.get("Icon"):
                 line += ["--icon", found["Icon"]]
-        elif word not in ("%d", "%D", "%n", "%N", "%v", "%m"):
-            for sign, text in (("%f", path), ("%u", path),
-                               ("%c", found.get("Name", "")),
-                               ("%k", found["path"])):
-                used = used or sign in ("%f", "%u") and sign in word
-                word = word.replace(sign, text)
-            line.append(word.replace("%%", "%"))
+        elif not (word[:1] == "%" and word[1:] in tuple(OLD_CODES)):
+            line.append(CODE.sub(
+                lambda sign: meanings.get(sign[1], sign[0]), word))
     return line if used else line + [path]
 
 
@@ -181,13 +202,18 @@ def is_ours(line, ourselves):
 
 
 def choose(path, ourselves):
-    """(name, command) of the program for a file that isn't ours."""
+    """(name, command) of the program for a file that isn't ours. A name
+    without a command: this program cannot be used because of the file's name.
+    """
+    refused = ""
     for kind in types(path):
         for name in programs(kind):
             found = entry(name)
             if not found:
                 continue
             line = command(found, path)
+            if line is None:
+                refused = refused or found.get("Name") or name
             if not line or is_ours(line, ourselves) or \
                     not shutil.which(line[0]):
                 continue
@@ -199,7 +225,7 @@ def choose(path, ourselves):
                     continue
                 line = ["gio", "launch", found["path"], path]
             return found.get("Name") or name, line
-    return "", []
+    return refused, []
 
 
 def mark(path):
@@ -221,10 +247,13 @@ def pass_on(info, ourselves, dry=False):
     if os.environ.get(MARK) == own_mark:
         raise Stop("not-alpha-again", name=info.name)
     name, line = choose(info.path, ourselves)
+    if not line and name:
+        raise Stop("not-alpha-name", name=info.name, what=info.what,
+                   program=name)
     if not line:
         raise Stop("not-alpha", name=info.name, what=info.what)
     if dry:
-        print("passed on: " + shlex.join(line))
+        show("passed on: " + shlex.join(line))
         return 0
     if visible_terminal():
         tell("not-alpha-passed", name=info.name, what=info.what, program=name)

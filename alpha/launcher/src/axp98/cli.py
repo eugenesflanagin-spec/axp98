@@ -11,13 +11,17 @@ import signal
 import subprocess
 import sys
 import tempfile
+import traceback
 
 from . import (__version__, drives, libs, passon, peinfo, result, settings,
                ui)
-from .ui import Stop
+from .ui import Stop, show
 from .wine import HELPER_FOLDER, Prefix, Wine, graphics
 
 USAGE = 2
+# Letters in the command line of a Windows program, without the two quotation
+# marks that Wine puts around the name of the helper (measured with our Wine)
+LONGEST_LINE = 32764
 KINDS = {peinfo.WIDE: "alpha64", peinfo.SYSTEM: "system",
          peinfo.LIBRARY: "library", peinfo.DAMAGED: "damaged"}
 # Options that are followed by a value
@@ -108,6 +112,20 @@ def main(argv=None):
             str(part) for part in (error.strerror or error, error.filename)
             if part))
         return result.NOT_READY
+    except Exception as error:      # a mistake in axp98, not of the user
+        if options.debug:
+            traceback.print_exc()
+        ui.tell("own-error", place=place_of(error))
+        return result.ENGINE
+
+
+def place_of(error):
+    """Kind and place of an error of our own, without any name of the user."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    places = ["%s, line %d" % (os.path.basename(step.filename), step.lineno)
+              for step in traceback.extract_tb(error.__traceback__)
+              if os.path.dirname(os.path.abspath(step.filename)) == here]
+    return ", ".join([type(error).__name__] + places[-1:])
 
 
 def run(options, rest):
@@ -154,13 +172,13 @@ def open_file(options, arguments):
 
 
 def show_file(info):
-    print("%s: %s" % (info.path, info.what))
+    show("%s: %s" % (info.path, info.what))
     if info.kind == peinfo.PROGRAM:
         digest = peinfo.sha256(info.path)
-        print("SHA-256:   " + digest)
-        print("libraries: " + (", ".join(info.imports) or "none"))
+        show("SHA-256:   " + digest)
+        show("libraries: " + (", ".join(info.imports) or "none"))
         path = settings.program_file(digest)
-        print("settings:  %s%s" % (
+        show("settings:  %s%s" % (
             path, "" if os.path.exists(path) else " (none yet)"))
     return 0 if info.kind == peinfo.PROGRAM else result.REFUSED
 
@@ -168,12 +186,12 @@ def show_file(info):
 def show_setup():
     wine = Wine()
     prefix = Prefix(wine)
-    print("axp98:          " + __version__)
-    print("Wine:           %s (%s)" % (version(wine), wine.folder))
-    print("display:        " + graphics(wine))
-    print("Windows folder: %s%s" % (prefix.folder, "" if os.path.isdir(
+    show("axp98:          " + __version__)
+    show("Wine:           %s (%s)" % (version(wine), wine.folder))
+    show("display:        " + graphics(wine))
+    show("Windows folder: %s%s" % (prefix.folder, "" if os.path.isdir(
         prefix.folder) else " (not made yet)"))
-    print("settings:       " + settings.config_folder())
+    show("settings:       " + settings.config_folder())
     return 0
 
 
@@ -262,6 +280,8 @@ class Start:
         name = self.info.name
         if not drives.windows_name(name):
             raise Stop("bad-name", name=name)
+        if drives.device_name(name):
+            raise Stop("device-name", name=name)
         if not self.info.console and not ui.screen():
             raise Stop("no-screen", name=name)
         for folder in self.chosen.share:
@@ -356,9 +376,17 @@ class Start:
 
     def command(self):
         try:
-            folder = self.drives.path(os.path.realpath(os.getcwd()))
+            here = os.path.realpath(os.getcwd())
+            folder = self.drives.path(here)
         except FileNotFoundError:
             folder = ""
+        if not folder:              # the program cannot see that folder
+            here, folder = self.folder, self.drives.path(self.folder)
+        if len(folder.encode("utf-16-le", "surrogatepass")) > \
+                2 * drives.LONGEST_FOLDER:
+            raise Stop("long-folder", name=self.info.name, folder=here)
+        if drives.device_name(folder.split("\\")[-1]):
+            raise Stop("device-folder", name=self.info.name, folder=here)
         arguments = self.program_arguments()
         temp = os.path.join(self.prefix.windows, "temp")
         os.makedirs(temp, exist_ok=True)
@@ -371,7 +399,7 @@ class Start:
         line = [self.wine.program,
                 "C:\\windows\\%s\\%s" % (HELPER_FOLDER, helper),
                 "/result", "C:\\windows\\temp\\" + os.path.basename(output),
-                "/dir", folder or self.drives.path(self.folder)]
+                "/dir", folder]
         if self.drives.folders:
             with open(output + ".drives", "wb") as handle:
                 handle.write(self.drives.announcement())
@@ -384,7 +412,12 @@ class Start:
             line += ["/window", ui.text("console-end").replace('"', "'")]
         elif not self.info.console:
             line += ["/desktop"]
-        return line + ["--", self.drives.path(self.info.path), *arguments]
+        line += ["--", self.drives.path(self.info.path), *arguments]
+        # Windows has one text for all of this, and a limit for its length.
+        text = subprocess.list2cmdline(line[1:])
+        if len(text.encode("utf-16-le", "surrogatepass")) > 2 * LONGEST_LINE:
+            raise Stop("long-arguments", name=self.info.name)
+        return line
 
     def run(self, command):
         """Start the helper and wait until the program has ended."""
@@ -456,8 +489,8 @@ class Start:
 
     def show(self):
         """--dry-run"""
-        print("program:   %s (%s)" % (self.info.path, self.info.what))
-        print("settings:  %s" % settings.program_file(self.digest))
+        show("program:   %s (%s)" % (self.info.path, self.info.what))
+        show("settings:  %s" % settings.program_file(self.digest))
         for key in settings.KEYS:
             value = getattr(self.chosen, key)
             if key == "cores":
@@ -466,20 +499,19 @@ class Start:
                 value = value or "default"
             elif isinstance(value, list):
                 value = ", ".join(value) or "none"
-            print("  %-10s %s" % (key, value))
-        print("sees:      drive C: in %s" % self.prefix.drive_c)
+            show("  %-10s %s" % (key, value))
+        show("sees:      drive C: in %s" % self.prefix.drive_c)
         for folder in self.visible():
-            print("           " + folder)
-        print("display:   " + graphics(self.wine, self.chosen.display))
+            show("           " + folder)
+        show("display:   " + graphics(self.wine, self.chosen.display))
         if self.info.console:
-            print("writes to: " + ("the terminal, file or pipe that is there"
-                                   if self.in_terminal else
-                                   "a console window"))
+            show("writes to: " + ("the terminal, file or pipe that is there"
+                                  if self.in_terminal else "a console window"))
         env = self.prefix.environment(self.chosen.libraries, (),
                                       self.options.debug)
         for name in sorted(env):
             if name not in os.environ or env[name] != os.environ[name]:
-                print("variable:  %s=%s" % (name, shlex.quote(env[name])))
+                show("variable:  %s=%s" % (name, shlex.quote(env[name])))
         if not os.path.isdir(self.prefix.folder):
-            print("first:     the Windows folder must be made")
+            show("first:     the Windows folder must be made")
         return 0

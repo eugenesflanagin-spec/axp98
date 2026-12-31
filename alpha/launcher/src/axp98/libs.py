@@ -4,9 +4,8 @@
 
 import os
 import shlex
-import shutil
 
-from . import peinfo
+from . import files, peinfo
 from .ui import Stop
 
 # These must be the ones of axp98, even when a program brings its own: those
@@ -133,7 +132,5 @@ def add_own(path, folder):
     if not simple(name):
         raise Stop("own-name", name=found.name)
     os.makedirs(folder, exist_ok=True)
-    new = os.path.join(folder, name + ".new")
-    shutil.copyfile(path, new)
-    os.replace(new, os.path.join(folder, name))
+    files.copy(path, os.path.join(folder, name))
     return name

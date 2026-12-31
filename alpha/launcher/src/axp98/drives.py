@@ -15,11 +15,18 @@ import fcntl
 import json
 import os
 
+from . import files
 from .ui import Stop
-from .wine import lock
 
 LETTERS = "defghijklmnopqrstuvwxy"
 BAD_SIGNS = set('\\:*?"<>|')
+# Windows takes these names for a printer and the like, whatever ending follows
+DEVICES = {"con", "prn", "aux", "nul", "conin$", "conout$",
+           *("com%d" % n for n in range(1, 10)),
+           *("lpt%d" % n for n in range(1, 10))}
+# Letters in the Windows name of the current folder. With one more, a program
+# starts but crashes (measured with the Wine of axp98).
+LONGEST_FOLDER = 258
 
 
 def windows_name(name):
@@ -27,6 +34,12 @@ def windows_name(name):
     return not (BAD_SIGNS & set(name) or name[-1:] in " ." or
                 any(ord(sign) < 32 for sign in name) or
                 any(0xD800 <= ord(sign) < 0xE000 for sign in name))
+
+
+def device_name(name):
+    """Is this what Windows calls a device? A program or a current folder
+    cannot have such a name."""
+    return name.split(".")[0].rstrip(" ").lower() in DEVICES
 
 
 class Drives:
@@ -40,12 +53,11 @@ class Drives:
 
     def _table(self):
         try:
-            with open(os.path.join(self.base, "letters.json"),
-                      encoding="utf-8") as handle:
-                found = json.load(handle)
+            found = json.loads(files.read(
+                os.path.join(self.base, "letters.json")))
             return {key: value for key, value in found.items()
                     if key in LETTERS and isinstance(value, str)}
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, RecursionError):
             return {}
 
     def _link(self, letter):
@@ -53,8 +65,7 @@ class Drives:
 
     def _free(self, letter):
         """Remove a letter if no running program has it. True: it is free."""
-        with open(os.path.join(self.base, letter), "a",
-                  encoding="utf-8") as handle:
+        with files.open_lock(os.path.join(self.base, letter)) as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -67,17 +78,15 @@ class Drives:
 
     def give(self, folders):
         """Let the program see these folders."""
-        with lock(os.path.join(self.base, "lock")):
+        with files.lock(os.path.join(self.base, "lock")):
             table = self._table()
             free = [letter for letter in LETTERS if self._free(letter)]
             for folder in folders:
                 if self.inside(folder):
                     continue
                 self._give(folder, table, free)
-            path = os.path.join(self.base, "letters.json")
-            with open(path + ".new", "w", encoding="utf-8") as handle:
-                json.dump(table, handle, indent=1)
-            os.replace(path + ".new", path)
+            files.write(os.path.join(self.base, "letters.json"),
+                        json.dumps(table, indent=1))
 
     def _give(self, folder, table, free):
         known = [letter for letter, place in table.items() if place == folder]
@@ -92,7 +101,7 @@ class Drives:
             letter = letters[0] if letters else ""
         if not letter:
             raise Stop("no-letter")
-        handle = open(os.path.join(self.base, letter), "a", encoding="utf-8")
+        handle = files.open_lock(os.path.join(self.base, letter))
         fcntl.flock(handle, fcntl.LOCK_SH)
         if letter in free:
             free.remove(letter)
@@ -108,7 +117,7 @@ class Drives:
 
     def release(self):
         """The program has ended. Another one may still use the letter."""
-        with lock(os.path.join(self.base, "lock")):
+        with files.lock(os.path.join(self.base, "lock")):
             for handle in self.used.values():
                 handle.close()
             for letter in self.used:

@@ -52,10 +52,21 @@ def text(message, **values):
                              for key, value in values.items()})
 
 
+def plain(value):
+    """A name can hold anything, also signs that steer a terminal: keep it to
+    one line of plain text. Names come from the disk and out of programs."""
+    return "".join(sign if sign.isprintable() else "\N{REPLACEMENT CHARACTER}"
+                   for sign in str(value))
+
+
+def show(line):
+    """One line of an answer such as that of --info."""
+    print(plain(line))
+
+
 def shown(value):
-    """A file name can hold anything: keep it to one line of plain text."""
-    value = "".join(sign if sign.isprintable() else "\N{REPLACEMENT CHARACTER}"
-                    for sign in str(value))
+    """A name in a message, which must not be too long either."""
+    value = plain(value)
     return value if len(value) <= 300 else value[:140] + " ... " + value[-140:]
 
 

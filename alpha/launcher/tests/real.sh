@@ -112,6 +112,34 @@ unset XDG_DATA_DIRS; rm -r "$HOME/two/applications"
 make "$HOME/games/wide.exe" 'b.pe(b.ALPHA64)'; r "$HOME/games/wide.exe"; t "64-bit Alpha" "$?$(has "$err" '64-bit')" 120yes
 cp "$probe" "$HOME"; r "$HOME/probe.exe" exit 0; t "directly in the home folder" "$?$(has "$err" 'lies directly in')" 120yes; rm "$HOME/probe.exe"
 
+echo "== limits of Windows"
+long() { printf "%$1s" | tr ' ' "$2"; }          # long NUMBER LETTER
+good=$HOME/games/$(long 84 x)/$(long 84 x)/$(long 85 x)             # D:\ and 255 letters
+mkdir -p "$good" "${good}x" "$HOME/games/con"
+t "a current folder with 258 letters" "$(cd "$good" && look "$probe" | line folder | wc -c; cd "$good" && r "$probe" exit 7; echo $?)" "266
+7"
+(cd "${good}x" && r "$probe" exit 7); t "one with 259 letters" "$?$(has "$err" 'is too long for Windows programs')" 120yes
+(cd "$HOME/games/con" && r "$probe" exit 7); t "a current folder named con" "$?$(has "$err" 'for a device')" 120yes
+cp "$probe" "$HOME/games/con"; (cd "$HOME/games/con" && r probe.exe exit 7); t "a program in a folder named con" $? 7
+cp "$probe" "$HOME/games/CON.exe"; r "$HOME/games/CON.exe" exit 7; t "a program named CON.exe" "$?$(has "$err" 'keeps the name CON.exe')" 120yes
+r "$probe" exit 7 "$(long 32500 a)"; t "an argument of 32500 letters" $? 7
+r "$probe" exit 7 "$(long 32619 a)"; t "one of 32619 letters, the longest" $? 7
+r "$probe" exit 7 "$(long 32620 a)"; t "one letter more" "$?$(has "$err" 'is too long. Windows programs')" 120yes
+r "$probe" exit 7 "$(long 40000 a)"; t "one of 40000 letters" "$?$(has "$err" 'is too long. Windows programs')" 120yes
+rm -r "$HOME/games/con" "$HOME/games/CON.exe" "$HOME/games/$(long 84 x)"
+
+echo "== something else in the place of our files"
+echo "my own text" >"$HOME/victim"; note=$prefix/drive_c/windows/axp98.reg
+rm -f "$note"; ln -s "$HOME/victim" "$note"
+t "--windows with a link in the way" "$(look --windows nt40 "$probe" | line version | cut -d' ' -f2)$(cat "$HOME/victim")" "4.0my own text"
+python3 -c 'import json, sys; note = json.load(open(sys.argv[1])); note["versions"] = []; json.dump(note, open(sys.argv[1], "w"))' "$prefix/axp98.json"
+t "--windows with a damaged note" "$(grep -c '"versions": \[\]' "$prefix/axp98.json")$(look --windows nt351 "$probe" | line version | cut -d' ' -f2)" 13.51
+mkdir -p "$config"; mkfifo "$config/alpha.ini"; r "$probe" exit 0; t "a pipe as settings file" "$?$(has "$err" 'not an ordinary file')" 120yes
+rm -r "$config"; for n in 1 2 3 4 5 6; do axp98 --console terminal --cores $n --remember "$probe" exit $n </dev/null 2>/dev/null & eval "p$n=$!"; done
+codes=; for n in 1 2 3 4 5 6; do eval "wait \$p$n"; codes=$codes$?; done
+t "six starts with --remember at once" "$codes $(ls "$config/programs" | wc -l)" "123456 1"
+rm -r "$config" "$HOME/victim"
+
 if [ "$AXP98_SESSION" != none ]; then
     echo "== windows, $AXP98_SESSION"
     axp98 "$HOME/games/probew.exe" sleep 25000 </dev/null 2>"$err" & a=$!

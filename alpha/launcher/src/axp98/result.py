@@ -11,9 +11,9 @@ import re
 import time
 from dataclasses import dataclass
 
-from . import __version__
+from . import __version__, files
 from .libs import disc_command
-from .ui import Stop, offer, tell
+from .ui import Stop, offer, plain, tell
 
 # Exit codes of axp98 itself. A program can use them too.
 REFUSED = 120               # a message was shown and nothing was started
@@ -124,14 +124,15 @@ def report_text(info, digest, end, chosen, wine_version):
         "axp98 error report, " + time.strftime("%Y-%m-%d"),
         "axp98:      " + __version__,
         "Wine:       " + wine_version,
-        "Linux:      " + platform.release().split("-")[0],
+        # the numbers only: behind them a kernel can have any name
+        "Linux:      " + re.match(r"[\d.]*", platform.release())[0],
         "processors: %d" % (os.cpu_count() or 0),
         "",
         "program:    SHA-256 " + digest,
         "size:       %d bytes" % info.size,
         "kind:       " + info.what,
         "linker:     " + info.linker,
-        "libraries:  " + ", ".join(info.imports),
+        "libraries:  " + plain(", ".join(info.imports)),
         "",
         "exit code:  %08X" % end.code,
         "address:    " + (end.address or "not known"),
@@ -153,15 +154,13 @@ class Reports:
         self.folder = os.path.join(data, "reports")
 
     def keep(self, text):
-        with open(self.last, "w", encoding="utf-8") as handle:
-            handle.write(text)
+        files.write(self.last, text)
 
     def save(self, target=""):
         """Copy the last report to a place where the user can find it."""
         try:
-            with open(self.last, encoding="utf-8") as handle:
-                text = handle.read()
-        except OSError:
+            text = files.read(self.last)
+        except (OSError, ValueError):
             raise Stop("report-none") from None
         # Never write over a file: the name can be a slip, for example the
         # program itself.
