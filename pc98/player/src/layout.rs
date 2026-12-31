@@ -42,6 +42,12 @@ pub fn window_size(picture: (usize, usize), shape: Shape, scale: u8) -> (u32, u3
     ((width * f64::from(scale)).round() as u32, (height * f64::from(scale)).round() as u32)
 }
 
+/// The width of a window with this height, so that the picture fills it.
+pub fn width_for(height: u32, picture: (usize, usize), shape: Shape) -> u32 {
+    let seen = seen(picture.0, picture.1, shape);
+    (f64::from(height) * seen.0 / seen.1).round() as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +75,14 @@ mod tests {
             assert_eq!(place(200), place(400));
         }
         assert_eq!(place((640, 480), (640, 480), Shape::Square, None), at(0, 0, 640, 480));
+    }
+
+    #[test]
+    fn the_width_follows_the_shape() {
+        assert_eq!(width_for(800, USUAL, Shape::Square), 1280);
+        assert_eq!(width_for(800, USUAL, Shape::FourThree), 1067);
+        assert_eq!(width_for(800, (640, 200), Shape::Square), 1280);
+        assert_eq!(place((1067, 800), USUAL, Shape::FourThree, None), at(0, 0, 1067, 800));
     }
 
     #[test]

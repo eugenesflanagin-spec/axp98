@@ -55,7 +55,7 @@ const PANEL_KEY: &str = "Right Ctrl";
 /// The pointer rests at the upper edge for so long before the panel opens. On its way to the title bar it is faster.
 const EDGE: Duration = Duration::from_millis(400);
 /// So many rows of the screen are the upper edge.
-const EDGE_ROWS: f32 = 3.0;
+const EDGE_ROWS: f32 = 6.0;
 /// The panel is told the time this often.
 const TICK: Duration = Duration::from_millis(100);
 /// The machine gets so long to end.
@@ -88,6 +88,8 @@ struct App {
     teller: Teller,
     /// The machine was told to stand still.
     paused: bool,
+    /// The panel was open when we looked at it last.
+    was_open: bool,
     steps: bool,
     began: Instant,
 
@@ -207,6 +209,7 @@ fn open_and_run(
         outbox,
         teller: teller.clone(),
         paused: false,
+        was_open: false,
         steps,
         began: Instant::now(),
         panel_place: 0,
@@ -244,9 +247,14 @@ fn open_and_run(
                 app.event(event);
             }
         }
+        // Asked before the mail is read: the last thing that the machine does is to send its answer.
+        let is_over = app.machine.as_ref().is_some_and(JoinHandle::is_finished);
         inbox.look();
         while let Some(message) = inbox.next() {
             app.message(message);
+        }
+        if is_over {
+            app.machine_is_over();
         }
         let now = system::signals();
         if now != signals {
@@ -444,8 +452,11 @@ impl App {
             }
             Setting::Shape(shape) => {
                 self.panel.facts.settings.shape = *shape;
-                if self.has_our_size() {
+                if self.panel.facts.settings.scale.is_some() {
                     self.fit_window();
+                } else if self.has_our_size() {
+                    let height = self.view.size().1;
+                    self.resize(layout::width_for(height, self.picture_size(), *shape), height);
                 }
             }
             Setting::Keys(_) | Setting::Pad(_) => self.let_go(),
@@ -681,12 +692,12 @@ impl App {
         } else if !open && self.paused {
             self.ask(Ask::Pause(false));
         }
-        let opened = open && !self.paused;
         self.paused = open;
-        if opened || open && self.caught {
+        if open && !self.was_open {
             self.release_mouse();
             self.let_go();
         }
+        self.was_open = open;
         let typing = self.panel.facts.settings.keys == KeyMode::Character && !open;
         if typing != self.typing {
             let window = self.view.window();
@@ -702,6 +713,11 @@ impl App {
     // ---- what the user does
 
     fn event(&mut self, event: Event) {
+        let is_input = !matches!(event, Event::Quit | Event::Window { .. });
+        if self.steps && (is_input || matches!(event, Event::Window { win_event: WindowEvent::FocusLost })) {
+            // A run that must be equal every time gets its input over the control socket only.
+            return;
+        }
         match event {
             Event::Quit => self.end(StopReason::Signal),
             Event::Window { win_event } => self.window_event(win_event),
@@ -970,6 +986,14 @@ impl App {
 
     // ---- time and pictures
 
+    /// The machine ends when it was asked to, or when it could not start. Otherwise it is a fault in the engine.
+    fn machine_is_over(&mut self) {
+        if self.failure.is_none() && self.finished.is_none() {
+            let trouble = Trouble::plain("The engine has broken down. Disks are saved as they were at the last save.");
+            self.news(News::Failed(trouble, false));
+        }
+    }
+
     /// Everything that happens by itself.
     fn look_around(&mut self) {
         if self.edge.is_some_and(|since| since.elapsed() >= EDGE) {
@@ -980,18 +1004,9 @@ impl App {
             }
         }
         self.over.is_old |= self.panel.tick(self.began.elapsed().as_secs_f64());
-        if self.failure.is_none() && !self.ending && self.machine.as_ref().is_some_and(JoinHandle::is_finished) {
-            // It ends only when it was asked to, so this is a fault in the engine.
-            let trouble = Trouble::plain("The engine has broken down. Disks are saved as they were at the last save.");
-            self.news(News::Failed(trouble, false));
-        }
-        let before = (self.frame.width, self.frame.height);
-        if self.exchange.take(&mut self.frame) {
-            self.must_draw = true;
-            if before != (self.frame.width, self.frame.height) && before.0 != 0 && self.has_our_size() {
-                self.fit_window();
-            }
-        }
+        // The window keeps its size when a program changes the size of its picture. A window that grows by itself can
+        // leave the screen, and with Wayland a program cannot move its window back.
+        self.must_draw |= self.exchange.take(&mut self.frame);
     }
 
     fn picture_size(&self) -> (usize, usize) {
@@ -1018,8 +1033,14 @@ impl App {
         let picture = self.picture_size();
         let scale = settings.scale.unwrap_or_else(|| layout::whole_multiple(room, picture, settings.shape));
         let (width, height) = layout::window_size(picture, settings.shape, scale);
+        self.resize(width, height);
+    }
+
+    /// Gives the window this size in points of the screen.
+    fn resize(&mut self, width: u32, height: u32) {
+        let density = self.view.density();
         let points = |real: u32| ((real as f32 / density).round() as u32).max(1);
-        _ = window.set_size(points(width), points(height));
+        _ = self.view.window().set_size(points(width), points(height));
         self.fitted = Some((width, height));
         self.must_draw = true;
     }
