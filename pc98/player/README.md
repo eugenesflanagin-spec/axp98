@@ -12,8 +12,8 @@ window can be used and tested, but no title runs yet. The panel, the saves and t
 stand-ins too; see [below](#stand-ins-for-parts-that-come-later).
 
 **What was never tried yet.** The window was tested on private X11 and Wayland screens, and all drawing there was done by
-the processor: Vulkan and OpenGL ran with the drivers llvmpipe and lavapipe. They were never tested on a real graphics card
-yet. A real sound device, real controllers and the desktops KDE Plasma and GNOME were not tried either.
+the processor: OpenGL and Vulkan ran with the drivers llvmpipe and lavapipe. They were never tested on a real graphics
+card. A real sound device, real controllers and the desktops KDE Plasma and GNOME were not tried either.
 
     pc98play --job FILE      run the title of a job file
     pc98play --ask FILE      show a question and print the number of the answer
