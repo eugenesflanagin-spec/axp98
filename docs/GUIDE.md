@@ -960,6 +960,7 @@ axp98 has no uninstaller. These are all the places. Copy your saved games and ot
 | `axp98 is not installed completely` | You started the launcher in the project's folder, or step 5 was left out. | Do step 5 in [alpha/wine/README.md](../alpha/wine/README.md), and start the command from there. |
 | `needs a window, but there is no desktop here to show one` | You are in a text console or in a connection to another PC. | Start it in a terminal on your desktop. |
 | `Alpha programs are still running` | axp98 cannot change its Windows folder now. | Close them. If you see none, the line below this table ends them all. Work that is not saved is lost. |
+| `Too many Alpha programs from different folders are running` | Each folder needs a drive letter, and all of them are in use. | Close one of the programs. |
 | `is not known. Possible:` | A settings file has a wrong value. The message names the file. | Correct it, see [7.6](#76-settings-that-stay). |
 | The mouse and the picture work, but everything is slow | The engine is an interpreter ([4.1](#41-the-alpha-half)), and there is no JIT yet. | Nothing can be done today. |
 

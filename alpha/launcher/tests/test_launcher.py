@@ -163,15 +163,17 @@ class Texts(unittest.TestCase):
 
     def test_guide_quotes_messages_that_exist(self):
         """The tables about axp98 and its build in chapter 10.1. What other
-        programs say is left out."""
-        known = ""
+        programs say is left out. A row that names install.py must quote
+        install.py."""
+        known = {}
         for name in ("alpha/launcher/messages.json", "alpha/wine/apply.sh",
                      "alpha/wine/install.py", "alpha/tools/axpdlls",
                      "alpha/launcher/src/axp98/cli.py"):
             with open(os.path.join(SOURCE, "../..", name),
                       encoding="utf-8") as file:
-                known += re.sub(r"\s+", " ", re.sub(
+                known[os.path.basename(name)] = re.sub(r"\s+", " ", re.sub(
                     r'"\s*\n\s*"', "", file.read()))
+        everything = "".join(known.values())
         with open(os.path.join(SOURCE, "../../docs/GUIDE.md"),
                   encoding="utf-8") as file:
             table = file.read().split("\n**Alpha: messages of `axp98`.**")[
@@ -180,6 +182,8 @@ class Texts(unittest.TestCase):
         rows = 0
         for line in table.splitlines():
             row = line.split("|")[1] if line.startswith("| ") else ""
+            row, _, source = row.partition(" from `")
+            source = known[source.strip("` ")] if source else everything
             for quoted in re.findall(r"`([^`]+)`", row):
                 if quoted in others:
                     continue
@@ -187,7 +191,7 @@ class Texts(unittest.TestCase):
                 # all parts in this order in one message
                 parts = re.split(r"\.\.\.|C0000005\)?|wine-12\S*|\b\d+\b",
                                  quoted)
-                self.assertRegex(known, r'[^"]*?'.join(
+                self.assertRegex(source, r'[^"]*?'.join(
                     re.escape(part.strip(" .:")) for part in parts), row)
         self.assertGreater(rows, 20)
 
