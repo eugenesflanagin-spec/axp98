@@ -23,6 +23,11 @@ allowed.json beside this file names exceptions, each with a reason. A ROM, the
 byte tables, the font and the drums can never be allowed. The report says where
 something is and by which rule, not what it is.
 
+What it cannot find: a ROM in a file of more than 1 MiB, or at a place there that
+is no multiple of 16 KiB (only checksums of the ROMs are known, and each place
+would need its own); byte tables that were packed or changed; a licence that is
+told in other words than the usual ones.
+
 This is not the privacy check. That one belongs to both halves of axp98:
 alpha/tests/accept/privacy_scan.py.
 
@@ -31,6 +36,8 @@ a file.
 """
 
 import argparse
+import base64
+import binascii
 import collections
 import fnmatch
 import hashlib
@@ -80,9 +87,21 @@ RUNS = (
     (re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{2}(?:[ :]?[0-9a-fA-F]{2}){6,}"
                 r"(?![0-9a-fA-F])"),
      lambda text: bytes.fromhex(text.replace(":", " "))),
-    (re.compile(r"(?<![\w.])\d{1,3}(?:\s*,(?:\s*[-+])?\s*\d{1,3}){6,}(?![\w.])"),
-     lambda text: bytes(n for n in map(int, re.findall(r"\d+", text))
-                        if n < 256)))
+    (re.compile(r"(?:\\[0-7]{1,3}){7,}"),
+     lambda text: bytes(int(n, 8) & 255 for n in text.split("\\")[1:])),
+    (re.compile(r"(?<![\w.])\d{1,3}(?:_?u8)?(?:\s*,(?:\s*[-+])?\s*\d{1,3}"
+                r"(?:_?u8)?){6,}(?![\w.])"),
+     lambda text: bytes(n for n in map(int, re.findall(r"\b\d{1,3}", text))
+                        if n < 256)),
+    (re.compile(r"[A-Za-z0-9+/]{10,}(?:\n[A-Za-z0-9+/]{4,})*"),
+     lambda text: from_base64(text.replace("\n", ""))))
+
+
+def from_base64(text):
+    try:
+        return base64.b64decode(text + "=" * (-len(text) % 4))
+    except binascii.Error:          # one letter too many
+        return base64.b64decode(text[:-1])
 
 
 def byte_runs(text):
@@ -141,12 +160,19 @@ def good_licence(expression):
 
 
 SPDX = re.compile(r"^\W*SPDX-License-" r"Identifier:[ \t]*(.*?)[ \t]*"
-                  r"(?:\*/|-->|\*\))?[ \t]*$", re.M)
+                  r"(?:\*/|-->|\*\))?[ \t]*$", re.M | re.I)
 SIGNS = r"[\s/*#;%!|-]+"            # line ends and the signs of comments
 HEADERS = [re.compile(SIGNS.join(words.split()), re.I) for words in (
     "under the terms of the GNU General Pub" "lic License",
     "under the terms of the GNU Affero General Pub" "lic License",
     "Licensed under the Apache Lic" "ense")]
+# The same in free words, such as "licensed under the" and the short name. Only
+# in programs: a document may speak about the licence of another program.
+SHORT_NAME = re.compile(
+    r"\b(?:licen[cs]e\s*:|(?:licen[cs]ed|released|distributed|covered)" +
+    SIGNS + r"(?:under|by)" + SIGNS + r")\s*(?:(?:the|terms|of|gnu)" +
+    SIGNS + r")*A?GP" r"L", re.I)
+FILE_NAME = re.compile(r"(?<![a-z])A?GP" r"L|APACHE", re.I)
 TITLES = re.compile(r"\s*(?:GNU (?:AFFERO )?GENERAL PUB" r"LIC LICENSE|"
                     r"Apache Lic" r"ense\s+Version 2)", re.I)
 
@@ -160,6 +186,9 @@ def licences(name, text):
             yield found.start()
     if TITLES.match(text):
         yield 0
+    if not name.lower().endswith((".md", ".txt")):
+        for found in SHORT_NAME.finditer(text):
+            yield found.start()
     if os.path.basename(name) == "Cargo.toml":
         package = re.search(r"^\[package\]\s*$(.*?)(?=^\[|\Z)", text,
                             re.M | re.S)
@@ -172,6 +201,11 @@ def licences(name, text):
                     r"^license(?:\.workspace|-file)\b|^license\s*=\s*\{",
                     package.group(1), re.M):
                 yield package.start()
+            # The file itself is read like every other one.
+            file = re.search(r'^license-file\s*=\s*"([^"]*)"',
+                             package.group(1), re.M)
+            if file and FILE_NAME.search(file.group(1)):
+                yield package.start(1) + file.start()
 
 
 # -------------------------------------------------------------------- rules
@@ -219,7 +253,7 @@ class Known:
     def pieces(self, data):
         """(rule, place) for every known piece in these bytes."""
         for start, length, digests in self.windows:
-            for found in start.finditer(data, 0, max(0, len(data) - length + 1)):
+            for found in start.finditer(data):
                 part = data[found.start():found.start() + length]
                 rule = digests.get(hashlib.sha256(part).hexdigest())
                 if rule:
@@ -236,9 +270,15 @@ class Known:
                     yield at
 
 
+# Texts have none of these, whatever their code for Japanese is.
+CONTROL = re.compile(rb"[\x00-\x08\x0e-\x19\x1c-\x1f]")
+
+
 def _all(name, data, known):
-    """(rule, place, is the place one in a text) for everything found."""
+    """(rule, place) for everything found. The place is one in the text, or
+    None."""
     is_text = b"\0" not in data
+    is_raw = bool(CONTROL.search(data))
     text = data.decode("utf-8", "replace") if is_text else \
         data.decode("latin-1")
     for place in known.rom_places(data):
@@ -265,14 +305,15 @@ def _all(name, data, known):
         if not name.lower().endswith((".md", ".txt")):
             for found in FMGEN.finditer(text):
                 yield "fmgen", found.start()
-    else:
-        yield from known.pieces(data)
-        for found in known.digest_bytes.finditer(data):
-            yield "rom-list", found.start()
-        for found in NEC_WIDE.finditer(data):
-            yield "nec-text", found.start()
-        if name.startswith(OURS) or name.lower().endswith(".rom"):
-            yield "binary", 0
+    if is_raw:
+        for rule, _ in known.pieces(data):
+            yield rule, None
+        if known.digest_bytes.search(data):
+            yield "rom-list", None
+        if NEC_WIDE.search(data):
+            yield "nec-text", None
+    if is_raw and name.startswith(OURS) or name.lower().endswith(".rom"):
+        yield "binary", None
 
 
 def check(name, data, known):
@@ -282,7 +323,7 @@ def check(name, data, known):
     text = data.decode("utf-8", "replace") if is_text else ""
     for rule, place in _all(name, data, known):
         finding = Finding(rule, text.count("\n", 0, place) + 1
-                          if is_text else 0)
+                          if is_text and place is not None else 0)
         if finding not in found:
             found.append(finding)
     return found

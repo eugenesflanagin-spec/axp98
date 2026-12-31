@@ -9,6 +9,7 @@ NEETAN_SOURCE=/path/of/neetan (commit fe9cca4) one more test looks for the
 real ones in Neetan's own tree.
 """
 
+import base64
 import contextlib
 import hashlib
 import io
@@ -103,6 +104,12 @@ class Rules(unittest.TestCase):
                 "assembler": numbers(TABLE, "0%02Xh, ", front="    db "),
                 "dollar": numbers(TABLE, "$%02X,"),
                 "decimal": numbers(TABLE, "%d, "),
+                "decimal with types": numbers(TABLE, "%d_u8, "),
+                "octal": '"' + numbers(TABLE, "\\%03o", 99) + '"',
+                "short octal": '"' + numbers(TABLE, "\\%o", 99) + '"',
+                "base64": '"%s"' % base64.b64encode(TABLE).decode(),
+                "base64 in lines": base64.encodebytes(
+                    bytes(range(65, 91)) * 4 + TABLE).decode(),
                 "string": 'b"' + numbers(TABLE, "\\x%02x", 99) + '"',
                 "digits": TABLE.hex(), "pairs": TABLE.hex(" "),
                 "comments": numbers(TABLE, front="").replace(
@@ -126,6 +133,9 @@ class Rules(unittest.TestCase):
         self.assertIn("neetan-font",
                       self.rules(b"\0\1" * 500 + FONT + b"\0" * 40, "program"))
         self.assertIn("neetan-drums", self.rules(DRUM_FILE, "d.bin"))
+
+    def test_a_piece_at_the_very_end(self):
+        self.assertIn("neetan-font", self.rules(b"\0" + FONT, "program"))
 
     def test_font_as_dots(self):
         self.assertEqual(self.rules("FONT -Neetan" + "-PC98Font-Medium-R\n"),
@@ -159,6 +169,21 @@ class Rules(unittest.TestCase):
             ["licence"])
         self.assertEqual(self.rules("The emulator is under GPL-2.0."), [])
 
+    def test_a_licence_in_free_words(self):
+        for words in ("licensed under the GP" + "L, version 2 or later",
+                      "Licensed under GP" + "Lv3", "License: GP" + "L-3.0",
+                      "released under the terms\n// of the GNU AGP" + "L"):
+            self.assertEqual(self.rules("// This is " + words, "x/a.rs"),
+                             ["licence"], words)
+            # A document may speak about other programs.
+            self.assertEqual(self.rules("That one is " + words, "x/a.md"), [])
+        for words in ("licensed under the LGPL, version 2.1 or later",
+                      "// test program under GPL-3.0, left out",
+                      "// Params: HD/US, C, H, R, N, EOT, GPL, DTL"):
+            self.assertEqual(self.rules(words, "x/a.rs"), [], words)
+        self.assertEqual(self.rules("# spdx-license-" + "identifier: " + GPL,
+                                    "x/a.py"), ["licence"])
+
     def test_licence_of_a_crate(self):
         def crate(line):
             return self.rules('[package]\nname = "a"\n%s\n\n[lib]\n' % line,
@@ -171,6 +196,9 @@ class Rules(unittest.TestCase):
                      'license = "MIT/Apache-2.0"',
                      'license = "(MIT OR Apache-2.0) AND Unicode-3.0"'):
             self.assertEqual(crate(good), [], good)
+        for bad in ("LICENSE-GPL", "../COPYING.AGPL3", "LICENSE-APACHE"):
+            self.assertEqual(crate('license-file = "%s"' % bad), ["licence"])
+        self.assertEqual(crate('license-file = "LICENSE.LGPL"'), [])
         self.assertEqual(self.rules('[workspace]\nmembers = ["a"]\n',
                                     "pc98/Cargo.toml"), [])
 
@@ -186,6 +214,25 @@ class Rules(unittest.TestCase):
                          ["binary"])
         self.assertEqual(self.rules(b"\xeb\xfe\0\0", "docs/a.pdf"), [])
         self.assertEqual(self.rules(b"\xeb\xfe\0\0", "stub.rom"), ["binary"])
+
+    def test_binary_file_without_a_zero_byte(self):
+        code = b"\xb8\x01\x02\xcd\x18\xeb\xfe"
+        self.assertEqual(self.rules(code, "stub.ROM"), ["binary"])
+        self.assertEqual(self.rules(b"abc", "a/stub.rom"), ["binary"])
+        self.assertEqual(self.rules(code, "pc98/a/stub"), ["binary"])
+        self.assertEqual(self.rules(code, "docs/a"), [])
+        self.assertEqual(clean.check("pc98/a", b"\n\n" + code, self.known),
+                         [("binary", 0)])
+        # The known pieces are looked for in it, too.
+        font = FONT.replace(b"\0", b"\1")
+        known = clean.Known(dict(KNOWN, windows={
+            "neetan-font": [piece(font, 2)]}))
+        self.assertIn("neetan-font", [found.rule for found in clean.check(
+            "a", b"\x01" + font, known)])
+        # Japanese in older codes, form feeds and coloured text are texts.
+        for text in ("日本語".encode("shift_jis"), "日本語".encode("euc_jp"),
+                     "日本語".encode("iso2022_jp"), b"a\x0c\nb\x1a"):
+            self.assertEqual(self.rules(text, "pc98/a/note"), [], text)
 
     def test_place(self):
         found = clean.check("a", b"one\ntwo\n" + numbers(TABLE).encode(),
