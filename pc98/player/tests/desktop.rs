@@ -35,6 +35,19 @@ fn is_wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
+/// The scaling of the desktop: 1.5 for 150 %.
+fn scale() -> f64 {
+    std::env::var("ROOM_SCALE").ok().and_then(|scale| scale.parse().ok()).unwrap_or(1.0)
+}
+
+/// With scaling, a desktop gives sizes in whole units of its own, so a window can be a little larger or smaller. That
+/// can happen twice: for the height, and for the width that fits to it.
+fn assert_size(found: (u32, u32), expected: (u32, u32)) {
+    let off = if scale() == 1.0 { 0 } else { (2.0 * scale()).ceil() as u32 };
+    let is_near = found.0.abs_diff(expected.0) <= off && found.1.abs_diff(expected.1) <= off;
+    assert!(is_near, "{found:?} instead of {expected:?}");
+}
+
 fn wait(milliseconds: u64) {
     std::thread::sleep(Duration::from_millis(milliseconds));
 }
@@ -294,26 +307,34 @@ fn the_mouse_is_caught_and_freed() {
     hands("click 1");
     assert_eq!(desk.text_of("Mouse"), start);
     hands("mousemove_relative -- 37 -21");
-    assert_eq!(desk.text_of("Mouse"), "Mouse   357, 179");
+    let place = desk.text_of("Mouse");
+    if scale() == 1.0 {
+        assert_eq!(place, "Mouse   357, 179");
+    } else {
+        // This desktop makes its own steps from those of the screen around it, and rounds.
+        let mut numbers = place["Mouse".len()..].split(',').map(|number| number.trim().parse::<f64>().unwrap());
+        let (x, y) = (numbers.next().unwrap(), numbers.next().unwrap());
+        assert!((x - 320.0 - 37.0 / scale()).abs() <= 1.0 && (y - 200.0 + 21.0 / scale()).abs() <= 1.0, "{place}");
+    }
     if !is_wayland() {
         assert_eq!(hands(&format!("getwindowname {}", window())).trim(), "Test Title - Right Ctrl frees the mouse");
     }
     hands("mousedown 1");
     hands("mousedown 3");
-    assert_eq!(desk.text_of("Mouse"), "Mouse   357, 179 left right");
+    assert_eq!(desk.text_of("Mouse"), format!("{place} left right"));
     hands("mouseup 1");
     hands("mouseup 3");
-    assert_eq!(desk.text_of("Mouse"), "Mouse   357, 179");
+    assert_eq!(desk.text_of("Mouse"), place);
     for free in ["click 2", &format!("key {RIGHT_CTRL}"), "key ctrl+alt+Return"] {
         hands("mousedown 1");
         hands(free);
         hands("mouseup 1");
         hands("mousemove_relative -- 20 20");
         hands("key Escape");
-        assert_eq!(desk.text_of("Mouse"), "Mouse   357, 179", "{free}");
+        assert_eq!(desk.text_of("Mouse"), place, "{free}");
         hands("mousemove 800 500");
         hands("click 1");
-        assert_eq!(desk.text_of("Mouse"), "Mouse   357, 179", "{free}");
+        assert_eq!(desk.text_of("Mouse"), place, "{free}");
     }
     if !is_wayland() {
         hands(&format!("key {RIGHT_CTRL}"));
@@ -356,16 +377,17 @@ fn the_panel_key_with_a_letter_or_digit() {
     with_panel_key("v");
     wait(1000);
     assert!(desk.line.text().iter().any(|line| line.trim() == "セーブ 5 Ａ"), "{:#?}", desk.line.text());
-    assert_eq!(desk.picture(PictureOf::Window).0, 1280);
+    let (width, height, _) = desk.picture(PictureOf::Window);
+    assert_size((width, height), (1280, 800));
     with_panel_key("s");
     wait(300);
     // The height stays, so that the window does not leave the screen.
     let (width, height, _) = desk.picture(PictureOf::Window);
-    assert_eq!((width, height), (1067, 800));
+    assert_size((width, height), (1067, 800));
     with_panel_key("s");
     wait(300);
     let (width, height, _) = desk.picture(PictureOf::Window);
-    assert_eq!((width, height), (1280, 800));
+    assert_size((width, height), (1280, 800));
     desk.end();
 }
 
@@ -380,13 +402,15 @@ fn full_screen() {
     let (width, height, _) = desk.picture(PictureOf::Window);
     // Xvfb describes its monitor as smaller than its screen.
     let monitor = if is_wayland() { (1600, 1000) } else { (1280, 1024) };
-    assert_eq!((width, height), monitor);
-    let (width, height) = (monitor.0 as usize, monitor.0 as usize * 400 / 640);
-    assert_eq!(corner(&look(), (width, height)), (0, (monitor.1 as usize - height) / 2));
+    assert_size((width, height), monitor);
+    if scale() == 1.0 {
+        let (width, height) = (monitor.0 as usize, monitor.0 as usize * 400 / 640);
+        assert_eq!(corner(&look(), (width, height)), (0, (monitor.1 as usize - height) / 2));
+    }
     desk.line.done(Command::Set(Setting::Fullscreen(false)));
     wait(800);
     let (width, height, _) = desk.picture(PictureOf::Window);
-    assert_eq!((width, height), (1280, 800));
+    assert_size((width, height), (1280, 800));
     desk.line.done(Command::Set(Setting::Shape(Shape::Square)));
     desk.end();
 }
@@ -666,8 +690,8 @@ fn a_pointer_that_rests_chooses_nothing() {
     );
     fs::write(&file, text).unwrap();
     for moved in [false, true] {
-        // On both displays this is inside the window: X11 opens it in the corner, wayfire in the middle.
-        hands("mousemove 560 400");
+        // A place in the lower half of the window: X11 opens it at the top of the screen, wayfire in the middle.
+        hands(if is_wayland() { "mousemove 560 600" } else { "mousemove 560 400" });
         let child = program().arg("--ask").arg(&file).stdout(Stdio::piped()).spawn().unwrap();
         wait(1000);
         if !is_wayland() {
