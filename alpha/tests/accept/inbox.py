@@ -756,7 +756,10 @@ def frames_right(alpha, i386, level):
     if not alpha or not i386 or alpha.size != i386.size:
         return False, 'no picture, or another size'
     n, box, _ = differ(alpha, winmine_frames(i386, level))
-    return n == 0, 'as its code asks; %d pixels are not as in the i386 build' % differ(alpha, i386)[0] if n == 0 else '%d wrong pixels in %s' % (n, box)
+    changed = differ(alpha, i386)[0]
+    if not changed:                                   # the i386 program draws right frames, so this cannot be its picture
+        return False, 'no difference at all: is the comparison program really the i386 one?'
+    return n == 0, 'as its code asks; %d pixels are not as in the i386 build' % changed if n == 0 else '%d wrong pixels in %s' % (n, box)
 
 
 def m07():

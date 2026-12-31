@@ -136,6 +136,8 @@ class ScanTest(unittest.TestCase):
             f.addfile(i)
         self.found('home-folder', t.getvalue(), 'a.tgz')
         self.found('home-folder', 'x\n', j('ho', 'me/alice/x'))
+
+    def test_link_in_an_archive(self):
         t = io.BytesIO()
         with tarfile.open(fileobj=t, mode='w') as f:
             i = tarfile.TarInfo('link')
@@ -166,7 +168,7 @@ class ScanTest(unittest.TestCase):
             self.found('word', t, 'f%d' % n)
 
     def test_name_or_character_code_is_shown_to_a_person(self):
-        for n, t in enumerate(('backup\\x7e\\notes\n', 'see \\x7e\\share\n', 'view \\\\x7e now\n', '&#x7e.local\n', 'old\\x7e_files\n')):
+        for n, t in enumerate(('backup\\x7e\\notes\n', 'see \\x7e\\share\n', 'view \\\\x7e now\n', '&#x7e.local\n', 'old\\x7e_files\n', '(\\x7e_files)\n')):
             self.found('word-part', t, 'f%d' % n)
 
     def test_character_codes_stay_clean(self):
@@ -403,8 +405,12 @@ class ScanTest(unittest.TestCase):
         self.titles('MoonGardenSaga and Xarnut\n', [], allowed='| Moon Garden Saga | works |\n| Xarnut | works |\n')
 
     def test_line_of_a_title_after_narrow_letters(self):
-        self.titles('\uff76\uff9e\uff76\uff9e\n\n\u337f\nMoon Garden Saga\n', ['title'])
-        self.assertIn('line 4', self.text)
+        # one letter becomes four, two letters become one: the place must still be that of the text in the file
+        self.titles('\n' + '\u337f' * 20 + '\nMoon Garden Saga\n' + '\n' * 90, ['title'], 'a')
+        self.assertIn('line 3', self.text)
+        self.repo.git('reset', '-q', '--hard', 'HEAD~1')
+        self.titles('\uff76\uff9e' * 60 + '\n' * 40 + 'Moon Garden Saga\n', ['title'], 'b')
+        self.assertIn('line 41', self.text)
 
     # --- how it reports
     def test_values_are_not_shown(self):

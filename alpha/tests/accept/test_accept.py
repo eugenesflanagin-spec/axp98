@@ -144,14 +144,21 @@ from PIL import Image
 grey, light, white = (128,) * 3, (192,) * 3, (255,) * 3
 base = Image.new('RGB', (148, 210), light)
 good = i.winmine_frames(base, 'level1')
+# as measured in the pictures of both programs: colour of the Alpha program where the i386 one has another
+for level, width, points in (('level1', 148, {(88, 34): 128, (147, 34): 128, (88, 40): 192, (133, 35): 192, (133, 57): 192, (88, 58): 192, (118, 58): 128, (134, 58): 255, (147, 58): 255, (89, 59): 128, (118, 59): 128}),
+                             ('level2', 276, {(152, 34): 128, (275, 34): 128, (152, 40): 192, (261, 35): 192, (261, 57): 192, (246, 58): 128, (262, 58): 255, (275, 58): 255, (153, 59): 128, (246, 59): 128})):
+    im = i.winmine_frames(Image.new('RGB', (width, 210), (7, 7, 7)), level)
+    assert all(im.getpixel(p) == (c,) * 3 for p, c in points.items()), level
+    assert im.getpixel((points and min(points)[0], 59)) == (7, 7, 7) and im.getpixel((5, 5)) == (7, 7, 7), level
 out = [i.differ(good, base)[:2], i.frames_right(good, base, 'level1')[0], i.frames_right(base, base, 'level1')[0], i.frames_right(None, base, 'level1')[0]]
 for x, y in ((90, 40), (147, 34), (5, 5), (100, 100)):
     bad = good.copy(); bad.putpixel((x, y), (1, 2, 3)); out.append(i.frames_right(bad, base, 'level1')[0])
 moved = good.copy(); moved.putpixel((147, 34), light); moved.putpixel((120, 40), grey); out.append(i.frames_right(moved, base, 'level1')[0])
+out.append(i.frames_right(good, good, 'level1')[0])
 print(json.dumps(out))"""
         r = json.loads(self.inbox(code))
         self.assertEqual(r[1:4], [True, False, False])
-        self.assertEqual(r[4:], [False] * 5, 'one wrong pixel anywhere, or the same number of pixels at another place')
+        self.assertEqual(r[4:], [False] * 6, 'one wrong pixel anywhere, the same number of pixels at another place, or the Alpha picture beside itself')
         self.assertGreater(r[0][0], 90)
 
 
