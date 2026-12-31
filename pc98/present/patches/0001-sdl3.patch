@@ -1,0 +1,625 @@
+diff --git a/sdl3/Cargo.toml b/sdl3/Cargo.toml
+index 01498bf..1252fb9 100644
+--- a/sdl3/Cargo.toml
++++ b/sdl3/Cargo.toml
+@@ -7,14 +7,5 @@ edition.workspace = true
+ license.workspace = true
+ rust-version.workspace = true
+ 
+-[features]
+-use-pkg-config = ["sdl3-sys/use-pkg-config"]
+-use-vcpkg = ["sdl3-sys/use-vcpkg"]
+-build-from-source = ["sdl3-sys/build-from-source"]
+-build-from-source-static = ["sdl3-sys/build-from-source-static"]
+-link-framework = ["sdl3-sys/link-framework"]
+-link-static = ["sdl3-sys/link-static"]
+-no-link = ["sdl3-sys/no-link"]
+-
+ [dependencies]
+ sdl3-sys.workspace = true
+diff --git a/sdl3/src/event.rs b/sdl3/src/event.rs
+index 8f04afe..f1a8169 100644
+--- a/sdl3/src/event.rs
++++ b/sdl3/src/event.rs
+@@ -1,7 +1,11 @@
++// Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
+ use std::{
+     ffi::{CStr, c_char},
+     marker::PhantomData,
+     mem::MaybeUninit,
++    path::PathBuf,
++    sync::OnceLock,
+     time::Duration,
+ };
+ 
+@@ -28,8 +32,21 @@ pub enum Event {
+         /// The specific display event.
+         display_event: DisplayEvent,
+     },
++    /// Somebody called [`wake`].
++    Wake,
++    /// A file was dropped on the window.
++    DropFile {
++        /// The file.
++        file: PathBuf,
++    },
++    /// A sound device came or went.
++    SoundDevices,
+     /// A key was pressed.
+     KeyDown {
++        /// The number of the key's place in SDL, also for keys that [`Scancode`] does not have.
++        place: u32,
++        /// The number of what is written on the key in the user's keyboard layout. For characters it is the character.
++        key: u32,
+         /// The physical key scancode, if recognized.
+         scancode: Option<Scancode>,
+         /// Active keyboard modifiers.
+@@ -39,6 +56,8 @@ pub enum Event {
+     },
+     /// A key was released.
+     KeyUp {
++        /// See [`Event::KeyDown`].
++        place: u32,
+         /// The physical key scancode, if recognized.
+         scancode: Option<Scancode>,
+         /// Active keyboard modifiers.
+@@ -145,6 +164,8 @@ pub enum Event {
+ 
+ /// A window-specific event.
+ pub enum WindowEvent {
++    /// The user or the desktop wants the window to close.
++    CloseRequested,
+     /// The window was resized to the given logical dimensions.
+     Resized(i32, i32),
+     /// The window's pixel size changed.
+@@ -166,6 +187,8 @@ pub enum WindowEvent {
+     Minimized,
+     /// The window was restored from the minimized or maximized state.
+     Restored,
++    /// The window went into fullscreen mode.
++    EnteredFullscreen,
+     /// The window left fullscreen mode.
+     LeftFullscreen,
+     /// The window is fully covered by other windows.
+@@ -182,6 +205,25 @@ pub enum DisplayEvent {
+     Other,
+ }
+ 
++/// The number of our own event, once it was asked for.
++static WAKE: OnceLock<u32> = OnceLock::new();
++
++/// Sends [`Event::Wake`], from any thread. A thread that waits for events then goes on. SDL must be initialised.
++pub fn wake() {
++    let kind = *WAKE.get_or_init(|| {
++        // Safety: the function only counts; it can be called from every thread.
++        unsafe { events::SDL_RegisterEvents(1) }
++    });
++    let mut event = events::SDL_Event {
++        user: events::SDL_UserEvent {
++            r#type: kind,
++            ..Default::default()
++        },
++    };
++    // Safety: the event is complete, and SDL copies it. When the queue is full there is enough to wake up for.
++    unsafe { events::SDL_PushEvent(&raw mut event) };
++}
++
+ /// The nanoseconds of one millisecond.
+ const NANOSECONDS_PER_MILLISECOND: u128 = 1_000_000;
+ 
+@@ -253,6 +295,23 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
+     match event_type {
+         events::SDL_EVENT_QUIT => Event::Quit,
+ 
++        kind if WAKE.get().is_some_and(|wake| *wake == kind.0) => Event::Wake,
++
++        events::SDL_EVENT_DROP_FILE => Event::DropFile {
++            // Safety: We checked the event type; SDL keeps the text valid until the next poll.
++            file: unsafe { crate::dialog::path(raw.drop.data) },
++        },
++
++        events::SDL_EVENT_AUDIO_DEVICE_ADDED | events::SDL_EVENT_AUDIO_DEVICE_REMOVED => Event::SoundDevices,
++
++        events::SDL_EVENT_WINDOW_CLOSE_REQUESTED => Event::Window {
++            win_event: WindowEvent::CloseRequested,
++        },
++
++        events::SDL_EVENT_WINDOW_ENTER_FULLSCREEN => Event::Window {
++            win_event: WindowEvent::EnteredFullscreen,
++        },
++
+         events::SDL_EVENT_WINDOW_RESIZED => {
+             // Safety: We checked the event type matches a window event.
+             let w = unsafe { raw.window.data1 };
+@@ -317,6 +376,8 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
+         events::SDL_EVENT_KEY_DOWN => {
+             let key = unsafe { &raw.key };
+             Event::KeyDown {
++                place: key.scancode.0 as u32,
++                key: key.key.0,
+                 scancode: Scancode::from_raw(key.scancode),
+                 keymod: Mod(key.r#mod.0),
+                 repeat: key.repeat,
+@@ -326,6 +387,7 @@ fn convert_event(raw: &events::SDL_Event) -> Event {
+         events::SDL_EVENT_KEY_UP => {
+             let key = unsafe { &raw.key };
+             Event::KeyUp {
++                place: key.scancode.0 as u32,
+                 scancode: Scancode::from_raw(key.scancode),
+                 keymod: Mod(key.r#mod.0),
+                 repeat: key.repeat,
+diff --git a/sdl3/src/gamepad.rs b/sdl3/src/gamepad.rs
+index 33d005e..6e4033f 100644
+--- a/sdl3/src/gamepad.rs
++++ b/sdl3/src/gamepad.rs
+@@ -1,3 +1,5 @@
++// Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
+ use std::marker::PhantomData;
+ 
+ use sdl3_sys::{gamepad as ffi, init};
+@@ -21,6 +23,10 @@ pub enum GamepadButton {
+     Guide,
+     /// Start button.
+     Start,
++    /// Pressing the left stick down.
++    LeftStick,
++    /// Pressing the right stick down.
++    RightStick,
+     /// Left shoulder button.
+     LeftShoulder,
+     /// Right shoulder button.
+@@ -48,6 +54,8 @@ impl GamepadButton {
+             x if x == ffi::SDL_GAMEPAD_BUTTON_BACK.0 => Self::Back,
+             x if x == ffi::SDL_GAMEPAD_BUTTON_GUIDE.0 => Self::Guide,
+             x if x == ffi::SDL_GAMEPAD_BUTTON_START.0 => Self::Start,
++            x if x == ffi::SDL_GAMEPAD_BUTTON_LEFT_STICK.0 => Self::LeftStick,
++            x if x == ffi::SDL_GAMEPAD_BUTTON_RIGHT_STICK.0 => Self::RightStick,
+             x if x == ffi::SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0 => Self::LeftShoulder,
+             x if x == ffi::SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0 => Self::RightShoulder,
+             x if x == ffi::SDL_GAMEPAD_BUTTON_DPAD_UP.0 => Self::DpadUp,
+diff --git a/sdl3/src/gpu.rs b/sdl3/src/gpu.rs
+index 3979a37..a9187b8 100644
+--- a/sdl3/src/gpu.rs
++++ b/sdl3/src/gpu.rs
+@@ -1,3 +1,5 @@
++// Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
+ use std::{ffi::CStr, marker::PhantomData, os::raw::c_void};
+ 
+ pub use sdl3_sys::gpu::{
+@@ -13,7 +15,9 @@ pub use sdl3_sys::gpu::{
+     SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
+     SDL_GPU_LOADOP_CLEAR,
+     SDL_GPU_LOADOP_LOAD,
++    SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+     SDL_GPU_PRESENTMODE_IMMEDIATE,
++    SDL_GPU_PRESENTMODE_MAILBOX,
+     SDL_GPU_PRESENTMODE_VSYNC,
+     SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+     SDL_GPU_SAMPLECOUNT_1,
+@@ -84,6 +88,7 @@ pub use sdl3_sys::gpu::{
+     SDL_PROP_GPU_DEVICE_CREATE_SHADERS_METALLIB_BOOLEAN,
+     SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN,
+     SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN,
++    SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN,
+ };
+ use sdl3_sys::{gpu as ffi, video::SDL_Window};
+ pub use sdl3_sys::{pixels::SDL_FColor, video::SDL_Window as RawWindow};
+@@ -110,6 +115,22 @@ impl GpuDevice {
+         })
+     }
+ 
++    /// Which graphics system is used, for example `vulkan`, and what the device calls itself.
++    pub fn names(&self) -> (String, String) {
++        // Safety: the device is valid. SDL gives null or C strings that live as long as the device.
++        unsafe {
++            let text = |name: *const std::ffi::c_char| {
++                if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().into_owned() }
++            };
++            let device = sdl3_sys::properties::SDL_GetStringProperty(
++                ffi::SDL_GetGPUDeviceProperties(self.ptr),
++                ffi::SDL_PROP_GPU_DEVICE_NAME_STRING,
++                std::ptr::null(),
++            );
++            (text(ffi::SDL_GetGPUDeviceDriver(self.ptr)), text(device))
++        }
++    }
++
+     /// Attaches the given window to this device for swapchain presentation.
+     pub fn claim_window(&self, window: &Window) -> Result<(), Error> {
+         // Safety: device and window pointers are valid for the borrows.
+@@ -541,12 +562,34 @@ impl GpuCommandBuffer {
+         &mut self,
+         window: &Window,
+     ) -> Result<Option<SwapchainTexture>, Error> {
++        self.swapchain_texture(window, true)
++    }
++
++    /// Like [`wait_and_acquire_swapchain_texture`](Self::wait_and_acquire_swapchain_texture), but gives `None` at once
++    /// when the device still works on the pictures before, so that a hidden window does not stop the program.
++    pub fn acquire_swapchain_texture(
++        &mut self,
++        window: &Window,
++    ) -> Result<Option<SwapchainTexture>, Error> {
++        self.swapchain_texture(window, false)
++    }
++
++    fn swapchain_texture(
++        &mut self,
++        window: &Window,
++        wait: bool,
++    ) -> Result<Option<SwapchainTexture>, Error> {
++        let acquire = if wait {
++            ffi::SDL_WaitAndAcquireGPUSwapchainTexture
++        } else {
++            ffi::SDL_AcquireGPUSwapchainTexture
++        };
+         let mut texture: *mut ffi::SDL_GPUTexture = std::ptr::null_mut();
+         let mut width: u32 = 0;
+         let mut height: u32 = 0;
+         // Safety: cb and window pointers are valid for the borrows; out-params are valid.
+         let ok = unsafe {
+-            ffi::SDL_WaitAndAcquireGPUSwapchainTexture(
++            acquire(
+                 self.ptr,
+                 window.raw(),
+                 &raw mut texture,
+@@ -873,6 +916,14 @@ impl GpuRenderPass<'_> {
+         unsafe { ffi::SDL_BindGPUGraphicsPipeline(self.ptr, pipeline.raw_handle()) }
+     }
+ 
++    /// Draws only into this part of the target: left, top, width and height in points. The part may reach over the
++    /// edges.
++    pub fn set_viewport(&self, [x, y, w, h]: [f32; 4]) {
++        let viewport = ffi::SDL_GPUViewport { x, y, w, h, min_depth: 0.0, max_depth: 1.0 };
++        // Safety: render pass pointer is valid; the viewport is read during the call.
++        unsafe { ffi::SDL_SetGPUViewport(self.ptr, &raw const viewport) }
++    }
++
+     /// Binds fragment-stage (texture, sampler) pairs starting at `first_slot`.
+     pub fn bind_fragment_samplers(&self, first_slot: u32, bindings: &[TextureSamplerBinding<'_>]) {
+         // Build a stack-friendly FFI slice. The present pass uses 2 bindings;
+diff --git a/sdl3/src/keyboard.rs b/sdl3/src/keyboard.rs
+index dd34a0c..c4aaf16 100644
+--- a/sdl3/src/keyboard.rs
++++ b/sdl3/src/keyboard.rs
+@@ -1,3 +1,5 @@
++// Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
+ use sdl3_sys::scancode::SDL_Scancode;
+ 
+ /// A physical keyboard key.
+@@ -745,3 +747,23 @@ pub fn mod_state() -> Mod {
+     // state of SDL. It is safe to call from any thread.
+     Mod(unsafe { sdl3_sys::keyboard::SDL_GetModState() }.0)
+ }
++
++/// The name that SDL gives to the place of a key, for example `Right Ctrl`. Empty when it has none.
++pub fn place_name(place: u32) -> String {
++    // Safety: SDL gives a C string that lives as long as the program, also for a number that it does not know.
++    unsafe {
++        let name = sdl3_sys::keyboard::SDL_GetScancodeName(SDL_Scancode(place as i32));
++        if name.is_null() {
++            return String::new();
++        }
++        std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned()
++    }
++}
++
++/// The place of the key with this name, see [`place_name`]. Capital and small letters are the same.
++pub fn place_from_name(name: &str) -> Option<u32> {
++    let name = std::ffi::CString::new(name).ok()?;
++    // Safety: a valid C string.
++    let place = unsafe { sdl3_sys::keyboard::SDL_GetScancodeFromName(name.as_ptr()) };
++    (place != SDL_Scancode::UNKNOWN).then_some(place.0 as u32)
++}
+diff --git a/sdl3/src/lib.rs b/sdl3/src/lib.rs
+index 3260501..76dd74f 100644
+--- a/sdl3/src/lib.rs
++++ b/sdl3/src/lib.rs
+@@ -1,3 +1,5 @@
++// Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
+ //! Safe wrapper around SDL3.
+ #![deny(missing_docs)]
+ 
+@@ -5,14 +7,16 @@
+ pub mod audio;
+ /// Clipboard text I/O.
+ pub mod clipboard;
++/// File dialogs and messages of the desktop.
++pub mod dialog;
+ /// Event polling.
+ pub mod event;
+-/// Filesystem path utilities.
+-pub mod filesystem;
+ /// Gamepad subsystem.
+ pub mod gamepad;
+ /// SDL3 GPU API.
+ pub mod gpu;
++/// The settings of SDL.
++pub mod hint;
+ /// System information queries (version, platform, CPU, RAM).
+ pub mod info;
+ /// Keyboard scancodes and modifiers.
+@@ -29,8 +33,10 @@ pub mod properties;
+ pub mod render;
+ /// `SDL_Surface` wrapper with in-memory PNG load and save.
+ pub mod surface;
+-/// Date and time utilities.
+-pub mod time;
++/// Sound streams for any thread.
++pub mod stream;
++/// Encodings, and small letters for debugging.
++pub mod text;
+ /// Video subsystem and window creation.
+ pub mod video;
+ 
+diff --git a/sdl3/src/render.rs b/sdl3/src/render.rs
+index b244354..ea10d44 100644
+--- a/sdl3/src/render.rs
++++ b/sdl3/src/render.rs
+@@ -1,7 +1,12 @@
+-use std::{ffi::c_void, marker::PhantomData};
++// Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
++use std::{
++    ffi::{CStr, c_void},
++    marker::PhantomData,
++};
+ 
+ use sdl3_sys::{
+-    blendmode::{SDL_BLENDMODE_BLEND_PREMULTIPLIED, SDL_BlendMode},
++    blendmode::{SDL_BLENDMODE_BLEND, SDL_BLENDMODE_BLEND_PREMULTIPLIED, SDL_BlendMode},
+     pixels::SDL_PixelFormat,
+     properties::SDL_GetNumberProperty,
+     rect::{SDL_FRect, SDL_Rect},
+@@ -10,7 +15,7 @@ use sdl3_sys::{
+     video::SDL_Window,
+ };
+ 
+-use crate::{Error, video::Window};
++use crate::{Error, surface::Surface, video::Window};
+ 
+ /// Texture scale mode used during sampling.
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+@@ -36,6 +41,8 @@ impl ScaleMode {
+ /// Blend mode used when a texture is drawn onto the rendering target.
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ pub enum BlendMode {
++    /// Alpha blending.
++    Blend,
+     /// Alpha blending of premultiplied alpha color.
+     BlendPremultiplied,
+ }
+@@ -44,6 +51,7 @@ impl BlendMode {
+     /// Returns the matching SDL blend mode.
+     fn to_ffi(self) -> SDL_BlendMode {
+         match self {
++            Self::Blend => SDL_BLENDMODE_BLEND,
+             Self::BlendPremultiplied => SDL_BLENDMODE_BLEND_PREMULTIPLIED,
+         }
+     }
+@@ -104,14 +112,14 @@ pub struct Renderer {
+ }
+ 
+ impl Renderer {
+-    /// Creates a renderer for the given window, letting SDL pick the best driver.
+-    pub fn new(window: &Window) -> Result<Self, Error> {
+-        Self::new_for_raw_window(window.raw())
++    /// Creates a renderer for the given window with the named driver of SDL.
++    pub fn new(window: &Window, driver: &CStr) -> Result<Self, Error> {
++        Self::new_for_raw_window(window.raw(), driver)
+     }
+ 
+-    pub(crate) fn new_for_raw_window(window: *mut SDL_Window) -> Result<Self, Error> {
+-        // Safety: window pointer is valid for its lifetime; name is NULL to let SDL pick.
+-        let ptr = unsafe { ffi::SDL_CreateRenderer(window, std::ptr::null()) };
++    pub(crate) fn new_for_raw_window(window: *mut SDL_Window, driver: &CStr) -> Result<Self, Error> {
++        // Safety: window pointer is valid for its lifetime; the name is a C string.
++        let ptr = unsafe { ffi::SDL_CreateRenderer(window, driver.as_ptr()) };
+         if ptr.is_null() {
+             return Err(crate::get_error());
+         }
+@@ -121,6 +129,26 @@ impl Renderer {
+         })
+     }
+ 
++    /// Creates a renderer that draws into `surface` with the processor. The surface must live longer.
++    pub fn for_surface(surface: &Surface) -> Result<Self, Error> {
++        // Safety: surface pointer is valid.
++        let ptr = unsafe { ffi::SDL_CreateSoftwareRenderer(surface.raw()) };
++        if ptr.is_null() {
++            return Err(crate::get_error());
++        }
++        Ok(Self {
++            ptr,
++            _marker: PhantomData,
++        })
++    }
++
++    /// Finishes everything that was drawn, for a renderer that has no window.
++    pub fn flush(&self) -> Result<(), Error> {
++        // Safety: renderer pointer is valid.
++        let ok = unsafe { ffi::SDL_FlushRenderer(self.ptr) };
++        if ok { Ok(()) } else { Err(crate::get_error()) }
++    }
++
+     /// Enables or disables vsync. Uses the standard adaptive value when enabled.
+     pub fn set_vsync(&self, enabled: bool) -> Result<(), Error> {
+         let value = if enabled {
+@@ -233,6 +261,38 @@ impl Renderer {
+         Ok(())
+     }
+ 
++    /// Everything that was drawn since the last [`present`](Self::present), as SDL's driver has it.
++    pub fn read_pixels(&self) -> Result<Surface, Error> {
++        // Safety: renderer pointer is valid; no rectangle means the whole output. SDL gives a new surface or null.
++        Surface::from_ptr(unsafe { ffi::SDL_RenderReadPixels(self.ptr, std::ptr::null()) })
++    }
++
++    /// The name of SDL's driver.
++    pub fn name(&self) -> String {
++        // Safety: renderer pointer is valid. SDL gives null or a C string that lives as long as the renderer.
++        unsafe {
++            let name = ffi::SDL_GetRendererName(self.ptr);
++            if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().into_owned() }
++        }
++    }
++
++    /// The name that an OpenGL driver gives itself, for example with the name of the graphics card. `None` when the
++    /// renderer does not use OpenGL.
++    pub fn opengl_name(&self) -> Option<String> {
++        const GL_RENDERER: u32 = 0x1F01;
++        if !self.name().starts_with("opengl") {
++            return None;
++        }
++        // Safety: the renderer has made its OpenGL context current on this thread, and `glGetString` has this form in
++        // every version of OpenGL. It gives null or a C string.
++        unsafe {
++            let function = sdl3_sys::video::SDL_GL_GetProcAddress(c"glGetString".as_ptr())?;
++            let get_string: unsafe extern "C" fn(u32) -> *const std::ffi::c_char = std::mem::transmute(function);
++            let name = get_string(GL_RENDERER);
++            (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
++        }
++    }
++
+     /// Presents the rendered frame to the window.
+     pub fn present(&self) -> Result<(), Error> {
+         // Safety: renderer pointer is valid.
+diff --git a/sdl3/src/surface.rs b/sdl3/src/surface.rs
+index 721f555..e7bf49f 100644
+--- a/sdl3/src/surface.rs
++++ b/sdl3/src/surface.rs
+@@ -1,3 +1,5 @@
++// Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
+ use std::marker::PhantomData;
+ 
+ use sdl3_sys::{
+@@ -26,7 +28,7 @@ pub struct Surface {
+ 
+ impl Surface {
+     /// Wraps a non-null surface pointer, converting a null pointer to an error.
+-    fn from_ptr(ptr: *mut ffi::SDL_Surface) -> Result<Self, Error> {
++    pub(crate) fn from_ptr(ptr: *mut ffi::SDL_Surface) -> Result<Self, Error> {
+         if ptr.is_null() {
+             return Err(crate::get_error());
+         }
+@@ -36,6 +38,27 @@ impl Surface {
+         })
+     }
+ 
++    /// Creates a black surface in the format of a Wayland buffer: 32 bits for each point, with blue in the lowest.
++    pub fn for_wayland(width: u32, height: u32) -> Result<Self, Error> {
++        // Safety: dimensions are non-negative; a null pointer is rejected.
++        Self::from_ptr(unsafe {
++            ffi::SDL_CreateSurface(width as i32, height as i32, SDL_PixelFormat::XRGB8888)
++        })
++    }
++
++    /// Copies the rows as they are, without gaps, to `out`, which must have 4 bytes for each point.
++    pub fn copy_rows(&self, out: &mut [u8]) {
++        // Safety: the surface is valid. Its pixels are `h` rows of `pitch` bytes, and nothing draws during the call.
++        let (pixels, pitch, width) = unsafe {
++            let surface = &*self.ptr;
++            let length = surface.pitch as usize * surface.h as usize;
++            (std::slice::from_raw_parts(surface.pixels.cast::<u8>(), length), surface.pitch as usize, surface.w as usize)
++        };
++        for (to, from) in out.chunks_exact_mut(width * 4).zip(pixels.chunks_exact(pitch)) {
++            to.copy_from_slice(&from[..width * 4]);
++        }
++    }
++
+     /// Creates an RGBA8 surface of `width` by `height` and copies the tightly
+     /// packed `width * height * 4` source bytes into it.
+     pub fn from_rgba8(width: u32, height: u32, pixels: &[u8]) -> Result<Self, Error> {
+diff --git a/sdl3/src/video.rs b/sdl3/src/video.rs
+index e7cbe07..327e30d 100644
+--- a/sdl3/src/video.rs
++++ b/sdl3/src/video.rs
+@@ -1,9 +1,14 @@
++// Neetan, Copyright (c) 2026 neetan developer team, BSD-3-Clause. Changes are Copyright (C) 2026 by Eugene Flanagin.
++
+ use std::{
+     ffi::{CStr, CString, c_void},
+     marker::PhantomData,
+ };
+ 
+-use sdl3_sys::{init, keyboard as keyboard_ffi, mouse as mouse_ffi, rect::SDL_Rect, video as ffi};
++use sdl3_sys::{
++    init, keyboard as keyboard_ffi, mouse as mouse_ffi, properties::SDL_GetPointerProperty,
++    rect::SDL_Rect, video as ffi,
++};
+ 
+ use crate::{Error, render::Renderer, surface::Surface};
+ 
+@@ -69,6 +74,17 @@ impl VideoSubsystem {
+         areas
+     }
+ 
++    /// Which window system is used, as SDL names it: `wayland`, `x11`, `offscreen` and others.
++    pub fn driver(&self) -> String {
++        // Safety: The video subsystem is initialized.
++        let driver = unsafe { ffi::SDL_GetCurrentVideoDriver() };
++        if driver.is_null() {
++            return String::new();
++        }
++        // Safety: SDL returned a valid C string that lives as long as the driver.
++        unsafe { CStr::from_ptr(driver) }.to_string_lossy().into_owned()
++    }
++
+     /// Whether the window system reports and accepts window positions.
+     /// Wayland does neither.
+     pub fn supports_window_position(&self) -> bool {
+@@ -458,9 +474,45 @@ impl Window {
+         Ok(())
+     }
+ 
+-    /// Creates a 2D rendering context for this window. SDL picks the best driver.
+-    pub fn create_renderer(&self) -> Result<Renderer, Error> {
+-        Renderer::new_for_raw_window(self.ptr)
++    /// Creates a 2D rendering context for this window with a driver of SDL, for example `opengl` or `software`.
++    pub fn create_renderer(&self, driver: &CStr) -> Result<Renderer, Error> {
++        Renderer::new_for_raw_window(self.ptr, driver)
++    }
++
++    /// The `wl_display` and the `wl_surface` of the window. `None` without Wayland.
++    pub fn wayland(&self) -> Option<(*mut c_void, *mut c_void)> {
++        // Safety: Window pointer is valid; the names are C strings of SDL.
++        let (display, surface) = unsafe {
++            let all = ffi::SDL_GetWindowProperties(self.ptr);
++            let pointer = |name| SDL_GetPointerProperty(all, name, std::ptr::null_mut());
++            (
++                pointer(ffi::SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER),
++                pointer(ffi::SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER),
++            )
++        };
++        (!display.is_null() && !surface.is_null()).then_some((display, surface))
++    }
++
++    /// Pictures in a second of the monitor on which the window is. `None` when SDL does not know it.
++    pub fn refresh_rate(&self) -> Option<f32> {
++        // Safety: Window pointer is valid. The mode is null or valid until the monitor changes.
++        let rate = unsafe {
++            let mode = ffi::SDL_GetCurrentDisplayMode(ffi::SDL_GetDisplayForWindow(self.ptr));
++            if mode.is_null() { 0.0 } else { (*mode).refresh_rate }
++        };
++        (rate > 0.0).then_some(rate)
++    }
++
++    /// Whether the window fills the whole screen.
++    pub fn is_fullscreen(&self) -> bool {
++        // Safety: Window pointer is valid.
++        unsafe { ffi::SDL_GetWindowFlags(self.ptr) }.0 & ffi::SDL_WINDOW_FULLSCREEN.0 != 0
++    }
++
++    /// Shows or hides the pointer. It counts for all windows of the program.
++    pub fn show_pointer(&self, shown: bool) {
++        // Safety: a window exists, so the video subsystem is initialized.
++        unsafe { if shown { mouse_ffi::SDL_ShowCursor() } else { mouse_ffi::SDL_HideCursor() } };
+     }
+ }
+ 

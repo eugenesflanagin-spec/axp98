@@ -1,0 +1,21 @@
+# BSD-3-Clause, like the rest of this folder; see LICENSE.
+#
+# Parts of the window that come from Neetan, or are made after it. The window program (pc98/player) uses them; they
+# are not part of its workspace, so that two crates of the same name in two imports cannot meet.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+authors = ["neetan developer team", "Eugene Flanagin"]
+edition = "2024"
+license = "BSD-3-Clause"
+rust-version = "1.100"
+
+[workspace.dependencies]
+sdl3 = { path = "crates/sdl3" }
+# Without the default features: they would bring pkg-config and vcpkg. The program links with `-lSDL3`.
+sdl3-sys = { path = "../vendor/sdl3-sys", default-features = false }
+
+[profile.release]
+debug = "line-tables-only"
