@@ -1,0 +1,467 @@
+{
+  "format": 1,
+  "about": "Every text of the window in English and Japanese. README.md in this folder explains the form. axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.",
+
+  "texts": {
+    "drive-1": {"en": "Drive 1", "ja": "ドライブ1"},
+    "drive-2": {"en": "Drive 2", "ja": "ドライブ2"},
+    "drive-cd": {"en": "CD drive", "ja": "CDドライブ"},
+    "drive-hard-disk": {"en": "Hard disk", "ja": "ハードディスク"},
+    "disk": {"en": "Disk {number}", "ja": "ディスク{number}"},
+    "disk-with-label": {"en": "Disk {number} ({label})", "ja": "ディスク{number}「{label}」"},
+    "comma": {"en": ", ", "ja": "、"},
+    "empty": {"en": "empty", "ja": "空"},
+    "take-out": {"en": "Take out", "ja": "取り出す"},
+    "protected": {"en": "write-protected", "ja": "書込禁止"},
+    "read-last": {"en": "read last", "ja": "最後に使用"},
+    "goes-into": {"en": "A disk goes into:", "ja": "入れるドライブ："},
+    "in-drive": {"en": "in {drive}", "ja": "{drive}に入っています"},
+    "screen-says": {"en": "← the screen says \"{words}\"", "ja": "← 画面に「{words}」と出ています"},
+    "more-above": {"en": "▲ {count} more", "ja": "▲ 上にあと{count}件"},
+    "more-below": {"en": "▼ {count} more", "ja": "▼ 下にあと{count}件"},
+    "no-disks": {"en": "This title has no floppy disks.", "ja": "このタイトルにフロッピーディスクはありません。"},
+
+    "new-disk": {"en": "New save disk", "ja": "セーブ用ディスクを作る"},
+    "add-disk": {"en": "Add a disk image", "ja": "ディスクイメージを追加"},
+    "add-cd": {"en": "Add a CD image", "ja": "CDイメージを追加"},
+    "speed": {"en": "Speed", "ja": "速度"},
+    "sound": {"en": "Sound", "ja": "サウンド"},
+    "picture": {"en": "Picture", "ja": "画面"},
+    "keys": {"en": "Keys", "ja": "キー"},
+    "copy-text": {"en": "Copy text", "ja": "文字をコピー"},
+    "saves": {"en": "Earlier saves", "ja": "以前のセーブ"},
+    "more": {"en": "More", "ja": "その他"},
+    "go-on": {"en": "Go on", "ja": "再開する"},
+    "back": {"en": "Back", "ja": "戻る"},
+    "hint-disks": {"en": "Digit: into {drive}   Shift+digit: into {other}   Arrows, Enter: choose", "ja": "数字：{drive}に入れる　Shift+数字：{other}　矢印とEnter：選ぶ"},
+    "hint-page": {"en": "Arrows and Enter: choose   Esc: back", "ja": "矢印とEnter：選ぶ　Esc：戻る"},
+    "hint-choice": {"en": "Arrows and Enter, or a digit: choose   Esc: cancel", "ja": "矢印とEnter、または数字：選ぶ　Esc：やめる"},
+    "hint-careful": {"en": "Arrows or a digit: go to an answer   Enter: choose it   Esc: cancel", "ja": "矢印または数字：答えに移る　Enter：選ぶ　Esc：やめる"},
+    "second-digit": {"en": "Enter: disk {number}. Or type the next digit.", "ja": "Enter：ディスク{number}。続けて次の数字も入力できます。"},
+    "one-moment": {"en": "One moment...", "ja": "お待ちください…"},
+
+    "all-saved": {"en": "Everything is saved.", "ja": "すべて保存されています。"},
+    "not-saved": {"en": "Not saved yet: {disks}", "ja": "まだ保存されていません：{disks}"},
+    "try-again": {"en": "Try again", "ja": "もう一度保存する"},
+    "did-insert": {"en": "{disk} is in {drive}.", "ja": "{disk}を{drive}に入れました。"},
+    "did-eject": {"en": "{drive} is empty.", "ja": "{drive}を空にしました。"},
+    "did-make": {"en": "The new save disk is ready.", "ja": "新しいセーブ用ディスクができました。"},
+    "did-copy": {"en": "The text on the screen is in the clipboard.", "ja": "画面の文字をクリップボードにコピーしました。"},
+    "did-quick-save": {"en": "The quick save is made.", "ja": "クイックセーブしました。"},
+    "did-quick-load": {"en": "The title is back at the quick save.", "ja": "クイックセーブの時点に戻しました。"},
+    "did-report": {"en": "The report is saved: {file}", "ja": "レポートを保存しました：{file}"},
+    "did-go-back": {"en": "The saves of {session} are back.", "ja": "{session}のセーブに戻しました。"},
+
+    "save-disk": {"en": "Save disk", "ja": "セーブディスク"},
+    "new-disk-about": {"en": "This makes an empty, formatted disk in the folder of this title. Some titles ask for one in drive 2.", "ja": "フォーマット済みの空のディスクを、このタイトルのフォルダーに作ります。ドライブ2にこのようなディスクが必要なタイトルもあります。"},
+    "size": {"en": "Size:", "ja": "容量："},
+    "size-large": {"en": "1.2 MB (2HD)", "ja": "1.2MB（2HD）"},
+    "size-small": {"en": "640 KB (2DD)", "ja": "640KB（2DD）"},
+    "new-disk-goes": {"en": "Goes into:", "ja": "入れる場所："},
+    "no-drive": {"en": "no drive yet", "ja": "まだ入れない"},
+    "make-disk": {"en": "Make the disk", "ja": "ディスクを作る"},
+
+    "speed-now": {"en": "This title runs on a {model} with {mhz} MHz.", "ja": "このタイトルは{model}（{mhz}MHz）で動いています。"},
+    "speed-how": {"en": "The computer is chosen when the title starts. To choose another one, start the title once like this:", "ja": "機種と速さは起動するときに決まります。変えるには、一度だけ次のように起動してください。"},
+    "speed-words": {"en": "Instead of \"fast\" you can write \"slow\", \"normal\" or a number of MHz.", "ja": "「fast」の代わりに「slow」「normal」またはMHzの数字も使えます。"},
+    "disk-waiting": {"en": "Waiting for disks:", "ja": "ディスクの待ち時間："},
+    "disk-fast": {"en": "short", "ja": "短くする"},
+    "disk-real": {"en": "as on the real computer", "ja": "実機と同じ"},
+    "disk-about": {"en": "Some copy-protected disks need the times of the real computer.", "ja": "コピープロテクトのあるディスクでは、実機と同じ待ち時間が必要なことがあります。"},
+    "smooth": {"en": "Smooth at 60 Hz:", "ja": "60Hzでなめらかに："},
+    "smooth-about": {"en": "\"On\" makes movement smooth on a monitor with 60 Hz, but the title then runs {percent} % too fast.", "ja": "「オン」にすると60Hzのモニターで動きがなめらかになりますが、タイトルの進み方が{percent}%速くなります。"},
+    "on": {"en": "on", "ja": "オン"},
+    "off": {"en": "off", "ja": "オフ"},
+
+    "volume": {"en": "Volume in percent:", "ja": "音量（%）："},
+    "volume-now": {"en": "The volume is {volume} % now.", "ja": "現在の音量は{volume}%です。"},
+    "board": {"en": "Sound board: {board}", "ja": "サウンドボード：{board}"},
+    "board-none": {"en": "none", "ja": "なし"},
+    "midi-about": {"en": "MIDI music cannot be played yet. If a title stays silent, choose FM sound in its own settings.", "ja": "MIDIの音楽はまだ再生できません。音楽が聞こえないときは、タイトル側の設定でFM音源を選んでください。"},
+
+    "scale": {"en": "Size:", "ja": "大きさ："},
+    "scale-auto": {"en": "automatic", "ja": "自動"},
+    "scale-times": {"en": "{number}x", "ja": "{number}倍"},
+    "shape": {"en": "Shape:", "ja": "縦横比："},
+    "shape-square": {"en": "square points, sharp", "ja": "点を正方形に（くっきり）"},
+    "shape-monitor": {"en": "4:3, like old monitors", "ja": "4:3（当時のモニター）"},
+    "full-screen": {"en": "Full screen:", "ja": "全画面表示："},
+    "full-screen-about": {"en": "Alt+Enter does the same at any time.", "ja": "Alt+Enterでいつでも切り替えられます。"},
+    "language": {"en": "Language:", "ja": "言語："},
+    "language-auto": {"en": "as on the desktop", "ja": "デスクトップと同じ"},
+    "language-english": {"en": "English", "ja": "English"},
+    "language-japanese": {"en": "日本語 (Japanese)", "ja": "日本語"},
+
+    "key-mode": {"en": "Keyboard:", "ja": "キーボード："},
+    "key-position": {"en": "by place, for games", "ja": "キーの位置（ゲーム向け）"},
+    "key-character": {"en": "by character, for text", "ja": "キーの文字（文章向け）"},
+    "key-mode-about": {"en": "With \"by character\" the desktop's Japanese input works too, in programs that read characters and not single keys.", "ja": "「キーの文字」では、デスクトップの日本語入力も使えます。ただし、キーを直接調べるプログラムには届きません。"},
+    "panel-key": {"en": "Key for this panel:", "ja": "このパネルのキー："},
+    "panel-key-about": {"en": "Ctrl+Alt+Enter always opens the panel too.", "ja": "Ctrl+Alt+Enterでもいつでも開けます。"},
+    "pad-mode": {"en": "Controller:", "ja": "コントローラー："},
+    "pad-joystick": {"en": "is a joystick", "ja": "ジョイスティック"},
+    "pad-keys": {"en": "presses keys", "ja": "キーを押す"},
+    "pad-off": {"en": "not used", "ja": "使わない"},
+    "pads-found": {"en": "Connected: {names}", "ja": "接続中：{names}"},
+    "pads-none": {"en": "No controller is connected.", "ja": "コントローラーは接続されていません。"},
+
+    "special-keys": {"en": "Special PC-98 keys", "ja": "PC-98の特殊キー"},
+    "special-about": {"en": "Most keyboards do not have these keys. When you choose one, the title goes on and receives it. A key of your keyboard that does the same stands beside it.", "ja": "多くのキーボードにはないキーです。選ぶとタイトルが再開し、そのキーが送られます。同じ働きをするお使いのキーボードのキーを横に示します。"},
+    "hold-about": {"en": "These stay down until you choose them again:", "ja": "次のキーは、もう一度選ぶまで押したままになります："},
+    "key-down": {"en": "held down", "ja": "押したまま"},
+
+    "saves-about": {"en": "Before you go back, the present saves are added to this list. So nothing is lost.", "ja": "戻す前に、今のセーブもこの一覧に加えます。失われるものはありません。"},
+    "saves-none": {"en": "There are no earlier saves yet.", "ja": "以前のセーブはまだありません。"},
+    "quick-save": {"en": "Quick save", "ja": "クイックセーブ"},
+    "quick-load": {"en": "Go back to the quick save", "ja": "クイックセーブに戻る"},
+    "quick-about": {"en": "A quick save keeps the whole computer as it is now, but only until this window is closed.", "ja": "クイックセーブはパソコン全体の今の状態を残しますが、このウィンドウを閉じると消えます。"},
+
+    "paste": {"en": "Paste text", "ja": "文字を貼り付け"},
+    "save-now": {"en": "Save now", "ja": "今すぐ保存"},
+    "report": {"en": "Save a report", "ja": "レポートを保存"},
+    "report-about": {"en": "A report helps to find a fault. It holds versions, settings and the last calls of the program, but no names, no paths and no data of the title.", "ja": "レポートは不具合を調べるためのものです。バージョン、設定、プログラムの最後の呼び出しが入ります。名前、保存場所、タイトルのデータは入りません。"},
+    "about": {"en": "About axp98", "ja": "axp98について"},
+    "about-window": {"en": "This window belongs to axp98, free software for PC-98 programs on Linux.", "ja": "このウィンドウは、LinuxでPC-98のプログラムを動かすフリーソフトウェアaxp98のものです。"},
+    "about-engine": {"en": "The computer inside: {engine}", "ja": "中で動いているパソコン：{engine}"},
+    "close-title": {"en": "Close the title", "ja": "タイトルを終了する"},
+
+    "settings-last": {"en": "These choices hold until the window is closed.", "ja": "この設定は、ウィンドウを閉じるまで有効です。"},
+    "settings-kept": {"en": "These choices are remembered for this title.", "ja": "この設定は、このタイトル用に記憶されます。"},
+    "ok": {"en": "OK", "ja": "OK"},
+    "did-not-work": {"en": "That did not work.", "ja": "実行できませんでした。"}
+  },
+
+  "messages": [
+    {
+      "code": "start-hint", "kind": "note", "by": ["pc98play"],
+      "en": "Tap {key} to change disks and settings.",
+      "ja": "{key}キーで、ディスクや設定を変えられます。"
+    },
+    {
+      "code": "mouse-caught", "kind": "note", "by": ["pc98play"],
+      "en": "{title} - {key} frees the mouse",
+      "ja": "{title} - {key}キーでマウスを解放"
+    },
+    {
+      "code": "no-sound", "kind": "note", "by": ["pc98play"],
+      "en": "No sound device was found. The title goes on without sound.",
+      "ja": "サウンド機器が見つかりません。音を出さずに続けます。"
+    },
+    {
+      "code": "sound-lost", "kind": "note", "by": ["pc98play"],
+      "en": "The sound device is gone. The title goes on, and the sound comes back with the device.",
+      "ja": "サウンド機器が切断されました。タイトルはそのまま続き、機器が戻れば音も戻ります。"
+    },
+    {
+      "code": "drawn-by-processor", "kind": "note", "by": ["pc98play"],
+      "en": "The graphics driver cannot be used, so the processor draws the picture.",
+      "ja": "グラフィックスドライバーを使えないため、CPUで画面を描きます。"
+    },
+    {
+      "code": "needs-pc-9821", "kind": "note", "by": ["pc98run"],
+      "en": "This disk image needs the PC-9821 class.",
+      "ja": "このディスクイメージにはPC-9821系の機種が必要です。"
+    },
+    {
+      "code": "hard-disk-taken", "kind": "note", "by": ["pc98run"],
+      "en": "A ready hard-disk image of this title lies beside the floppies, so it is used: {file}",
+      "ja": "フロッピーと同じ場所にこのタイトルのハードディスクイメージがあるため、そちらを使います：{file}"
+    },
+    {
+      "code": "patch-not-checked", "kind": "note", "by": ["pc98run"],
+      "en": "This kind of patch cannot tell whether it fits the disk, so this could not be checked.",
+      "ja": "この形式のパッチには、ディスクに合うかどうかを確かめる情報がありません。そのため確認できませんでした。"
+    },
+
+    {
+      "code": "disk-not-found", "kind": "question", "by": ["pc98run"],
+      "en": "This is disk {this} of the set. Disk {missing} was not found in this folder.",
+      "ja": "これはセットのディスク{this}です。このフォルダーにディスク{missing}が見つかりません。",
+      "do": {"en": "Choose disk {missing}, or go on without it.", "ja": "ディスク{missing}を選ぶか、なしで続けてください。"},
+      "choices": [
+        {"en": "Choose disk {missing}...", "ja": "ディスク{missing}を選ぶ…"},
+        {"en": "Go on without it", "ja": "なしで続ける"}
+      ]
+    },
+    {
+      "code": "which-program", "kind": "question", "by": ["pc98run"],
+      "en": "Which program starts this title?",
+      "ja": "このタイトルを起動するプログラムはどれですか。",
+      "do": {"en": "The answer is remembered.", "ja": "答えは記憶されます。"}
+    },
+    {
+      "code": "which-computer", "kind": "question", "by": ["pc98run"],
+      "en": "Is {program} a program for the PC-98 or for the IBM PC? The file itself does not show it clearly.",
+      "ja": "{program}はPC-98用ですか、IBM PC用ですか。ファイルからははっきり分かりません。",
+      "do": {"en": "The answer is remembered.", "ja": "答えは記憶されます。"},
+      "choices": [{"en": "PC-98", "ja": "PC-98"}, {"en": "IBM PC", "ja": "IBM PC"}]
+    },
+    {
+      "code": "install-now", "kind": "question", "by": ["pc98run"],
+      "en": "This title must be installed once. Install now?",
+      "ja": "このタイトルは、最初に一度インストールする必要があります。今インストールしますか。",
+      "do": {"en": "The installer of the title starts in this window. Your disks are not changed.", "ja": "タイトルのインストーラーがこのウィンドウで動きます。元のディスクは変わりません。"},
+      "choices": [{"en": "Install now", "ja": "今インストールする"}, {"en": "Not now", "ja": "今はしない"}]
+    },
+    {
+      "code": "same-title", "kind": "question", "by": ["pc98run"],
+      "en": "Is this the title \"{title}\" that you have started before?",
+      "ja": "これは以前に起動した「{title}」ですか。",
+      "do": {"en": "If you are not sure, choose \"No\". Nothing is lost.", "ja": "はっきりしないときは「いいえ」を選んでください。失われるものはありません。"},
+      "choices": [
+        {"en": "Yes, go on with its saves", "ja": "はい、そのセーブで続ける"},
+        {"en": "No, this is another title", "ja": "いいえ、別のタイトルです"}
+      ]
+    },
+    {
+      "code": "which-saves", "kind": "question", "by": ["pc98run"],
+      "en": "There are {count} private copies of the disk \"{disk}\" with different saves. Which one is to be used?",
+      "ja": "ディスク「{disk}」のコピーが{count}個あり、セーブの内容が違います。どれを使いますか。",
+      "do": {"en": "The others are kept.", "ja": "ほかのコピーも残ります。"}
+    },
+    {
+      "code": "built-in-dos", "kind": "question", "by": ["pc98run"],
+      "en": "The DOS on this disk does not start. Start the title with the built-in DOS instead?",
+      "ja": "このディスクのDOSが起動しません。代わりに内蔵のDOSでタイトルを起動しますか。",
+      "do": {"en": "The disk is not changed.", "ja": "ディスクは変わりません。"},
+      "choices": [{"en": "Use the built-in DOS", "ja": "内蔵のDOSを使う"}, {"en": "Stop", "ja": "やめる"}]
+    },
+    {
+      "code": "go-back", "kind": "question", "by": ["pc98play"],
+      "en": "Go back to the saves of {session}?",
+      "ja": "{session}のセーブに戻しますか。",
+      "do": {"en": "The present saves are added to the list first.", "ja": "その前に、今のセーブを一覧に加えます。"},
+      "choices": [{"en": "Go back to them", "ja": "戻す"}, {"en": "No", "ja": "戻さない"}]
+    },
+    {
+      "code": "close-unsaved", "kind": "question", "by": ["pc98play"],
+      "en": "The title cannot be closed safely, because {disk} could not be saved.",
+      "ja": "{disk}を保存できなかったため、このまま終了すると内容が失われます。",
+      "do": {"en": "Make room on the drive or plug it in again, then try again.", "ja": "保存先の空きを増やすか、つなぎ直してから、もう一度お試しください。"},
+      "choices": [
+        {"en": "Try again, then close", "ja": "もう一度保存して終了する"},
+        {"en": "Go on with the title", "ja": "タイトルを続ける"},
+        {"en": "Close and lose the changes", "ja": "変更を捨てて終了する"}
+      ]
+    },
+
+    {
+      "code": "save-failed", "kind": "stop", "by": ["pc98play"],
+      "en": "{disk} could not be saved. The changes are still in memory.",
+      "ja": "{disk}を保存できませんでした。変更はまだメモリーに残っています。",
+      "do": {"en": "Keep the window open. Make room on the drive or plug it in again, then try again.", "ja": "ウィンドウを閉じないでください。保存先の空きを増やすか、つなぎ直してから、もう一度保存してください。"}
+    },
+    {
+      "code": "not-bootable", "kind": "stop", "by": ["pc98play"],
+      "en": "The disk in {drive} has nothing that can be started.",
+      "ja": "{drive}のディスクには、起動できるものがありません。",
+      "do": {"en": "Put the first disk of the title into the drive, or open that disk instead of this one.", "ja": "タイトルの1枚目のディスクを入れるか、そのディスクを開いてください。"}
+    },
+    {
+      "code": "halted", "kind": "stop", "by": ["pc98play"],
+      "en": "The program has stopped and cannot go on.",
+      "ja": "プログラムが止まりました。続けることはできません。",
+      "do": {"en": "Close the title and start it again. \"Save a report\" helps to find the cause.", "ja": "タイトルを終了して、もう一度起動してください。「レポートを保存」は原因を調べるのに役立ちます。"}
+    },
+    {
+      "code": "basic-part-missing", "kind": "stop", "by": ["pc98play"],
+      "en": "This program needs a part of N88-BASIC that is not written yet: {part}.",
+      "ja": "このプログラムには、まだ作られていないN88-BASICの機能が必要です：{part}",
+      "do": {"en": "This title cannot run yet. A report helps us to add the part.", "ja": "このタイトルはまだ動きません。レポートがあると、機能の追加に役立ちます。"}
+    },
+    {
+      "code": "bios-part-missing", "kind": "stop", "by": ["pc98play"],
+      "en": "This program needs a function of the computer that is not written yet: {part}.",
+      "ja": "このプログラムには、まだ作られていない本体の機能が必要です：{part}",
+      "do": {"en": "Save a report, and try the title with another emulator.", "ja": "レポートを保存し、別のエミュレーターでお試しください。"}
+    },
+    {
+      "code": "window-failed", "kind": "stop", "by": ["pc98play", "pc98run"],
+      "en": "No window can be opened: {reason}",
+      "ja": "ウィンドウを開けません：{reason}",
+      "do": {"en": "Start the title inside a desktop session.", "ja": "デスクトップにログインした状態で起動してください。"}
+    },
+    {
+      "code": "job-wrong", "kind": "stop", "by": ["pc98play"],
+      "en": "The start file of this title cannot be used: {reason}",
+      "ja": "このタイトルの起動ファイルを使えません：{reason}",
+      "do": {"en": "Start the title with pc98run. If this happens again, the parts of axp98 do not fit together; install it again.", "ja": "pc98runでタイトルを起動してください。繰り返し起きるときはaxp98の部品の版が合っていません。もう一度インストールしてください。"}
+    },
+    {
+      "code": "no-text", "kind": "stop", "by": ["pc98play"],
+      "en": "The text on the screen cannot be read now. The program may draw its letters as a picture.",
+      "ja": "今は画面の文字を読み取れません。文字を絵として描いているプログラムかもしれません。",
+      "do": {"en": "Take a screenshot with the tools of your desktop.", "ja": "デスクトップの機能でスクリーンショットを撮ってください。"}
+    },
+    {
+      "code": "no-clipboard-text", "kind": "stop", "by": ["pc98play"],
+      "en": "There is no text in the clipboard.",
+      "ja": "クリップボードに文字がありません。",
+      "do": {"en": "Copy some text in another window first.", "ja": "先に、ほかのウィンドウで文字をコピーしてください。"}
+    },
+
+    {
+      "code": "no-such-drive", "kind": "stop", "by": ["pc98play"],
+      "en": "This computer does not have that drive.",
+      "ja": "この機種にはそのドライブがありません。",
+      "do": {"en": "A CD needs a PC-9821. Start the title again without a chosen computer.", "ja": "CDにはPC-9821が必要です。機種を指定せずにもう一度起動してください。"}
+    },
+    {
+      "code": "drive-not-empty", "kind": "stop", "by": ["pc98play"],
+      "en": "There is still a disk in the drive.",
+      "ja": "ドライブにまだディスクが入っています。",
+      "do": {"en": "Take it out first.", "ja": "先に取り出してください。"}
+    },
+    {
+      "code": "bad-image", "kind": "stop", "by": ["pc98play", "pc98run"],
+      "en": "This disk image is damaged or has another form than its name says.",
+      "ja": "このディスクイメージは壊れているか、名前と中身の形式が違います。",
+      "do": {"en": "Try another copy of the image.", "ja": "同じディスクの別のイメージをお試しください。"}
+    },
+    {
+      "code": "wrong-model", "kind": "stop", "by": ["pc98play"],
+      "en": "The disk image is good, but the chosen computer cannot use it.",
+      "ja": "ディスクイメージに問題はありませんが、選んだ機種では使えません。",
+      "do": {"en": "Start the title again without a chosen computer. Then the right one is taken.", "ja": "機種を指定せずにもう一度起動してください。合う機種が自動で選ばれます。"}
+    },
+    {
+      "code": "bad-roms", "kind": "stop", "by": ["pc98play"],
+      "en": "A font, a drum file or a part of the BIOS cannot be used.",
+      "ja": "フォント、ドラム音、またはBIOSの部品を使えません。",
+      "do": {"en": "If you have named a file of your own, leave it out. Otherwise install axp98 again.", "ja": "ご自分のファイルを指定しているときは外してください。そうでなければaxp98をもう一度インストールしてください。"}
+    },
+    {
+      "code": "not-supported", "kind": "stop", "by": ["pc98play"],
+      "en": "This is not possible with this computer yet.",
+      "ja": "この機種では、まだこの操作はできません。",
+      "do": {"en": "Go on without it, or try another emulator.", "ja": "この操作なしで続けるか、別のエミュレーターをお試しください。"}
+    },
+    {
+      "code": "bad-state", "kind": "stop", "by": ["pc98play"],
+      "en": "This quick save cannot be used.",
+      "ja": "このクイックセーブは使えません。",
+      "do": {"en": "Go on, and make a new quick save.", "ja": "そのまま続けて、新しくクイックセーブしてください。"}
+    },
+    {
+      "code": "file", "kind": "stop", "by": ["pc98play", "pc98run"],
+      "en": "A file could not be read.",
+      "ja": "ファイルを読み込めませんでした。",
+      "do": {"en": "Look whether the drive is still connected and whether you may read the file.", "ja": "保存先がつながっているか、ファイルを読む権限があるかを確認してください。"}
+    },
+
+    {
+      "code": "file-missing", "kind": "stop", "by": ["pc98run"],
+      "en": "{file} is not there.",
+      "ja": "{file}がありません。",
+      "do": {"en": "Look whether it was moved or renamed, or whether the drive is not connected.", "ja": "移動や名前の変更がないか、ドライブがつながっているかを確認してください。"}
+    },
+    {
+      "code": "packed-file", "kind": "stop", "by": ["pc98run"],
+      "en": "This is a packed file.",
+      "ja": "これは圧縮ファイルです。",
+      "do": {"en": "Unpack it, then open the folder or the first disk.", "ja": "展開してから、フォルダーまたは最初のディスクを開いてください。"}
+    },
+    {
+      "code": "not-a-disk-image", "kind": "stop", "by": ["pc98run"],
+      "en": "This is not a PC-98 disk image.",
+      "ja": "これはPC-98のディスクイメージではありません。",
+      "do": {"en": "Open a disk image, a folder with a DOS program, or the program itself.", "ja": "ディスクイメージ、DOSプログラムの入ったフォルダー、またはプログラムそのものを開いてください。"}
+    },
+    {
+      "code": "unknown-format", "kind": "stop", "by": ["pc98run"],
+      "en": "This is {format}, which cannot be read yet.",
+      "ja": "これは{format}です。この形式はまだ読み込めません。",
+      "do": {"en": "Convert it to D88, HDM or HDI with another program.", "ja": "ほかのプログラムでD88、HDM、HDIのどれかに変換してください。"}
+    },
+    {
+      "code": "private-copy-only", "kind": "stop", "by": ["pc98run"],
+      "en": "This kind of image can only be used with a private copy.",
+      "ja": "この形式のイメージは、専用のコピーでしか使えません。",
+      "do": {"en": "Start it without \"--saves original\".", "ja": "「--saves original」を付けずに起動してください。"}
+    },
+    {
+      "code": "image-too-large", "kind": "stop", "by": ["pc98run", "pc98play"],
+      "en": "This hard-disk image is larger than {limit} MB. That is too large for now.",
+      "ja": "このハードディスクイメージは{limit}MBを超えています。今のところ使えません。",
+      "do": {"en": "Use a smaller image.", "ja": "もっと小さいイメージをお使いください。"}
+    },
+    {
+      "code": "cd-not-supported", "kind": "stop", "by": ["pc98run"],
+      "en": "This is a CD image. CD images are not supported yet.",
+      "ja": "これはCDイメージです。CDイメージにはまだ対応していません。",
+      "do": {"en": "If the title also exists on floppy or hard disk, open that version.", "ja": "フロッピー版やハードディスク版があれば、そちらを開いてください。"}
+    },
+    {
+      "code": "windows-program", "kind": "stop", "by": ["pc98run"],
+      "en": "{program} is a Windows program. It does not need a PC-98.",
+      "ja": "{program}はWindowsのプログラムです。PC-98は必要ありません。",
+      "do": {"en": "Open it with Wine.", "ja": "Wineで開いてください。"}
+    },
+    {
+      "code": "not-a-dos-program", "kind": "stop", "by": ["pc98run"],
+      "en": "{program} is not a DOS program.",
+      "ja": "{program}はDOSのプログラムではありません。",
+      "do": {"en": "Open the folder of the title. The right program is searched there.", "ja": "タイトルのフォルダーを開いてください。起動するプログラムをその中から探します。"}
+    },
+    {
+      "code": "no-program", "kind": "stop", "by": ["pc98run"],
+      "en": "No program that could be started was found here.",
+      "ja": "起動できるプログラムが見つかりませんでした。",
+      "do": {"en": "Open the folder or the disk that holds the title itself.", "ja": "タイトル本体の入ったフォルダーかディスクを開いてください。"}
+    },
+    {
+      "code": "needs-first-disk", "kind": "stop", "by": ["pc98run"],
+      "en": "None of these disks starts by itself.",
+      "ja": "このディスクはどれも、単独では起動しません。",
+      "do": {"en": "Open the first disk of the title as well.", "ja": "タイトルの1枚目のディスクも一緒に開いてください。"}
+    },
+    {
+      "code": "one-at-a-time", "kind": "stop", "by": ["pc98run"],
+      "en": "Only one folder or program can be opened at a time.",
+      "ja": "フォルダーやプログラムは、一度に一つしか開けません。",
+      "do": {"en": "Open them one after the other. Several disks of one title can be opened together.", "ja": "一つずつ開いてください。同じタイトルのディスクは、何枚でも一緒に開けます。"}
+    },
+    {
+      "code": "already-running", "kind": "stop", "by": ["pc98run"],
+      "en": "This title is already running.",
+      "ja": "このタイトルはすでに動いています。",
+      "do": {"en": "Go to its window, or close that first.", "ja": "そのウィンドウに切り替えるか、先に閉じてください。"}
+    },
+    {
+      "code": "copy-failed", "kind": "stop", "by": ["pc98run"],
+      "en": "The private copy could not be made: {reason}",
+      "ja": "専用のコピーを作れませんでした：{reason}",
+      "do": {"en": "Make room on the drive of your home folder, then start again.", "ja": "ホームフォルダーのあるドライブの空きを増やしてから、もう一度起動してください。"}
+    },
+    {
+      "code": "engine-missing", "kind": "stop", "by": ["pc98run"],
+      "en": "{engine} is not installed.",
+      "ja": "{engine}がインストールされていません。",
+      "do": {"en": "Install it, or choose another emulator with --engine.", "ja": "インストールするか、--engineで別のエミュレーターを選んでください。"}
+    },
+    {
+      "code": "no-engine", "kind": "stop", "by": ["pc98run"],
+      "en": "None of the installed emulators can start this title.",
+      "ja": "インストール済みのエミュレーターでは、このタイトルを起動できません。",
+      "do": {"en": "\"pc98run --info\" with the file shows why, and which ones could.", "ja": "ファイルを付けて「pc98run --info」を実行すると、理由と使えるエミュレーターが分かります。"}
+    },
+    {
+      "code": "patch-does-not-fit", "kind": "stop", "by": ["pc98run"],
+      "en": "This patch is made for another disk or another version of it.",
+      "ja": "このパッチは、別のディスクか別の版のためのものです。",
+      "do": {"en": "Look into the notes of the patch for the version that it needs.", "ja": "パッチの説明書で、対象の版を確認してください。"}
+    },
+    {
+      "code": "ended-with-error", "kind": "stop", "by": ["pc98run"],
+      "en": "The window of the title ended with an error (code {code}). What was saved by then is kept.",
+      "ja": "タイトルのウィンドウがエラーで終了しました（コード{code}）。それまでのセーブは残っています。",
+      "do": {"en": "Start it again. If this happens again, save a report.", "ja": "もう一度起動してください。繰り返し起きるときは、レポートを保存してください。"}
+    },
+    {
+      "code": "ended-by-signal", "kind": "stop", "by": ["pc98run"],
+      "en": "The window of the title was ended by the signal {signal}. What was saved by then is kept.",
+      "ja": "タイトルのウィンドウがシグナル{signal}で終了しました。それまでのセーブは残っています。",
+      "do": {"en": "Start it again. If this happens again, save a report.", "ja": "もう一度起動してください。繰り返し起きるときは、レポートを保存してください。"}
+    }
+  ]
+}
