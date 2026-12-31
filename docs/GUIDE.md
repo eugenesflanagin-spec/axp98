@@ -95,6 +95,7 @@ The tests in this table were run on 30 and 31 December 2026. See also the remark
 |---------------|------------|-----------------------|-------|
 | With Wine: the command `axp98`, which starts an Alpha program | Works in some cases | 63 checks each on private screens with X11, Wayland and Xwayland: the first start, **exit codes** (the number with which a program says how it ended), messages, settings, what a program can see, and Minesweeper, Notepad and Calculator of Windows NT 4.0 opened, used with the keyboard and closed. 0 wrong. 108 more tests with a stand-in for Wine, 0 wrong. | [7.3](#73-start-a-program) |
 | With Wine: programs with windows and menus | Works in some cases | 7 programs of Windows NT 4.0 for Alpha were started on a private test screen: Minesweeper, Solitaire, Calculator, Notepad, Pinball, Paint and WordPad. All 7 started and looked right in pictures of that screen. 7 checks of typing, menus, saving, moving windows and copying text, and 6 checks with WordPad and Paint: 0 wrong. Minesweeper also ran once on a real desktop, see the remarks below the table. | [7.3](#73-start-a-program) |
+| With Wine: the same picture as on a normal PC | Works in some cases | 8 programs of Windows NT 4.0 for Alpha were compared, point by point, with the same programs for normal PCs in the same Wine: About Windows, Minesweeper, Calculator, Notepad, FreeCell, Solitaire, Clock and Character Map. The pictures were equal, except two lines in Minesweeper, see below. The two tests that do this, M7 and M8, made 104 checks in all, 0 wrong. They also have planned checks for which there is no test yet. | [11.8](#118-tests-with-wine) |
 | With Wine: programs that only print text | Works in some cases | 9 programs of Windows NT 4.0 and its Resource Kit gave the right results: `cat`, `wc`, `sleep`, `robocopy`, `find`, `fc`, `comp`, `attrib` and `tree`. | [7.3](#73-start-a-program) |
 | With Wine: programs that use several threads | Works as a part | Test programs made for the purpose: 15 checks with up to 32 threads at once, and 460,037 checks with a thread that another thread stops. 0 wrong. | [7.2](#72-build-wine-for-alpha-programs) |
 | The project's own three test programs, in a terminal | Works | Each program was placed at two different places in memory and had to print exactly the right text. 6 runs, 0 wrong. | [11.6](#116-run-the-three-test-programs) |
@@ -150,7 +151,7 @@ The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. 
 
 ### 2.4 What these tests do not show
 
-- **Few real programs were tried:** on the Alpha side 13 small tools without Wine and 17 programs with it, on the PC-98 side 14 titles. Other programs do more surprising things.
+- **Few real programs were tried:** on the Alpha side 13 small tools without Wine and 23 programs with it, on the PC-98 side 14 titles. Other programs do more surprising things.
 - **Recognition can be wrong.** How often `pc98run` is right about real old disks has not been counted.
 - **Without Wine, only two threads were tested at a time.**
 - **The Alpha engine was not compared with a real Alpha computer.** No test ran on a real Windows NT either.

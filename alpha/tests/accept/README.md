@@ -72,6 +72,18 @@ The files have no path, user name or computer name in them. Pictures and logs st
 
 For `sol` and `clock` both programs get the same date and time, so that they deal the same cards and show the same time. M3 makes the Windows folder (prefix); every other script works on its own copy of it, so run `m03.sh` first.
 
+**Results of 31 December 2026,** on one PC, with a fresh build from the public patches. No check failed. **No milestone is reached completely,** because each has parts for which there is no test yet or which this build does not have:
+
+| Milestone | Passed | Failed | Skipped | What was not tested |
+| --- | --- | --- | --- | --- |
+| M0 | 6 | 0 | 1 | the header `axp_abi.h`, which does not exist yet |
+| M3 | 4 | 0 | 1 | registers and stack limits at the start of a program |
+| M4 | 17 | 0 | 2 | the video part of `libs.sh`; Wine's own tests of `msvcrt` |
+| M5 | 9 | 0 | 5 | windows of our own with menus, keys and timers, foreign keyboards, Wayland, Wine's own tests |
+| M7 | 35 | 0 | 4 | 30 minutes of clicking, the i386 `winver` of Windows 2000, Wayland, an X11 desktop |
+| M8 | 69 | 0 | 4 | double-click, printing, scaling, a second monitor, sound, Japanese input, two programs at once, the separation in a real session |
+| M9 | 8 | 0 | 2 | one thread for each core, original C++ programs |
+
 What to know when you read the results:
 
 - `winmine` for Alpha draws the frames of its smiley and its clock differently from the i386 program: the upper and lower lines are too long, and the right edge is missing. The cause is in the original program: it takes the edge of a frame from the frame before. The script draws the same lines into the i386 picture and then allows no other pixel to differ.

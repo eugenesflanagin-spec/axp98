@@ -15,7 +15,7 @@
 - `axpdlls` uses the Windows folder of `axp98` when no other is named.
 - **Test tools for the Alpha half:**
   - `alpha/tests/sessions`: private desktop sessions with X11, Wayland, Xwayland and KWin, which operate windows from outside, listen to the sound and compare Wine's own tests between Alpha and i386. `desktop-run.sh` opens a program in a closed box on a real desktop; that was not tried yet;
-  - `alpha/tests/accept`: checks of each milestone from a fresh build of the public patches, a scan for private details, and a check that nothing of your own Wine was changed;
+  - `alpha/tests/accept`: checks of each milestone from a fresh build of the public patches, a scan for private details, and a check that nothing of your own Wine was changed. In the run of 31 December 2026 no check failed, but every milestone still has parts without a test;
   - `alpha/tests/box`: the closed box that they use.
 - The guide has a new chapter 7 about Alpha programs, and its check now also compares the options of `axp98` with the program.
 - **PC-98 player, first parts.** They cannot run a PC-98 title yet, because the engine is not in the repository; a test pattern stands in for it:
