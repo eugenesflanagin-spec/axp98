@@ -1,5 +1,7 @@
 # Crates of others
 
+<!-- This page is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later. The crates have their own licences. -->
+
 This folder holds crates from [crates.io](https://crates.io) that `pc98play` needs, unchanged. So the program can be
 built without the internet, and everybody can read what goes into it.
 

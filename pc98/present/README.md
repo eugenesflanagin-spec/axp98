@@ -1,5 +1,7 @@
 # Parts of the window that come from Neetan
 
+<!-- Changes are Copyright (C) 2026 by Eugene Flanagin. Licensed under BSD-3-Clause, see LICENSE. -->
+
 [Neetan](https://github.com/neetandev/neetan) is an emulator for the PC-98 and other computers by the neetan developer
 team. Two parts of its window are used for `pc98play`. Everything in this folder has the licence of Neetan, the
 3-clause BSD licence ([`LICENSE`](LICENSE)), our changes too.
@@ -10,7 +12,8 @@ team. Two parts of its window are used for `pc98play`. Everything in this folder
 | `crates/present` | Shows pictures in a window: with the graphics card (Vulkan), with OpenGL, or with the processor. Made after Neetan's `crates/sdl3_backend` |
 
 **What is new in `crates/sdl3`:** the files `dialog.rs`, `hint.rs`, `stream.rs` and `text.rs`; events for closing a
-window, files dropped on it and changes of the sound devices; the number of a key's place; the names of the graphics
+window, files dropped on it, a pointer that leaves it and changes of the sound devices; the number of a key's place,
+and what the user's keyboard has there; the names of controllers; the names of the graphics
 drivers; reading pictures back. The files that were changed say so in their first line. Two files that are not needed
 were left out.
 

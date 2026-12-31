@@ -88,7 +88,7 @@ private copy of its own.
 
 `src/stand_in` has small replacements with the same names and functions as the real crates. To change over:
 
-1. Add `pc98-media`, `pc98-panel` and `pc98-store` to `Cargo.toml`.
+1. Add `pc98-media.workspace = true` to `Cargo.toml`, and the same for `pc98-panel` and `pc98-store`.
 2. In `src/main.rs`, replace `mod stand_in;` and `use stand_in::{media, panel, store};` by `use pc98_media as media;`,
    `use pc98_panel as panel;` and `use pc98_store as store;`.
 3. Remove the folder `src/stand_in`.
