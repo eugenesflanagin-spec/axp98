@@ -8,6 +8,8 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     path::{Component, Path, PathBuf},
+    thread,
+    time::Duration,
 };
 
 use pc98_contract::{job::Saves, sha256};
@@ -125,7 +127,7 @@ impl Store {
         if !title.is_absolute() {
             return Err(SaveError::new(Kind::WrongPlace, "The folder of the title has no full path."));
         }
-        let (lock, _) = files.lock(&title.join(LOCK), true).map_err(in_use)?;
+        let lock = Self::lock_title(&*files, &title.join(LOCK))?;
         let mut store = Self {
             files,
             title: title.to_owned(),
@@ -138,9 +140,26 @@ impl Store {
             _lock: lock,
         };
         store.guard();
+        // The launcher has made these folders and has not waited until they were on the disk.
+        for folder in title.ancestors() {
+            _ = store.files.sync_folder(folder);
+        }
         // Something that cannot be tidied up now does no harm: unfinished files have names that nobody reads.
         _ = store.tidy();
         Ok(store)
+    }
+
+    /// A program that has just ended can hold its lock a moment longer: a process that it started has a copy of
+    /// everything that was open until it becomes another program.
+    fn lock_title(files: &dyn Files, path: &Path) -> Result<Lock> {
+        for _ in 0..TRIES {
+            match files.lock(path, true) {
+                Ok((lock, _)) => return Ok(lock),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(10)),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(SaveError::new(Kind::InUse, "This title is already running."))
     }
 
     pub(crate) fn tidy(&self) -> io::Result<()> {
@@ -311,7 +330,13 @@ impl Store {
             let above = path.clone();
             path.push(part);
             match self.files.make_folder(&path) {
-                Ok(()) => self.files.sync_folder(&above)?,
+                Ok(()) => {
+                    if let Err(error) = self.files.sync_folder(&above) {
+                        // Next time it is made again, because the system tells such an error only once.
+                        _ = self.files.remove_folder(&path);
+                        return Err(error);
+                    }
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
@@ -446,6 +471,10 @@ impl Store {
         let copy = folder.join(&place);
         let above = copy.parent().unwrap_or(&folder).to_owned();
         self.make_folders(&folder, place.parent().unwrap_or(Path::new("")))?;
+        if before.what == What::File {
+            // Another program may have written it a moment ago without waiting for the disk.
+            self.files.sync_file(target)?;
+        }
         // The file gets a second name, so its state costs neither time nor room. Its first name goes to the new file
         // afterwards. When it has more names already, someone may write to it under one of them.
         if before.what != What::File || before.names != 1 || self.files.link(target, &copy).is_err() {
@@ -703,11 +732,4 @@ fn numbered(name: &OsStr, number: u32) -> OsString {
         out.push(ending);
     }
     out
-}
-
-fn in_use(error: io::Error) -> SaveError {
-    match error.kind() {
-        io::ErrorKind::WouldBlock => SaveError::new(Kind::InUse, "This title is already running."),
-        _ => error.into(),
-    }
 }

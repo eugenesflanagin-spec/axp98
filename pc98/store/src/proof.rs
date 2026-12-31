@@ -153,6 +153,10 @@ fn play(model: &Model, mut trouble: Option<&mut Trouble>) -> Vec<Disk> {
             }
             model.mend();
             run(&mut store).unwrap_or_else(|error| panic!("{act:?} again: {error} {:#?}", model.steps()));
+            // Now it was called good, so it is on the disk itself.
+            if let Save(file, _) = act {
+                assert_eq!(model.certain(file), model.get(file), "{act:?} again {:#?}", model.steps());
+            }
         }
         done.push(look(model));
     }
@@ -205,6 +209,15 @@ fn recover(model: &Model, last: &Disk, next: &Disk, what: &str) {
     }
 }
 
+/// After the next start the older launcher runs an emulator that writes into the disks themselves. That must not
+/// reach the history.
+fn written_in_place(model: &Model, what: &str) {
+    drop(Store::open_on(Box::new(model.clone()), Path::new("/t"), options()).expect(what));
+    let before = look(model);
+    [A, B].iter().for_each(|file| model.put(file, b"in place"));
+    assert!(copies(&before).eq(copies(&look(model))), "{what}");
+}
+
 fn number_of_steps(no_links: bool) -> (Vec<Disk>, usize) {
     let model = new_title(no_links);
     let whole = play(&model, None);
@@ -241,6 +254,7 @@ fn stopped_at_every_step() {
             assert!(model.was_stopped());
             let what = format!("stopped at {stop}: {:#?}", model.steps().last());
             recover(&model.after_kill(), &whole[done.len() - 1], &whole[done.len()], &what);
+            written_in_place(&model.after_kill(), &what);
         }
     }
 }

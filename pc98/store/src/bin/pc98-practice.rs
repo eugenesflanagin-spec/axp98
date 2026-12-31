@@ -24,7 +24,10 @@ pc98-practice run FOLDER FILES SIZE [ROUNDS [PAUSE [QUIET]]]
     Writes FILES disks of SIZE bytes in FOLDER/media. ROUNDS: 0 for no end. PAUSE between two writes and QUIET before
     a save, in milliseconds. It says \"wrote DISK VERSION\", then \"saved DISK VERSION\" or \"failed DISK KIND\".
 pc98-practice check FOLDER
-    Says \"DISK VERSION\" for each disk, and \"history SESSION DISK VERSION\". Ends with 1 when one is not whole.";
+    Says \"DISK VERSION\" for each disk, \"history SESSION DISK VERSION\", and \"unfinished SESSION\" when a way back
+    was interrupted. Ends with 1 when a disk is not whole.
+pc98-practice image DISK VERSION SIZE
+    Writes this version of a disk to the standard output.";
 
 fn main() -> ExitCode {
     let words: Vec<String> = env::args().skip(1).collect();
@@ -39,6 +42,13 @@ fn main() -> ExitCode {
             run(Path::new(folder), files, size as usize, rounds, [pause, quiet].map(Duration::from_millis))
         }
         ["check", folder] => check(Path::new(folder)),
+        ["image", ..] => {
+            let (Some(disk), Some(version), Some(size)) = (number(1, 0), number(2, 0), number(3, 0)) else {
+                return help();
+            };
+            let done = std::io::stdout().write_all(&image(disk, version, size as usize));
+            done.map(|()| ExitCode::SUCCESS).map_err(SaveError::from)
+        }
         _ => return help(),
     };
     match done {
@@ -182,6 +192,9 @@ fn check(folder: &Path) -> Result<ExitCode, SaveError> {
         for copy in &session.copies {
             tell(&format!("history {} ", session.number), &copy.at)?;
         }
+    }
+    if let Some(session) = store.unfinished() {
+        say(&format!("unfinished {}", session.number));
     }
     Ok(code)
 }

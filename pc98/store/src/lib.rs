@@ -22,3 +22,5 @@ pub use writer::{Moment, News, Outcome, Timing, Writer};
 mod model;
 #[cfg(test)]
 mod proof;
+#[cfg(test)]
+mod tests;
