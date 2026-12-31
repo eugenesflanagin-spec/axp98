@@ -28,8 +28,12 @@ while [ $room -le 2400 ]; do
     before=$(versions "before room $room")
     version=$((version + 1))
     "$programs/pc98-practice" image 0 $version $size >"/tmp/image.$$"
-    free=$(df -k "$2" | tail -n 1 | awk '{ print $4 }')
-    dd if=/dev/zero of="$2/filler" bs=1024 count=$((free > room ? free - room : 0)) 2>/dev/null
+    # Until nothing more fits, whatever the file system calls free. Then the end of the filler is given back.
+    dd if=/dev/zero of="$2/filler" bs=65536 2>/dev/null
+    dd if=/dev/zero of="$2/filler.2" bs=1024 2>/dev/null
+    sync
+    filled=$(wc -c <"$2/filler")
+    truncate -s $((filled > room * 1024 ? filled - room * 1024 : 0)) "$2/filler"
     sync
     if message=$("$programs/pc98-store" save "$title" "$title/media/Disk 01 - Practice.hdm" <"/tmp/image.$$" 2>&1); then
         good=$((good + 1))
@@ -41,7 +45,7 @@ while [ $room -le 2400 ]; do
         after=$(versions "not saved with room $room")
         [ "$after" = "$before" ] || fail "room $room: $before became $after"
     fi
-    rm "$2/filler"
+    rm "$2/filler" "$2/filler.2"
     sync
     "$programs/pc98-store" save "$title" "$title/media/Disk 01 - Practice.hdm" <"/tmp/image.$$" ||
         fail "it does not work after room was made"

@@ -14,7 +14,7 @@
 
 use std::{
     collections::BTreeMap,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io,
     path::{Component, Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -131,11 +131,11 @@ fn collect(files: &dyn Files, folder: &Path, of: &Path, out: &mut Vec<Copy>) -> 
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         names => names?,
     };
-    for name in names {
-        if is_temporary(&name) {
+    for name in &names {
+        if is_temporary(name) || names.contains(&mark(name)) {
             continue;
         }
-        let (at, of) = (folder.join(&name), of.join(&name));
+        let (at, of) = (folder.join(name), of.join(name));
         let stat = files.stat(&at)?;
         match stat.what {
             What::File => out.push(Copy { of, at, size: stat.size, written: stat.modified }),
@@ -200,6 +200,53 @@ pub(crate) fn is_temporary(name: &OsStr) -> bool {
     name.as_encoded_bytes().ends_with(b".part")
 }
 
+/// As long as a file with this name lies beside a copy, the copy is not complete.
+///
+/// A copy is not renamed when it is complete, as the disks are. After a power failure on FAT, both names could lead to
+/// the same blocks, and removing one file would destroy the other. This mark is empty, so it has no blocks.
+pub(crate) fn mark(name: &OsStr) -> OsString {
+    [name, OsStr::new(".part")].into_iter().collect()
+}
+
+/// Copies the state of a file into the history. When this returns without an error, the copy is on the disk itself.
+pub(crate) fn copy(files: &dyn Files, from: &Path, to: &Path) -> io::Result<()> {
+    let (folder, mark) = beside(to);
+    let done = files.create(&mark, None).and_then(|file| file.finish(false)).and_then(|_| {
+        files.sync_folder(folder)?;
+        files.copy(from, to)?;
+        files.sync_folder(folder)?;
+        files.remove(&mark)?;
+        files.sync_folder(folder)
+    });
+    if done.is_err() {
+        _ = forget_copy(files, to);
+    }
+    done
+}
+
+/// Removes a copy that is not complete, or of which nobody knows whether it is.
+pub(crate) fn forget_copy(files: &dyn Files, copy: &Path) -> io::Result<()> {
+    let (folder, mark) = beside(copy);
+    let is_missing = |path: &Path| files.stat(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    if is_missing(copy) && is_missing(&mark) {
+        return Ok(());
+    }
+    let remove = |path: &Path| match files.remove(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    };
+    remove(copy)?;
+    // The mark goes last, so the copy is never without it.
+    files.sync_folder(folder)?;
+    remove(&mark)?;
+    files.sync_folder(folder)
+}
+
+fn beside(copy: &Path) -> (&Path, PathBuf) {
+    let mark = copy.with_file_name(mark(copy.file_name().unwrap_or_default()));
+    (copy.parent().unwrap_or(Path::new("/")), mark)
+}
+
 /// The name of a new session.
 pub(crate) fn name(number: u32, now: SystemTime, utc_offset: Option<i32>) -> String {
     let seconds = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
@@ -262,12 +309,13 @@ pub(crate) fn repair(files: &dyn Files, title: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Copies that are not complete, with their marks.
 fn remove_temporary(files: &dyn Files, folder: &Path) -> io::Result<()> {
     for name in files.list(folder)? {
         let path = folder.join(&name);
         match files.stat(&path)?.what {
             What::Folder => remove_temporary(files, &path)?,
-            What::File if is_temporary(&name) => files.remove(&path)?,
+            What::File if is_temporary(&name) => forget_copy(files, &path.with_extension(""))?,
             _ => {}
         }
     }

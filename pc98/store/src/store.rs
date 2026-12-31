@@ -16,7 +16,7 @@ use pc98_contract::{job::Saves, sha256};
 
 use crate::{
     error::{Kind, Result, SaveError},
-    files::{Files, Linux, Lock, Stat, What},
+    files::{Files, Hold, Linux, Lock, Stat, What},
     history::{self, Limits, Session, Why},
 };
 
@@ -85,6 +85,9 @@ enum Purpose {
     GoBack,
 }
 
+/// Files that may share their blocks with a disk, see [`Store::discard`].
+const TWIN: &str = ".axp98-twin-";
+
 /// How often something is tried again when another program is quicker.
 const TRIES: usize = 20;
 
@@ -106,8 +109,9 @@ pub struct Store {
     current: Option<Current>,
     /// What we last read or wrote.
     known: HashMap<PathBuf, Stat>,
-    /// Files whose last save ended with an error at the very end. Nobody knows what is on the disk.
-    doubtful: HashSet<PathBuf>,
+    /// Files whose last save ended with an error at the very end. Nobody knows what is on the disk. It can be the
+    /// former file, so that one stays open, or FAT would give its blocks to others.
+    doubtful: HashMap<PathBuf, Vec<Hold>>,
     originals: HashMap<PathBuf, Lock>,
     launcher: Option<Lock>,
     _lock: Lock,
@@ -134,7 +138,7 @@ impl Store {
             options,
             current: None,
             known: HashMap::new(),
-            doubtful: HashSet::new(),
+            doubtful: HashMap::new(),
             originals: HashMap::new(),
             launcher: None,
             _lock: lock,
@@ -175,9 +179,44 @@ impl Store {
             names => names?,
         };
         for name in names.iter().filter(|name| is_ours(name)) {
-            self.files.remove(&folder.join(name))?;
+            self.discard(&folder.join(name))?;
         }
         Ok(())
+    }
+
+    /// Removes a file that was not finished, if there is one.
+    ///
+    /// After a power failure on FAT it can have the same blocks as the file that it was to become. Removing it would
+    /// destroy that one. So it gets another name there and is never touched again.
+    fn discard(&self, temporary: &Path) -> io::Result<()> {
+        let size = match self.files.stat(temporary) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            stat => stat?.size,
+        };
+        let folder = temporary.parent().unwrap_or(Path::new("/"));
+        let is_twin = |name: &OsString| {
+            let path = folder.join(name);
+            !history::is_temporary(name)
+                && self.files.stat(&path).is_ok_and(|stat| stat.what == What::File && stat.size == size)
+                && self.files.read(temporary).is_ok_and(|bytes| self.files.holds(&path, &bytes).unwrap_or(false))
+        };
+        if size == 0 || !self.files.list(folder).unwrap_or_default().iter().any(is_twin) {
+            return self.files.remove(temporary);
+        }
+        let free = (1u32..).map(|number| folder.join(format!("{TWIN}{number}.part")));
+        for path in free.take(1000) {
+            match self.files.link(temporary, &path) {
+                // Where a file can have two names, it cannot share its blocks unknowingly.
+                Ok(()) => {
+                    self.files.remove(&path)?;
+                    return self.files.remove(temporary);
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(_) if self.files.stat(&path).is_ok() => {}
+                Err(_) => return self.files.rename(temporary, &path),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
     }
 
     /// The launcher holds its lock while we run. If it was ended, its lock is free, and it would start the title a
@@ -257,7 +296,7 @@ impl Store {
         self.lock_original(&target)?;
         if self.is_original(&target) {
             // Ours, from a run that was stopped. The name depends on the title, so nobody else is writing it.
-            _ = self.files.remove(&self.temporary(&target));
+            _ = self.discard(&self.temporary(&target));
         }
         for _ in 0..TRIES {
             let before = self.files.stat(&target)?;
@@ -281,7 +320,7 @@ impl Store {
         self.lock_original(&target)?;
         self.may_replace(&target)?;
         let temporary = self.temporary(&target);
-        _ = self.files.remove(&temporary);
+        _ = self.discard(&temporary);
         drop(self.files.create(&temporary, None)?);
         Ok(self.files.remove(&temporary)?)
     }
@@ -374,7 +413,7 @@ impl Store {
         let changed_outside = before.as_ref().is_some_and(|now| !is_known(now));
 
         if let Some(now) = before.filter(|now| now.what == What::File && now.size == bytes.len() as u64)
-            && !self.doubtful.contains(&target)
+            && !self.doubtful.contains_key(&target)
             && self.files.holds(&target, bytes).unwrap_or(false)
         {
             self.files.sync_file(&target)?;
@@ -384,14 +423,19 @@ impl Store {
         }
 
         let temporary = self.temporary(&target);
-        _ = self.files.remove(&temporary);
+        _ = self.discard(&temporary);
         let original = self.is_original(&target);
         let result = self
             .write_new(&temporary, bytes, before.as_ref().filter(|now| now.what == What::File), original)
             .map_err(SaveError::from)
             .and_then(|written| Ok((written, self.keep_former(&target, before, changed_outside, purpose)?)))
-            .and_then(|done| Ok(self.files.rename(&temporary, &target).map(|()| done)?));
-        let ((stat, lock), mut saved) = match result {
+            .and_then(|done| {
+                let is_file = before.is_some_and(|before| before.what == What::File);
+                let former = if is_file { Some(self.files.hold(&target)?) } else { None };
+                self.files.rename(&temporary, &target)?;
+                Ok((done, former))
+            });
+        let (((stat, lock), mut saved), former) = match result {
             Ok(done) => done,
             Err(error) => {
                 _ = self.files.remove(&temporary);
@@ -410,8 +454,9 @@ impl Store {
                 None => self.originals.remove(&target),
             };
         }
-        self.doubtful.insert(target.clone());
+        self.doubtful.entry(target.clone()).or_default().extend(former);
         self.files.sync_folder(&folder)?;
+        self.files.sync_file(&target)?;
         self.doubtful.remove(&target);
         if saved.kept.is_some() {
             // Too much history is no reason to call a good save a bad one.
@@ -475,16 +520,12 @@ impl Store {
             // Another program may have written it a moment ago without waiting for the disk.
             self.files.sync_file(target)?;
         }
+        // From an earlier try that failed.
+        history::forget_copy(&*self.files, &copy)?;
         // The file gets a second name, so its state costs neither time nor room. Its first name goes to the new file
         // afterwards. When it has more names already, someone may write to it under one of them.
         if before.what != What::File || before.names != 1 || self.files.link(target, &copy).is_err() {
-            let temporary = above.join(".axp98-copy.part");
-            _ = self.files.remove(&temporary);
-            let done = self.files.copy(target, &temporary).and_then(|()| self.files.rename(&temporary, &copy));
-            if let Err(error) = done {
-                _ = self.files.remove(&temporary);
-                return Err(error.into());
-            }
+            history::copy(&*self.files, target, &copy)?;
         }
         self.files.sync_folder(&above)?;
         if let Some(current) = &mut self.current {
@@ -545,7 +586,7 @@ impl Store {
             return Err(SaveError::new(Kind::WrongPlace, "This cannot be the name of a file."));
         }
         let temporary = self.temporary(&folder.join(name));
-        _ = self.files.remove(&temporary);
+        _ = self.discard(&temporary);
         let result = self.write_new(&temporary, bytes, None, false).and_then(|(stat, _)| {
             let path = self.take_free_name(&temporary, folder, name)?;
             Ok((path, stat))
@@ -554,7 +595,7 @@ impl Store {
             _ = self.files.remove(&temporary);
         }
         let (path, stat) = result?;
-        if let Err(error) = self.files.sync_folder(folder) {
+        if let Err(error) = self.files.sync_folder(folder).and_then(|()| self.files.sync_file(&path)) {
             _ = self.files.remove(&path);
             return Err(error.into());
         }
@@ -664,11 +705,14 @@ impl Store {
 
     /// Gives files the state that this session has kept.
     fn undo(&mut self, files: &[&PathBuf]) -> Result<()> {
-        let Some(folder) = self.current.as_ref().map(|current| current.folder.clone()) else { return Ok(()) };
-        for file in files {
+        let Some(current) = &self.current else { return Ok(()) };
+        let folder = current.folder.clone();
+        // The others were not changed yet, and what lies in the history for them may be half a copy.
+        let kept: Vec<_> = files.iter().filter(|file| current.settled.contains(**file)).collect();
+        for file in kept {
             match self.files.read(&folder.join(history::place(&self.title, file))) {
                 Ok(bytes) => _ = self.replace(file, &bytes, Purpose::GoBack)?,
-                // It was not changed yet, or there was no such file.
+                // There was no such file.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
             }
@@ -716,7 +760,8 @@ impl Store {
 }
 
 fn is_ours(name: &OsStr) -> bool {
-    name.as_encoded_bytes().starts_with(b".axp98-") && history::is_temporary(name)
+    let name = name.as_encoded_bytes();
+    name.starts_with(b".axp98-") && name.ends_with(b".part") && !name.starts_with(TWIN.as_bytes())
 }
 
 /// `Disk.hdm`, `Disk (2).hdm`, `Disk (3).hdm`.

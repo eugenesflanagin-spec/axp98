@@ -17,17 +17,20 @@ use std::{
     time::{Duration, Instant},
 };
 
+use pc98_contract::job::Saves;
 use pc98_store::{Kind, Moment, Options, Outcome, SaveError, Store, Timing, Writer, ending};
 
 const HELP: &str = "\
 pc98-practice run FOLDER FILES SIZE [ROUNDS [PAUSE [QUIET]]]
     Writes FILES disks of SIZE bytes in FOLDER/media. ROUNDS: 0 for no end. PAUSE between two writes and QUIET before
-    a save, in milliseconds. It says \"wrote DISK VERSION\", then \"saved DISK VERSION\" or \"failed DISK KIND\".
+    a save, in milliseconds. After the last round it ends when all is saved, or with 1 after 20 failures. It says \"wrote DISK VERSION\", then \"saved DISK VERSION\" or \"failed DISK KIND\".
 pc98-practice check FOLDER
     Says \"DISK VERSION\" for each disk, \"history SESSION DISK VERSION\", and \"unfinished SESSION\" when a way back
     was interrupted. Ends with 1 when a disk is not whole.
 pc98-practice image DISK VERSION SIZE
-    Writes this version of a disk to the standard output.";
+    Writes this version of a disk to the standard output.
+
+When AXP98_PRACTICE_ORIGINALS names a folder, the disks are there and not in FOLDER/media, as originals of the user.";
 
 fn main() -> ExitCode {
     let words: Vec<String> = env::args().skip(1).collect();
@@ -97,6 +100,14 @@ fn say(line: &str) {
     _ = out.write_all(format!("{line}\n").as_bytes()).and_then(|()| out.flush());
 }
 
+/// The folder of the disks, and how the store is opened for them.
+fn place(title: &Path) -> (PathBuf, Options) {
+    match env::var_os("AXP98_PRACTICE_ORIGINALS") {
+        Some(folder) => (folder.into(), Options { saves: Saves::Original, ..Options::default() }),
+        None => (title.join("media"), Options::default()),
+    }
+}
+
 fn run(
     folder: &Path,
     files: u64,
@@ -106,8 +117,9 @@ fn run(
 ) -> Result<ExitCode, SaveError> {
     ending::watch();
     let folder = std::path::absolute(folder)?;
-    let path = |disk: u64| folder.join("media").join(format!("Disk {:02} - Practice.hdm", disk + 1));
-    let mut store = Store::open(&folder, Options::default())?;
+    let (media, options) = place(&folder);
+    let path = |disk: u64| media.join(format!("Disk {:02} - Practice.hdm", disk + 1));
+    let mut store = Store::open(&folder, options)?;
     let mut versions = BTreeMap::new();
     for disk in 0..files {
         if !path(disk).exists() {
@@ -123,7 +135,7 @@ fn run(
     say("ready");
 
     let mut state = u64::from(std::process::id()) << 20 | 1;
-    let mut round = 0;
+    let (mut round, mut failures) = (0, 0);
     while !ending::asked() {
         if rounds == 0 || round < rounds {
             round += 1;
@@ -136,7 +148,15 @@ fn run(
         } else if writer.unsaved().is_empty() {
             return Ok(ExitCode::SUCCESS);
         }
-        save(&writer, &versions, size, Moment::Running);
+        if save(&writer, &versions, size, Moment::Running) {
+            failures = 0;
+        } else {
+            failures += 1;
+            if rounds != 0 && failures > 20 {
+                writer.give_up();
+                return Ok(ExitCode::FAILURE);
+            }
+        }
         thread::sleep(pause.max(Duration::from_micros(100)));
     }
     let is_safe = save(&writer, &versions, size, Moment::Pause);
@@ -181,13 +201,14 @@ fn check(folder: &Path) -> Result<ExitCode, SaveError> {
         Ok(())
     };
     // First as another program sees it, before the store tidies up.
+    let (media, options) = place(&folder);
     let mut files: Vec<PathBuf> =
-        fs::read_dir(folder.join("media"))?.map(|entry| Ok(entry?.path())).collect::<std::io::Result<_>>()?;
+        fs::read_dir(media)?.map(|entry| Ok(entry?.path())).collect::<std::io::Result<_>>()?;
     files.sort();
     for file in files.iter().filter(|file| file.extension().is_some_and(|ending| ending == "hdm")) {
         tell("", file)?;
     }
-    let store = Store::open(&folder, Options::default())?;
+    let store = Store::open(&folder, options)?;
     for session in store.sessions()? {
         for copy in &session.copies {
             tell(&format!("history {} ", session.number), &copy.at)?;

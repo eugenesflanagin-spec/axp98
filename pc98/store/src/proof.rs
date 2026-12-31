@@ -64,12 +64,12 @@ fn options() -> Options {
     Options { limits: Limits { sessions: 3, bytes: u64::MAX }, ..Options::default() }
 }
 
-fn new_title(no_links: bool) -> Model {
+fn new_title(fat: bool) -> Model {
     let model = Model::new(&["/t", "/t/media"]);
     model.put(A, &content(A, 0));
     model.put(B, &content(B, 0));
     OTHERS.iter().for_each(|path| model.put(path, path.as_bytes()));
-    model.plan(Plan { no_links, ..Plan::default() });
+    model.plan(Plan { fat, ..Plan::default() });
     model
 }
 
@@ -191,7 +191,8 @@ fn recover(model: &Model, last: &Disk, next: &Disk, what: &str) {
     store.tidy().unwrap_or_else(|error| panic!("{what}: tidying failed: {error}"));
     check(model, last, next, what);
     let now = look(model);
-    assert!(!now.keys().any(|path| path.contains(".axp98-") || path.contains(".removing-")), "{what} {now:#?}");
+    let is_left = |path: &String| path.contains(".axp98-") && !(model.is_fat() && path.contains(".axp98-twin-"));
+    assert!(!now.keys().any(|path| is_left(path) || path.contains(".removing-")), "{what} {now:#?}");
     for (path, bytes) in copies(&now) {
         let good = [last.get(path), next.get(path)];
         assert!(good.contains(&Some(bytes)), "{path} is not what it was: {what}\n{last:#?}\n{next:#?}\n{now:#?}");
@@ -218,8 +219,8 @@ fn written_in_place(model: &Model, what: &str) {
     assert!(copies(&before).eq(copies(&look(model))), "{what}");
 }
 
-fn number_of_steps(no_links: bool) -> (Vec<Disk>, usize) {
-    let model = new_title(no_links);
+fn number_of_steps(fat: bool) -> (Vec<Disk>, usize) {
+    let model = new_title(fat);
     let whole = play(&model, None);
     assert_eq!(whole.len(), STORY.len() + 1);
     (whole, model.steps().len())
@@ -227,8 +228,8 @@ fn number_of_steps(no_links: bool) -> (Vec<Disk>, usize) {
 
 #[test]
 fn the_story_itself() {
-    for no_links in [false, true] {
-        let (whole, steps) = number_of_steps(no_links);
+    for fat in [false, true] {
+        let (whole, steps) = number_of_steps(fat);
         let end = whole.last().unwrap();
         // The fourth start went back to the oldest of three sessions, number 1: A and B as they were in the beginning.
         let gone_back = STORY.iter().position(|act| matches!(act, GoBack)).unwrap() + 1;
@@ -245,11 +246,11 @@ fn the_story_itself() {
 /// The program is ended at every step (crash, `kill -9`, out of memory).
 #[test]
 fn stopped_at_every_step() {
-    for no_links in [false, true] {
-        let (whole, steps) = number_of_steps(no_links);
+    for fat in [false, true] {
+        let (whole, steps) = number_of_steps(fat);
         for stop in 0..steps {
-            let model = new_title(no_links);
-            model.plan(Plan { stop_at: Some(stop), no_links, ..Plan::default() });
+            let model = new_title(fat);
+            model.plan(Plan { stop_at: Some(stop), fat, ..Plan::default() });
             let done = play(&model, None);
             assert!(model.was_stopped());
             let what = format!("stopped at {stop}: {:#?}", model.steps().last());
@@ -264,12 +265,12 @@ fn stopped_at_every_step() {
 #[test]
 fn power_failure_at_every_step() {
     let (mut disks, mut second) = (0, 0);
-    for no_links in [false, true] {
-        let (whole, steps) = number_of_steps(no_links);
+    for fat in [false, true] {
+        let (whole, steps) = number_of_steps(fat);
         let mut seen = HashSet::new();
         for stop in 0..steps {
-            let model = new_title(no_links);
-            model.plan(Plan { stop_at: Some(stop), no_links, ..Plan::default() });
+            let model = new_title(fat);
+            model.plan(Plan { stop_at: Some(stop), fat, ..Plan::default() });
             let done = play(&model, None);
             let (last, next) = (&whole[done.len() - 1], &whole[done.len()]);
             let what = format!("power failed at {stop} after {:#?}", model.steps().last());
@@ -282,7 +283,7 @@ fn power_failure_at_every_step() {
                 recover(&disk, last, next, &what);
                 for stop in 0.. {
                     let model = again.after_kill();
-                    model.plan(Plan { stop_at: Some(stop), no_links, ..Plan::default() });
+                    model.plan(Plan { stop_at: Some(stop), fat, ..Plan::default() });
                     let opened = Store::open_on(Box::new(model.clone()), Path::new("/t"), options());
                     if !model.was_stopped() {
                         break;
@@ -315,12 +316,12 @@ fn every_step_fails() {
         (30, Kind::ReadOnly),
     ];
     let gone_back = STORY.iter().position(|act| matches!(act, GoBack)).unwrap() + 1;
-    for no_links in [false, true] {
-        let (whole, steps) = number_of_steps(no_links);
+    for fat in [false, true] {
+        let (whole, steps) = number_of_steps(fat);
         for (number, kind) in FAULTS {
             for (step, fails_on) in (0..steps).flat_map(|step| [(step, false), (step, true)]) {
-                let model = new_title(no_links);
-                model.plan(Plan { fail_at: Some((step, number)), fails_on, no_links, ..Plan::default() });
+                let model = new_title(fat);
+                model.plan(Plan { fail_at: Some((step, number)), fails_on, fat, ..Plan::default() });
                 let mut trouble = Trouble::default();
                 let done = play(&model, Some(&mut trouble));
                 assert!(trouble.errors.iter().all(|error| error.kind == kind), "{:?} at {step}", trouble.errors);

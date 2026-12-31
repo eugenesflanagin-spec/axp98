@@ -150,7 +150,7 @@ fn another_program_changes_a_disk() {
 /// If the version of another program cannot be kept, it is not replaced either.
 #[test]
 fn the_version_of_another_program_is_never_lost() {
-    for (fails_on, no_links) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (fails_on, fat) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut failures = 0;
         for step in 0.. {
             let model = title();
@@ -158,7 +158,7 @@ fn the_version_of_another_program_is_never_lost() {
             store.load(Path::new(A)).unwrap();
             save(&mut store, A, "one");
             model.put(A, b"other");
-            model.plan(Plan { fail_at: Some((step, 28)), fails_on, no_links, ..Plan::default() });
+            model.plan(Plan { fail_at: Some((step, 28)), fails_on, fat, ..Plan::default() });
             let result = store.save(Path::new(A), b"two");
             let paths = model.paths();
             let is_there = |path: &String| path.ends_with("a.hdm") && model.get(path).unwrap() == b"other";
@@ -436,13 +436,13 @@ fn going_back_does_all_or_nothing() {
 /// When going back was good, the state from before is in the history, whatever failed on the way.
 #[test]
 fn the_way_forward_stays_open() {
-    for no_links in [false, true] {
+    for fat in [false, true] {
         for step in 0.. {
             let model = title();
             let session = save(&mut open(&model), A, "one").kept.unwrap();
             let mut store = open(&model);
             save(&mut store, B, "one");
-            model.plan(Plan { fail_at: Some((step, 5)), no_links, ..Plan::default() });
+            model.plan(Plan { fail_at: Some((step, 5)), fat, ..Plan::default() });
             let result = store.go_back(&session);
             let steps = model.steps().len();
             model.mend();
@@ -480,9 +480,9 @@ fn an_interrupted_way_back_can_be_forgotten() {
 
 #[test]
 fn a_new_disk_replaces_nothing() {
-    for no_links in [false, true] {
+    for fat in [false, true] {
         let model = title();
-        model.plan(Plan { no_links, ..Plan::default() });
+        model.plan(Plan { fat, ..Plan::default() });
         let mut store = open(&model);
         let names = ["user.hdm", "user.hdm", "a.hdm", "no ending"].map(|name| {
             let path = store.add(name.as_ref(), b"blank").unwrap();
@@ -657,4 +657,26 @@ fn going_back_through_the_writer() {
     assert_eq!(writer.wait(SECOND * 5), Outcome::Done);
     writer.go_back(&session).unwrap();
     assert_eq!(writer.load(Path::new(A)).unwrap(), b"old");
+}
+
+/// A finished file and a leftover with the same content. On FAT the two can be one after a power failure.
+#[test]
+fn a_leftover_that_looks_like_the_disk() {
+    for fat in [false, true] {
+        let model = title();
+        model.plan(Plan { fat, ..Plan::default() });
+        drop(open(&model));
+        let content = model.get(A).unwrap();
+        let mut store = open(&model);
+        let leftover = "/t/media/.axp98-0123456789abcdef.part";
+        model.put(leftover, &content);
+        store.tidy().unwrap();
+        assert!(model.get(leftover).is_none());
+        assert_eq!(model.paths().iter().filter(|path| path.contains("twin")).count(), usize::from(fat));
+        store.save(Path::new(A), b"new").unwrap();
+        drop(store);
+        drop(open(&model));
+        assert_eq!(model.get(A).unwrap(), b"new");
+        assert_eq!(model.paths().iter().filter(|path| path.contains("twin")).count(), usize::from(fat));
+    }
 }

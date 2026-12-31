@@ -13,6 +13,15 @@
 //! - One change of a name is there or not there, never half.
 //! - After a sync that failed, a later one can say that all is well although what the first one was about never
 //!   reached the disk. Linux tells an error once and then takes the data for written.
+//!
+//! With [`Plan::fat`] it is worse, as on a memory stick:
+//!
+//! - A file has one name, so there are no links.
+//! - A new name of a file leads to nothing until **the file** is synced again. Syncing the folder is not enough.
+//! - The blocks of a file that is replaced or removed are free at once, although its name may come back after a power
+//!   failure. Only as long as someone has the file open they stay.
+//! - After a power failure the old and the new name can both be there and lead to the same blocks. Whoever removes one
+//!   of the two files then destroys the other.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -23,7 +32,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use crate::files::{Files, Lock, NewFile, Stat, What};
+use crate::files::{Files, Hold, Lock, NewFile, Stat, What};
 
 const ROOT: u64 = 1;
 
@@ -34,6 +43,8 @@ struct Node {
     bytes: Vec<u8>,
     modified: u64,
     read_only: bool,
+    /// The blocks on the disk. Two files with the same ones only exist on FAT after a power failure.
+    blocks: u64,
 }
 
 /// One change of one or two names in one folder.
@@ -43,6 +54,8 @@ struct Change {
     names: Vec<(OsString, Option<u64>)>,
     /// A sync has failed, so no later one says anything about this change.
     is_doubtful: bool,
+    /// On FAT: this change is on the disk after this file was synced.
+    by_file: Option<u64>,
 }
 
 /// What a test wants to happen.
@@ -56,8 +69,8 @@ pub(crate) struct Plan {
     pub fails_on: bool,
     /// Room for this many bytes.
     pub room: Option<usize>,
-    /// As on FAT: a file has one name.
-    pub no_links: bool,
+    /// A file system such as FAT.
+    pub fat: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -72,6 +85,10 @@ struct World {
     unsynced: BTreeSet<u64>,
     /// Those of them for which a sync has failed.
     doubtful: BTreeSet<u64>,
+    /// Blocks that are free, so that anything may be in them.
+    free: BTreeSet<u64>,
+    /// Files that someone has open, and those of them whose blocks become free afterwards.
+    held: BTreeMap<u64, (u32, bool)>,
     next: u64,
     step: usize,
     clock: u64,
@@ -146,8 +163,24 @@ impl World {
             return Err(error(EACCES));
         }
         apply(&mut self.now, folder, &names);
-        self.open.push(Change { folder, names, is_doubtful: false });
+        self.open.push(Change { folder, names, is_doubtful: false, by_file: None });
         Ok(())
+    }
+
+    /// A file has lost its name. On FAT others may use its blocks from now on.
+    fn release(&mut self, inode: u64) {
+        if !self.plan.fat || self.now[&inode].is_folder {
+            return;
+        }
+        if let Some((_, is_released)) = self.held.get_mut(&inode) {
+            *is_released = true;
+            return;
+        }
+        let blocks = self.now[&inode].blocks;
+        self.free.insert(blocks);
+        for (_, node) in self.now.iter_mut().filter(|(other, node)| **other != inode && node.blocks == blocks) {
+            node.bytes = b"someone else's".to_vec();
+        }
     }
 
     fn used(&self) -> usize {
@@ -209,8 +242,8 @@ impl Model {
                 let inode = world.next;
                 world.next += 1;
                 let (folder, name) = world.place(path).unwrap();
-                world.now.insert(inode, Node::default());
-                world.disk.insert(inode, Node::default());
+                world.now.insert(inode, Node { blocks: inode, ..Node::default() });
+                world.disk.insert(inode, Node { blocks: inode, ..Node::default() });
                 world.change(folder, vec![(name, Some(inode))]).unwrap();
                 inode
             });
@@ -235,6 +268,10 @@ impl Model {
         self.world().node(Path::new(path)).ok().map(|node| node.bytes.clone())
     }
 
+    pub fn is_fat(&self) -> bool {
+        self.world().plan.fat
+    }
+
     /// The content that this file has after a power failure, whatever else happens to the disk. `None` when that is
     /// not certain.
     pub fn certain(&self, path: &str) -> Option<Vec<u8>> {
@@ -246,7 +283,8 @@ impl Model {
             }
             at = *world.disk.get(&at)?.names.get(name)?;
         }
-        (!world.unsynced.contains(&at)).then(|| world.disk[&at].bytes.clone())
+        let is_certain = !world.unsynced.contains(&at) && !world.free.contains(&world.disk[&at].blocks);
+        is_certain.then(|| world.disk[&at].bytes.clone())
     }
 
     /// Every path of a file, for a look at the whole disk.
@@ -270,6 +308,7 @@ impl Model {
         world.open.clear();
         world.unsynced.clear();
         world.doubtful.clear();
+        world.free.clear();
     }
 
     pub fn plan(&self, plan: Plan) {
@@ -282,7 +321,7 @@ impl Model {
     /// Whatever failed works again.
     pub fn mend(&self) {
         let mut world = self.world();
-        world.plan = Plan { no_links: world.plan.no_links, ..Plan::default() };
+        world.plan = Plan { fat: world.plan.fat, ..Plan::default() };
     }
 
     pub fn steps(&self) -> Vec<String> {
@@ -296,9 +335,14 @@ impl Model {
     /// The program was ended, but the computer runs on: everything that was done is there. All locks are free.
     pub fn after_kill(&self) -> Self {
         let mut world = self.world().clone();
-        world.plan = Plan { no_links: world.plan.no_links, ..Plan::default() };
+        world.plan = Plan { fat: world.plan.fat, ..Plan::default() };
         world.step = 0;
         world.locks.clear();
+        for (inode, (_, is_released)) in std::mem::take(&mut world.held) {
+            if is_released {
+                world.release(inode);
+            }
+        }
         Self(Arc::new(Mutex::new(world)))
     }
 
@@ -319,8 +363,8 @@ impl Model {
                 }
                 // Something that has a name now exists, with whatever of it is certain.
                 for inode in change.names.iter().filter_map(|(_, inode)| *inode) {
-                    let is_folder = world.now[&inode].is_folder;
-                    names.entry(inode).or_insert_with(|| Node { is_folder, ..Node::default() });
+                    let (is_folder, blocks) = (world.now[&inode].is_folder, world.now[&inode].blocks);
+                    names.entry(inode).or_insert_with(|| Node { is_folder, blocks, ..Node::default() });
                 }
                 apply(&mut names, change.folder, &change.names);
             }
@@ -336,14 +380,21 @@ impl Model {
                         _ => node.bytes = bytes.clone(),
                     }
                 }
+                let mut next = world.next;
+                if world.plan.fat {
+                    for node in disk.values_mut().filter(|node| world.free.contains(&node.blocks)) {
+                        node.bytes = b"someone else's".to_vec();
+                    }
+                    split_names(&mut disk, &mut next);
+                }
                 if !seen.insert(contents(&disk)) {
                     continue;
                 }
-                let plan = Plan { no_links: world.plan.no_links, ..Plan::default() };
+                let plan = Plan { fat: world.plan.fat, ..Plan::default() };
                 out.push(Self(Arc::new(Mutex::new(World {
                     now: disk.clone(),
                     disk,
-                    next: world.next,
+                    next,
                     clock: world.clock,
                     plan,
                     ..World::default()
@@ -363,6 +414,21 @@ fn contents(nodes: &BTreeMap<u64, Node>) -> Vec<(PathBuf, u64, Vec<u8>)> {
         out.push((path, inode, node.bytes.clone()));
     }
     out
+}
+
+/// Two names of one file on FAT are two files with the same blocks.
+fn split_names(disk: &mut BTreeMap<u64, Node>, next: &mut u64) {
+    let mut seen = HashSet::new();
+    for folder in contents(disk).into_iter().map(|(_, inode, _)| inode).collect::<BTreeSet<_>>() {
+        for (name, inode) in disk[&folder].names.clone() {
+            if !seen.insert(inode) {
+                let copy = disk[&inode].clone();
+                disk.insert(*next, copy);
+                disk.get_mut(&folder).unwrap().names.insert(name, *next);
+                *next += 1;
+            }
+        }
+    }
 }
 
 struct Writing {
@@ -401,8 +467,12 @@ impl NewFile for Writing {
 /// The bytes of a file reach the disk. Its name does not.
 fn sync(world: &mut World, inode: u64, step: String) -> io::Result<()> {
     if let Err(error) = world.step(step) {
-        if world.unsynced.contains(&inode) && world.stopped().is_ok() {
-            world.doubtful.insert(inode);
+        if world.stopped().is_ok() {
+            if world.unsynced.contains(&inode) {
+                world.doubtful.insert(inode);
+            }
+            let changes = world.open.iter_mut().filter(|change| change.by_file == Some(inode));
+            changes.for_each(|change| change.is_doubtful = true);
         }
         return Err(error);
     }
@@ -411,7 +481,29 @@ fn sync(world: &mut World, inode: u64, step: String) -> io::Result<()> {
         world.disk.insert(inode, node);
         world.unsynced.remove(&inode);
     }
+    make_certain(world, |change| change.by_file == Some(inode) && !change.is_doubtful);
     Ok(())
+}
+
+/// These changes are on the disk now. What happened to the same names before no longer matters.
+fn make_certain(world: &mut World, is_certain: impl Fn(&Change) -> bool) {
+    let mut left: Vec<Change> = Vec::new();
+    for change in std::mem::take(&mut world.open) {
+        if !is_certain(&change) {
+            left.push(change);
+            continue;
+        }
+        for inode in change.names.iter().filter_map(|(_, inode)| *inode) {
+            let (is_folder, blocks) = (world.now[&inode].is_folder, world.now[&inode].blocks);
+            world.disk.entry(inode).or_insert_with(|| Node { is_folder, blocks, ..Node::default() });
+        }
+        apply(&mut world.disk, change.folder, &change.names);
+        for old in left.iter_mut().filter(|old| old.folder == change.folder) {
+            old.names.retain(|(name, _)| !change.names.iter().any(|(new, _)| new == name));
+        }
+    }
+    left.retain(|change| !change.names.is_empty());
+    world.open = left;
 }
 
 fn stat(world: &World, inode: u64) -> Stat {
@@ -424,7 +516,7 @@ fn stat(world: &World, inode: u64) -> Stat {
         inode,
         size: node.bytes.len() as u64,
         modified: UNIX_EPOCH + Duration::from_secs(node.modified),
-        names: names.count() as u64,
+        names: if world.plan.fat { 1 } else { names.count() as u64 },
         mode: 0o644,
         owner: (0, 0),
     }
@@ -438,6 +530,28 @@ struct Held {
 impl Drop for Held {
     fn drop(&mut self) {
         self.model.world().locks.remove(&self.inode);
+    }
+}
+
+/// An open file.
+struct Open {
+    model: Model,
+    inode: u64,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let mut world = self.model.world();
+        // After a power failure nothing is closed any more. When only the program was ended, `after_kill` does it.
+        if world.stopped().is_err() {
+            return;
+        }
+        let Some((count, is_released)) = world.held.remove(&self.inode) else { return };
+        if count > 1 {
+            world.held.insert(self.inode, (count - 1, is_released));
+        } else if is_released {
+            world.release(self.inode);
+        }
     }
 }
 
@@ -456,12 +570,12 @@ impl Model {
         let inode = world.next;
         world.next += 1;
         let modified = world.clock;
-        world.now.insert(inode, Node { is_folder, modified, ..Node::default() });
+        world.now.insert(inode, Node { is_folder, modified, blocks: inode, ..Node::default() });
         if let Err(error) = world.change(folder, vec![(name, Some(inode))]) {
             world.now.remove(&inode);
             return Err(error);
         }
-        world.disk.insert(inode, Node { is_folder, modified, ..Node::default() });
+        world.disk.insert(inode, Node { is_folder, modified, blocks: inode, ..Node::default() });
         Ok(inode)
     }
 
@@ -475,7 +589,9 @@ impl Model {
             return Err(io::ErrorKind::DirectoryNotEmpty.into());
         }
         let (folder, name) = world.place(path)?;
-        world.change(folder, vec![(name, None)])
+        world.change(folder, vec![(name, None)])?;
+        world.release(inode);
+        Ok(())
     }
 }
 
@@ -527,6 +643,14 @@ impl Files for Model {
         sync(&mut world, inode, format!("sync {}", path.display()))
     }
 
+    fn hold(&self, path: &Path) -> io::Result<Hold> {
+        let mut world = self.world();
+        world.step(format!("open {}", path.display()))?;
+        let inode = world.find(path)?;
+        world.held.entry(inode).or_default().0 += 1;
+        Ok(Box::new(Open { model: self.clone(), inode }))
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         assert_eq!(from.parent(), to.parent(), "a move to another folder is not one step on every file system");
         let mut world = self.world();
@@ -538,13 +662,30 @@ impl Files for Model {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let ((folder, from), (_, to)) = (world.place(from)?, world.place(to)?);
-        world.change(folder, vec![(from, None), (to, Some(inode))])
+        let old = world.now[&folder].names.get(&to).copied();
+        world.change(folder, vec![(from.clone(), None), (to.clone(), Some(inode))])?;
+        if world.plan.fat && !world.now[&inode].is_folder {
+            world.open.pop();
+            let change = |name, inode, by_file| Change { folder, names: vec![(name, inode)], is_doubtful: false, by_file };
+            world.open.push(change(from, None, None));
+            if old.is_none() {
+                let empty = world.next;
+                world.next += 1;
+                world.now.insert(empty, Node { blocks: empty, ..Node::default() });
+                world.open.push(change(to.clone(), Some(empty), None));
+            }
+            world.open.push(change(to, Some(inode), Some(inode)));
+        }
+        if let Some(old) = old {
+            world.release(old);
+        }
+        Ok(())
     }
 
     fn link(&self, from: &Path, to: &Path) -> io::Result<()> {
         let mut world = self.world();
         world.step(format!("link {} {}", from.display(), to.display()))?;
-        if world.plan.no_links {
+        if world.plan.fat {
             return Err(error(EPERM));
         }
         if world.find(to).is_ok() {
@@ -572,25 +713,12 @@ impl Files for Model {
         world.stopped()?;
         let folder = world.find(path)?;
         if let Err(error) = world.step(format!("sync folder {}", path.display())) {
-            world.open.iter_mut().filter(|change| change.folder == folder).for_each(|change| change.is_doubtful = true);
+            let changes = world.open.iter_mut().filter(|change| change.folder == folder && change.by_file.is_none());
+            changes.for_each(|change| change.is_doubtful = true);
             return Err(error);
         }
-        let is_certain = |change: &Change| change.folder == folder && !change.is_doubtful;
-        let (certain, mut open): (Vec<_>, Vec<_>) = std::mem::take(&mut world.open).into_iter().partition(is_certain);
-        // A name that is certain now no longer depends on an older change.
-        let names: HashSet<_> = certain.iter().flat_map(|change| &change.names).map(|(name, _)| name).collect();
-        for change in open.iter_mut().filter(|change| change.folder == folder) {
-            change.names.retain(|(name, _)| !names.contains(name));
-        }
-        open.retain(|change| !change.names.is_empty());
-        world.open = open;
-        for change in certain {
-            for inode in change.names.iter().filter_map(|(_, inode)| *inode) {
-                let is_folder = world.now[&inode].is_folder;
-                world.disk.entry(inode).or_insert_with(|| Node { is_folder, ..Node::default() });
-            }
-            apply(&mut world.disk, folder, &change.names);
-        }
+        let is_certain = |change: &Change| change.folder == folder && !change.is_doubtful && change.by_file.is_none();
+        make_certain(&mut world, is_certain);
         Ok(())
     }
 

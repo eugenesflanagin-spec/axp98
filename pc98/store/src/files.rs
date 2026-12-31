@@ -53,6 +53,9 @@ impl Stat {
 /// Held as long as this value lives.
 pub(crate) type Lock = Box<dyn Send>;
 
+/// A file that stays open. Its content stays on the disk as long, also after it has lost its name.
+pub(crate) type Hold = Box<dyn Send>;
+
 /// A file that is being written and that nobody uses yet.
 pub(crate) trait NewFile {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()>;
@@ -73,6 +76,8 @@ pub(crate) trait Files: Send + Sync {
     /// Copies into a file that must not exist yet, with shared blocks where possible, and returns when it is on the disk.
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn sync_file(&self, path: &Path) -> io::Result<()>;
+    fn hold(&self, path: &Path) -> io::Result<Hold>;
+    /// On FAT, the new name leads to the content only after `sync_folder` **and** `sync_file`, in this order.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Gives a file a second name. Fails when that name is taken.
     fn link(&self, from: &Path, to: &Path) -> io::Result<()>;
@@ -203,6 +208,10 @@ impl Files for Linux {
 
     fn sync_file(&self, path: &Path) -> io::Result<()> {
         File::open(path)?.sync_all()
+    }
+
+    fn hold(&self, path: &Path) -> io::Result<Hold> {
+        Ok(Box::new(File::open(path)?))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
