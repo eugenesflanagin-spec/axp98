@@ -9,6 +9,10 @@
 //! | machine, control, helpers | main | [`Message`], through an [`Outbox`] that also wakes the main thread |
 //! | machine | main | pictures, through [`frame::Exchange`](crate::frame::Exchange) |
 //! | all | control socket | events, through [`control::Teller`](crate::control::Teller) |
+//!
+//! With X11, SDL wakes the main thread through the X server. When that is gone, the call never comes back (see
+//! [`goodbye`](crate::goodbye)). So a small thread of its own, the bell, does it for all others. The machine can then
+//! still save.
 
 use std::sync::{
     Arc,
@@ -84,6 +88,8 @@ pub enum Ask {
     Pause(bool),
     /// Save everything now. The window has lost the focus.
     SaveSoon,
+    /// The window is gone. Save everything, say how that went, and end in any case.
+    Leave(Sender<Result<(), Trouble>>),
     /// The title runs in step with a monitor that shows so many pictures in a second, or at its own speed.
     InStepWith(Option<f64>),
     /// Try the sound device again.
@@ -171,6 +177,7 @@ pub enum Message {
 pub struct Outbox {
     to_main: Sender<Message>,
     is_awake: Arc<AtomicBool>,
+    bell: Sender<()>,
 }
 
 /// The other end of an [`Outbox`].
@@ -184,7 +191,10 @@ pub struct Inbox {
 pub fn mailbox() -> (Outbox, Inbox) {
     let (to_main, messages) = channel();
     let is_awake = Arc::new(AtomicBool::new(false));
-    (Outbox { to_main, is_awake: is_awake.clone() }, Inbox { messages, is_awake })
+    let (bell, rings) = channel();
+    // Without this thread, `Outbox::wake` does its work.
+    _ = std::thread::Builder::new().name("bell".into()).spawn(move || rings.into_iter().for_each(|()| wake()));
+    (Outbox { to_main, is_awake: is_awake.clone(), bell }, Inbox { messages, is_awake })
 }
 
 impl Outbox {
@@ -196,7 +206,7 @@ impl Outbox {
 
     /// Wakes the main thread, once until it has looked.
     pub fn wake(&self) {
-        if !self.is_awake.swap(true, Ordering::AcqRel) {
+        if !self.is_awake.swap(true, Ordering::AcqRel) && self.bell.send(()).is_err() {
             wake();
         }
     }

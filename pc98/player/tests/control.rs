@@ -577,7 +577,7 @@ fn a_start_that_fails() {
         let mut job = job(&folder);
         change(&mut job, &folder);
         let mut player = Player::start(&job, &folder);
-        // It may be over before anybody can connect. The end code says it in any case.
+        // It may be over before anybody can connect. The exit code says it in any case.
         if let Some(rest) = player.try_connect().map(|mut line| line.rest()).filter(|rest| !rest.is_empty()) {
             assert!(matches!(rest[0], Event::Hello { .. }), "{rest:?}");
             assert_eq!(rest.last(), Some(&Event::Stopped { reason: StopReason::Failed }));
@@ -650,6 +650,48 @@ fn a_place_that_is_taken_is_not_touched() {
     assert_eq!(fs::read_to_string(folder.path("control")).unwrap(), "mine");
 }
 
+/// Two drives with one file would each save its own state over that of the other.
+#[test]
+fn one_file_for_two_disks() {
+    let folder = Folder::new("twice");
+    let good = job(&folder);
+    let first = good.floppies[0].file.clone();
+    let link = folder.path("title/media/link.hdm");
+    std::os::unix::fs::symlink(&first, &link).unwrap();
+    let start = |job: &pc98_contract::job::Job| {
+        let file = folder.path("job.json");
+        fs::write(&file, job.to_json().unwrap().pretty()).unwrap();
+        let mut child = program().arg("--job").arg(&file).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        while child.try_wait().unwrap().is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ended = child.try_wait().unwrap();
+        _ = child.kill();
+        let output = child.wait_with_output().unwrap();
+        _ = fs::remove_file(folder.path("control"));
+        (ended.and_then(|status| status.code()), String::from_utf8(output.stderr).unwrap())
+    };
+    // Also a disk that is not in a drive yet, and another name for the same file.
+    for (number, file) in [(1, &first), (2, &first), (1, &link)] {
+        let mut job = good.clone();
+        job.floppies[number].file = file.clone();
+        let words = format!("pc98play: floppies[{number}].file: is the same file as floppies[0].file\n");
+        assert_eq!(start(&job), (Some(2), words));
+    }
+    let mut job = good.clone();
+    for drive in [Drive::Hdd1, Drive::Hdd2] {
+        job.hard_disks.push(HardDisk { file: folder.path("title/media/d.hdi"), label: "D".into(), drive });
+    }
+    fs::write(folder.path("title/media/d.hdi"), hard_disk(5)).unwrap();
+    assert_eq!(start(&job).0, Some(2));
+    // Nothing is written to two write-protected ones.
+    let mut job = good;
+    job.floppies[1].file = first;
+    (job.floppies[0].protect, job.floppies[1].protect) = (true, true);
+    assert_eq!(start(&job).0, None);
+}
+
 /// Another program may have put its own file there while the title ran.
 #[test]
 fn only_our_own_socket_is_removed() {
@@ -675,8 +717,9 @@ fn one_connection_at_a_time() {
     }
     line.run_until(0.2);
     for number in 1..20 {
-        // Gone, and at once here again.
-        drop(line);
+        // Gone, and at once here again. Dropping it is not enough here: a test beside this one may be starting a program,
+        // and until that runs, it holds a copy of every open file.
+        line.stream.shutdown(std::net::Shutdown::Both).unwrap();
         line = player.connect();
         assert!(matches!(line.next().unwrap().event, Event::Hello { .. }));
         line.run_until(0.2 + 0.01 * f64::from(number));
@@ -700,6 +743,9 @@ fn hostile_lines() {
         b"{\"command\": \"go-back\", \"session\": \"../../x\"}".to_vec(),
         b"{\"command\": \"insert\", \"drive\": \"hdd1\", \"file\": \"/dev/zero\"}".to_vec(),
         deep.into_bytes(),
+        // An empty line is not a command either.
+        Vec::new(),
+        b" \t ".to_vec(),
     ];
     for bytes in &wrong {
         line.stream.write_all(bytes).unwrap();
@@ -716,7 +762,7 @@ fn hostile_lines() {
     }
     // Control characters in a text are left out or replaced, and nothing breaks.
     line.stream.write_all(many.as_bytes()).unwrap();
-    line.stream.write_all(b"\n\n  \n").unwrap();
+    line.stream.write_all(b"\n").unwrap();
     line.run_until(1.0);
     // A line that is too long ends the connection, and the title goes on.
     _ = line.stream.write_all(&vec![b' '; 2 << 20]);

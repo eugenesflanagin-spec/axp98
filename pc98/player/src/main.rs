@@ -11,6 +11,8 @@
 //! | sound device | SDL |
 //! | control socket | [`control`] |
 //! | helpers: reading images, writing pictures | [`disks`], [`app`] |
+//! | bell: wakes the main thread | [`mail`] |
+//! | desktop: notices when the desktop goes away | `pc98_present::lost`, [`goodbye`] |
 
 mod app;
 mod asking;
@@ -18,6 +20,7 @@ mod control;
 mod disks;
 mod engines;
 mod frame;
+mod goodbye;
 mod hands;
 mod keymap;
 mod layout;
@@ -25,6 +28,7 @@ mod machine;
 mod mail;
 mod pace;
 mod pads;
+mod pointer;
 mod roms;
 mod sound;
 mod stand_in;
@@ -50,7 +54,7 @@ pc98play shows one PC-98 title in a window. The program pc98run starts it.
   pc98play --version       print the version
   pc98play --help          print this text
 
-End codes: 0 good, 1 failed, 2 wrong command line or file, 3 closed without an
+Exit codes: 0 good, 1 failed, 2 wrong command line or file, 3 closed without an
 answer, 4 this title or this computer cannot do it.
 ";
 

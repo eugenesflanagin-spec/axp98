@@ -10,7 +10,7 @@ use pc98_contract::{
     job::{Display, Drawing, Language, RomFiles, Shape, Window as Wishes},
 };
 use pc98_present::{
-    Layer, Place,
+    Layer, Place, lost,
     sdl3::{
         event::{Event, WindowEvent},
         gamepad::GamepadButton,
@@ -20,13 +20,16 @@ use pc98_present::{
 
 use crate::{
     app::panel_key,
+    goodbye,
     pads::{Act, Pads},
     panel::{Answer, Dialog, Fit, Input, Lang},
+    pointer::Pointer,
     roms, system, view,
 };
 
-/// Shows the question. `Ok(None)`: closed without an answer.
-fn show(question: Question) -> Result<Option<u32>, String> {
+/// Shows the question. `Ok(None)`: closed without an answer. When the desktop goes away, the program ends with the code
+/// `closed`.
+fn show(question: Question, closed: u8) -> Result<Option<u32>, String> {
     let wishes = Wishes {
         scale: None,
         shape: Shape::Square,
@@ -49,9 +52,13 @@ fn show(question: Question) -> Result<Option<u32>, String> {
         (640 * scale, height * scale)
     };
     let mut view = view::View::open(&video, &title, &wishes, size, (640, height))?;
+    goodbye::when_lost(move || closed);
+    // Dropped before the window.
+    let _watch = lost::when_lost(view.window(), goodbye::lost);
     view.show();
     let gamepads = sdl.gamepad().ok();
     let mut pads = Pads::default();
+    let mut pointer = Pointer::default();
     let mut events = sdl.event_pump().map_err(|error| error.to_string())?;
     let (mut fit, mut stamp, mut must_draw) = (Fit::new(640, height as i32, height as i32), 0, true);
     loop {
@@ -85,11 +92,15 @@ fn show(question: Question) -> Result<Option<u32>, String> {
             let mut inputs = Vec::new();
             match event {
                 Event::Quit | Event::Window { win_event: WindowEvent::CloseRequested } => return Ok(None),
-                Event::Window { .. } => must_draw = true,
+                Event::Window { .. } => {
+                    must_draw = true;
+                    // It may have moved.
+                    pointer.rest();
+                }
                 Event::KeyDown { place, key, keymod, .. } => {
                     inputs.extend(panel_key(place, key).map(|key| Input::Key(key, keymod.shift())));
                 }
-                Event::MouseMotion { x, y, .. } => {
+                Event::MouseMotion { x, y, .. } if pointer.is_moved_to(x, y) => {
                     let (x, y) = point(x, y);
                     inputs.push(Input::Point { x, y });
                 }
@@ -126,7 +137,7 @@ fn pad_input(pads: &mut Pads, which: u32, button: GamepadButton, down: bool) -> 
 
 /// Shows a question and prints the number of the answer. Returns the exit code.
 pub fn ask(question: Question) -> u8 {
-    match show(question) {
+    match show(question, exit::NO_ANSWER) {
         Ok(Some(number)) => {
             println!("{number}");
             exit::GOOD
@@ -138,7 +149,7 @@ pub fn ask(question: Question) -> u8 {
 
 /// Shows a message until the user has read it. Returns the exit code.
 pub fn message(question: Question) -> u8 {
-    show(question).map_or_else(|error| failed(&error), |_| exit::GOOD)
+    show(question, exit::GOOD).map_or_else(|error| failed(&error), |_| exit::GOOD)
 }
 
 fn failed(error: &str) -> u8 {

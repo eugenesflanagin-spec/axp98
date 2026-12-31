@@ -9,8 +9,9 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::{
-        Arc,
-        mpsc::{Sender, channel},
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{RecvTimeoutError, Sender, channel},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -23,10 +24,10 @@ use pc98_contract::{
     sha256,
 };
 use pc98_present::{
-    Layer, Place, Shot,
+    Layer, Place, Shot, lost,
     sdl3::{
         self, clipboard, dialog,
-        event::{Event, WindowEvent},
+        event::{Event, EventPump, WindowEvent},
         gamepad::GamepadSubsystem,
         keyboard::{self, Mod},
         mouse::MouseButton,
@@ -36,8 +37,9 @@ use pc98_present::{
 
 use crate::{
     control::{Control, Teller},
-    engines,
+    disks, engines,
     frame::{Exchange, Frame},
+    goodbye,
     hands::Who,
     keymap::{self, place},
     layout,
@@ -46,6 +48,7 @@ use crate::{
     media::sjis,
     pads::{Act, Pads},
     panel::{self, Facts, Fit, Image, Input, Outcome, Panel, Trouble, screen},
+    pointer::Pointer,
     roms, system,
     view::{self, View},
 };
@@ -58,8 +61,10 @@ const EDGE: Duration = Duration::from_millis(400);
 const EDGE_ROWS: f32 = 6.0;
 /// The panel is told the time this often.
 const TICK: Duration = Duration::from_millis(100);
-/// The machine gets so long to end.
+/// The machine gets so long to end when everything is saved.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// It gets so long to save everything. A large hard disk on a slow drive takes its time.
+const LONGEST_SAVE: Duration = Duration::from_secs(60);
 /// Endings of floppy images for the file dialog.
 const FLOPPIES: &str = "d88;d98;88d;98d;hdm;tfd;xdf;dup;2hd;fdi;nfd;dcp;dcu;fdd;fim;dip;D88;HDM;FDI;NFD";
 /// The same for CD images.
@@ -76,6 +81,8 @@ struct Over {
 struct App {
     job: Arc<Job>,
     font: Vec<u8>,
+    /// Before the window, because it must end first.
+    watch: Option<lost::Watch>,
     view: View,
     panel: Panel,
     over: Over,
@@ -84,6 +91,8 @@ struct App {
     must_draw: bool,
     asks: Option<Sender<Ask>>,
     machine: Option<JoinHandle<()>>,
+    /// See [`Setup::is_safe`].
+    is_safe: Arc<AtomicBool>,
     outbox: Outbox,
     teller: Teller,
     /// The machine was told to stand still.
@@ -102,6 +111,8 @@ struct App {
     buttons: u8,
     /// Parts of a point that the mouse has moved.
     rest: (f32, f32),
+    /// The pointer over the open panel.
+    pointer: Pointer,
     /// Since when the pointer is at the upper edge. `None` also after the panel was opened from there.
     edge: Option<Instant>,
     edge_is_used: bool,
@@ -114,13 +125,49 @@ struct App {
 
     /// The machine could not be started: the exit code.
     failure: Option<u8>,
-    /// The answer to the last wish to end is still missing.
-    ending: bool,
+    /// The answer to the last wish to end is still missing, since this moment.
+    ending: Option<Instant>,
+    /// The machine did not answer for so long that nobody waits for it any more.
+    is_given_up: bool,
     finished: Option<(StopReason, u8)>,
+}
+
+/// The last words to the program at the control socket. They can come from any thread, and only the first ones count.
+#[derive(Clone)]
+struct Farewell {
+    teller: Teller,
+    control: Arc<Mutex<Option<Control>>>,
+}
+
+impl Farewell {
+    fn say(&self, reason: StopReason) {
+        self.teller.tell(Told::Stopped { reason });
+        let control = self.control.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(control) = control {
+            control.close();
+        }
+    }
+}
+
+/// Lets the machine save everything and end. This also works when the main thread does not run any more.
+fn leave(asks: &Sender<Ask>, is_safe: &AtomicBool) -> Result<(), String> {
+    let (reply, answer) = channel();
+    _ = asks.send(Ask::Leave(reply));
+    match answer.recv_timeout(LONGEST_SAVE) {
+        Ok(saved) => saved.map_err(|trouble| words(&trouble)),
+        // It had ended before.
+        Err(RecvTimeoutError::Disconnected) if is_safe.load(Ordering::Acquire) => Ok(()),
+        Err(RecvTimeoutError::Disconnected) => Err("The machine did not run, so nothing was saved.".into()),
+        Err(RecvTimeoutError::Timeout) => Err("The machine does not answer. The last changes may be lost.".into()),
+    }
 }
 
 /// Runs a title until its window closes. Returns the exit code.
 pub fn play(job: Job) -> u8 {
+    if let Err(error) = disks::one_file_each(&job) {
+        eprintln!("pc98play: {error}");
+        return exit::USAGE;
+    }
     if let Some(cores) = job.cores {
         system::limit_processors(cores);
     }
@@ -137,7 +184,8 @@ pub fn play(job: Job) -> u8 {
         }
         control => control.and_then(Result::ok),
     };
-    let result = open_and_run(job, steps, &teller, outbox, &inbox, clock);
+    let farewell = Farewell { teller: teller.clone(), control: Arc::new(Mutex::new(control)) };
+    let result = open_and_run(job, steps, &teller, outbox, &inbox, clock, &farewell);
     let (why, code) = result.unwrap_or_else(|error| {
         eprintln!("pc98play: {error}");
         teller.ready("none");
@@ -146,10 +194,7 @@ pub fn play(job: Job) -> u8 {
     // Orders that nobody can carry out any more get their answer when they are dropped.
     inbox.look();
     while inbox.next().is_some() {}
-    teller.tell(Told::Stopped { reason: why });
-    if let Some(control) = control {
-        control.close();
-    }
+    farewell.say(why);
     code
 }
 
@@ -160,7 +205,16 @@ fn open_and_run(
     outbox: Outbox,
     inbox: &Inbox,
     clock: Arc<Clock>,
+    farewell: &Farewell,
 ) -> Result<(StopReason, u8), String> {
+    let end_with = |why, code| {
+        let farewell = farewell.clone();
+        goodbye::when_lost(move || {
+            farewell.say(why);
+            code
+        });
+    };
+    end_with(StopReason::Failed, exit::FAILED);
     view::prepare(&job.title.app_id, &job.title.name, job.window.display);
     let no_window = |error: String| format!("No window can be opened: {error}");
     let (sdl, video) = view::start().map_err(no_window)?;
@@ -173,6 +227,8 @@ fn open_and_run(
         layout::window_size(picture, shape, scale)
     };
     let mut view = View::open(&video, &job.title.name, &job.window, first_size, (320, 200)).map_err(no_window)?;
+    // Without it the title runs all the same.
+    let watch = lost::when_lost(view.window(), goodbye::lost).ok();
     if job.window.fullscreen {
         _ = view.window().set_fullscreen(true);
     }
@@ -185,6 +241,7 @@ fn open_and_run(
     let job = Arc::new(job);
     let exchange = Arc::new(Exchange::default());
     let (asks, for_machine) = channel();
+    let is_safe = Arc::new(AtomicBool::new(false));
     let setup = Setup {
         job: job.clone(),
         roms: roms.clone(),
@@ -195,17 +252,20 @@ fn open_and_run(
         exchange: exchange.clone(),
         clock,
         steps,
+        is_safe: is_safe.clone(),
     };
     teller.tell(view.event());
     let mut app = App {
+        watch,
         font: roms.font.clone(),
         panel: Panel::new(Facts::from_job(&job)),
         over: Over { image: None, stamp: 0, is_old: true, fit: Fit::new(640, 400, 400) },
         exchange,
         frame: Frame::default(),
         must_draw: true,
-        asks: Some(asks),
+        asks: Some(asks.clone()),
         machine: None,
+        is_safe: is_safe.clone(),
         outbox,
         teller: teller.clone(),
         paused: false,
@@ -218,6 +278,7 @@ fn open_and_run(
         caught: false,
         buttons: 0,
         rest: (0.0, 0.0),
+        pointer: Pointer::default(),
         edge: None,
         edge_is_used: false,
         pads: Pads::new(&job.input.pad_keys),
@@ -225,7 +286,8 @@ fn open_and_run(
         fitted: Some(view.size()),
         writing_at: None,
         failure: None,
-        ending: false,
+        ending: None,
+        is_given_up: false,
         finished: None,
         view,
         job,
@@ -239,40 +301,59 @@ fn open_and_run(
             .spawn(move || machine::run(setup))
             .map_err(|error| error.to_string())?,
     );
-    let mut signals = 0;
-    while app.finished.is_none() {
-        if let Some(event) = events.wait_event_timeout(TICK) {
-            app.event(event);
-            while let Some(event) = events.poll_iter().next() {
-                app.event(event);
-            }
+    let for_goodbye = farewell.clone();
+    goodbye::when_lost(move || {
+        let saved = leave(&asks, &is_safe);
+        if let Err(error) = &saved {
+            eprintln!("pc98play: {error}");
         }
-        // Asked before the mail is read: the last thing that the machine does is to send its answer.
-        let is_over = app.machine.as_ref().is_some_and(JoinHandle::is_finished);
-        inbox.look();
-        while let Some(message) = inbox.next() {
-            app.message(message);
-        }
-        if is_over {
-            app.machine_is_over();
-        }
-        let now = system::signals();
-        if now != signals {
-            // The second one does not wait for an answer in the window.
-            if app.ending || signals > 0 && app.panel.is_open() {
-                app.finished.get_or_insert((StopReason::Signal, exit::FAILED));
-            }
-            signals = now;
-            app.end(StopReason::Signal);
-        }
-        app.look_around();
-        app.draw()?;
-    }
+        // The same as for a signal: most often the user logs out.
+        for_goodbye.say(if saved.is_ok() { StopReason::Signal } else { StopReason::Failed });
+        if saved.is_ok() { exit::GOOD } else { exit::FAILED }
+    });
+    let result = app.live(&mut events, inbox);
+    let saved = app.save_the_rest();
+    let (why, code) = app.finished.filter(|_| result.is_ok()).unwrap_or((StopReason::Failed, exit::FAILED));
+    // Nothing can be lost any more. If the desktop goes away while the window closes, that changes nothing.
+    end_with(why, code);
     app.close();
-    Ok(app.finished.unwrap_or((StopReason::Failed, exit::FAILED)))
+    if let (Err(_), Err(error)) = (&result, saved) {
+        eprintln!("pc98play: {error}");
+    }
+    result.map(|()| (why, code))
 }
 
 impl App {
+    /// The life of the window. An error: no way of drawing works any more.
+    fn live(&mut self, events: &mut EventPump, inbox: &Inbox) -> Result<(), String> {
+        let mut signals = 0;
+        while self.finished.is_none() {
+            if let Some(event) = events.wait_event_timeout(TICK) {
+                self.event(event);
+                while let Some(event) = events.poll_iter().next() {
+                    self.event(event);
+                }
+            }
+            // Asked before the mail is read: the last thing that the machine does is to send its answer.
+            let is_over = self.machine.as_ref().is_some_and(JoinHandle::is_finished);
+            inbox.look();
+            while let Some(message) = inbox.next() {
+                self.message(message);
+            }
+            if is_over {
+                self.machine_is_over();
+            }
+            let now = system::signals();
+            if now != signals {
+                signals = now;
+                self.signal();
+            }
+            self.look_around();
+            self.draw()?;
+        }
+        Ok(())
+    }
+
     fn begin(&mut self) {
         let facts = &mut self.panel.facts;
         facts.locale = view::locale();
@@ -316,13 +397,23 @@ impl App {
     fn end(&mut self, why: StopReason) {
         if self.failure.is_some() {
             self.fail();
-        } else if !self.ending && self.finished.is_none() {
+        } else if self.ending.is_none() && self.finished.is_none() {
             let command = Command::Quit { lose_changes: false };
-            self.ending = true;
+            self.ending = Some(Instant::now());
             if !self.ask(Ask::Do { command, who: Who::User, token: Token::End(why) }) {
                 self.finished = Some((why, exit::GOOD));
             }
         }
+    }
+
+    /// The system or a person wants the program to end. Logging out often sends two different signals at once, so
+    /// another one is no answer to the question what to do with a disk that cannot be saved: it is only tried again.
+    fn signal(&mut self) {
+        if self.ending.is_some_and(|since| since.elapsed() >= LONGEST_SAVE) {
+            self.is_given_up = true;
+            self.finished.get_or_insert((StopReason::Signal, exit::FAILED));
+        }
+        self.end(StopReason::Signal);
     }
 
     fn fail(&mut self) {
@@ -330,9 +421,18 @@ impl App {
         self.finished.get_or_insert((StopReason::Failed, code));
     }
 
+    /// Saves what is not saved yet. That is only so when the window ends because of a failure.
+    fn save_the_rest(&mut self) -> Result<(), String> {
+        self.release_mouse();
+        match &self.asks {
+            Some(asks) if self.machine.is_some() && !self.is_given_up => leave(asks, &self.is_safe),
+            _ => Ok(()),
+        }
+    }
+
     /// Waits for the machine, but not for ever.
     fn close(&mut self) {
-        self.release_mouse();
+        self.watch = None;
         self.asks = None;
         let Some(machine) = self.machine.take() else { return };
         let until = Instant::now() + PATIENCE;
@@ -553,7 +653,7 @@ impl App {
                 self.teller.ready("none");
                 self.failure = Some(if cannot { exit::CANNOT } else { exit::FAILED });
                 eprintln!("pc98play: {}", words(&trouble));
-                if self.steps || self.ending {
+                if self.steps || self.ending.is_some() {
                     self.fail();
                 } else {
                     self.panel.tell(&trouble);
@@ -572,7 +672,7 @@ impl App {
                 let disk = trouble.values.iter().find(|(name, _)| name == "disk");
                 let disk = disk.map(|(_, disk)| disk.clone()).unwrap_or_default();
                 let before = self.panel.facts.failed.replace((disk, trouble.detail.clone()));
-                if before.is_none() && !self.ending {
+                if before.is_none() && self.ending.is_none() {
                     self.show(&trouble);
                 }
             }
@@ -649,7 +749,7 @@ impl App {
             }
             Answer::Refused(trouble) => {
                 if let Token::End(_) = token {
-                    self.ending = false;
+                    self.ending = None;
                     if self.steps {
                         eprintln!("pc98play: {}", words(&trouble));
                         self.fail();
@@ -699,6 +799,7 @@ impl App {
         }
         self.paused = open;
         if open && !self.was_open {
+            self.pointer.rest();
             self.release_mouse();
             self.let_go();
         }
@@ -772,6 +873,8 @@ impl App {
     }
 
     fn window_event(&mut self, event: WindowEvent) {
+        // The window may have moved, or it lies under the pointer again.
+        self.pointer.rest();
         match event {
             WindowEvent::CloseRequested => self.end(StopReason::Closed),
             WindowEvent::FocusLost => {
@@ -914,8 +1017,10 @@ impl App {
                 self.ask(Ask::Mouse(whole.0 as i16, whole.1 as i16, self.buttons));
             }
         } else if self.panel.is_open() {
-            let (x, y) = self.panel_point(x, y);
-            self.tell_panel(Input::Point { x, y });
+            if self.pointer.is_moved_to(x, y) {
+                let (x, y) = self.panel_point(x, y);
+                self.tell_panel(Input::Point { x, y });
+            }
         } else if y * self.view.density() >= EDGE_ROWS {
             self.edge = None;
             self.edge_is_used = false;

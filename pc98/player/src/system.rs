@@ -38,6 +38,7 @@ unsafe extern "C" {
     fn umask(mask: u32) -> u32;
     fn sched_getaffinity(process: c_int, size: usize, processors: *mut Processors) -> c_int;
     fn sched_setaffinity(process: c_int, size: usize, processors: *const Processors) -> c_int;
+    fn _exit(code: c_int) -> !;
 }
 
 const SIGHUP: c_int = 1;
@@ -63,6 +64,12 @@ pub fn catch_signals() {
 /// How many signals have come.
 pub fn signals() -> u32 {
     SIGNALS.load(Ordering::Relaxed)
+}
+
+/// Ends the program without the work that libraries do at the end. They could wait for a desktop that is gone.
+pub fn end_at_once(code: u8) -> ! {
+    // Safety: the call has no conditions.
+    unsafe { _exit(code.into()) }
 }
 
 /// True when the other side has closed the connection completely, so that nobody can read an answer.

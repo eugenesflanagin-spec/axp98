@@ -7,6 +7,7 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc,
+        atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, RecvTimeoutError, TryRecvError},
     },
     time::{Duration, Instant},
@@ -64,6 +65,8 @@ pub struct Setup {
     pub clock: Arc<Clock>,
     /// The machine runs only inside `run-until`.
     pub steps: bool,
+    /// Set when the machine has ended with everything saved, or when the user did not want that.
+    pub is_safe: Arc<AtomicBool>,
 }
 
 /// What the light of a drive shows.
@@ -516,6 +519,13 @@ impl Machine {
             Ask::LetGo(who, keep) => self.hands.let_go(&mut *self.engine, who, &keep),
             Ask::Pause(on) => self.pause(on),
             Ask::SaveSoon => _ = self.save(None),
+            Ask::Leave(reply) => {
+                let saved = self.save(None);
+                self.sound.stop();
+                self.setup.is_safe.store(saved.is_ok(), Ordering::Release);
+                self.ended = true;
+                _ = reply.send(saved);
+            }
             Ask::InStepWith(monitor) => {
                 self.smooth = monitor;
                 self.set_ratio();
@@ -552,6 +562,7 @@ impl Machine {
         let answer = self.carry_out(&command, who).unwrap_or_else(Answer::Refused);
         self.ended = matches!(answer, Answer::Ended);
         if self.ended {
+            self.setup.is_safe.store(true, Ordering::Release);
             // The machine comes no further. The time in the answer says how far it came.
             self.reach_target();
         }

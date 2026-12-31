@@ -278,9 +278,6 @@ fn read_line(input: &mut impl BufRead) -> Option<Vec<u8>> {
 fn serve(connection: u64, stream: &UnixStream, teller: &Teller, outbox: &Outbox) {
     let mut input = BufReader::new(stream);
     while let Some(line) = read_line(&mut input) {
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
         match Order::from_json(&line) {
             Ok(Order { id, command }) => {
                 let can_be_given_up = matches!(command, Command::RunUntil { .. });

@@ -18,7 +18,7 @@ use std::{
 
 use common::{Folder, Line, Player, count, job, program};
 use pc98_contract::{
-    control::{Command, DrawingPath, Event, PictureOf, Session, Setting},
+    control::{Command, DrawingPath, Event, PictureOf, Session, Setting, StopReason},
     job::{Display, Drawing, Job, KeyMode, Pace, Shape},
     sha256,
 };
@@ -476,9 +476,229 @@ fn closing_the_window() {
     fs::set_permissions(&media, fs::Permissions::from_mode(0o755)).unwrap();
     press_the_close_button();
     let rest = desk.line.rest();
-    assert_eq!(rest.last(), Some(&Event::Stopped { reason: pc98_contract::control::StopReason::Closed }), "{rest:?}");
+    assert_eq!(rest.last(), Some(&Event::Stopped { reason: StopReason::Closed }), "{rest:?}");
     assert_eq!(count(&desk.folder.path("title/media/disk 1.hdm")), 1);
     assert_eq!(desk.player.end().code(), Some(0));
+}
+
+/// Another screen inside the room that a test can switch off: an X server, or a Wayland desktop without a monitor.
+struct OtherScreen {
+    child: std::process::Child,
+    name: &'static str,
+    value: String,
+}
+
+impl OtherScreen {
+    fn new() -> Self {
+        let sockets = || -> Vec<String> {
+            let folder = std::env::var("XDG_RUNTIME_DIR").unwrap();
+            let names = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap());
+            names.filter(|name| name.starts_with("wayland-") && !name.ends_with(".lock")).collect()
+        };
+        let before = sockets();
+        let (mut start, name) = if is_wayland() {
+            let mut start = Process::new("wayfire");
+            start.args(["-c", "/tmp/wayfire.ini"]).env_remove("WAYLAND_DISPLAY").env_remove("DISPLAY");
+            start.env("WLR_BACKENDS", "headless").env("WLR_RENDERER", "pixman");
+            (start, "WAYLAND_DISPLAY")
+        } else {
+            let mut start = Process::new("Xvfb");
+            start.args([":8", "-screen", "0", "1600x1000x24", "-nolisten", "tcp"]);
+            (start, "DISPLAY")
+        };
+        let child = start.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let value = loop {
+            assert!(Instant::now() < until, "the other screen does not start");
+            wait(50);
+            if is_wayland() {
+                if let Some(name) = sockets().into_iter().find(|name| !before.contains(name)) {
+                    break name;
+                }
+            } else if fs::exists("/tmp/.X11-unix/X8").unwrap() {
+                break ":8".into();
+            }
+        };
+        wait(300);
+        Self { child, name, value }
+    }
+
+    /// As in a crash.
+    fn switch_off(&mut self) {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
+        // What a server leaves behind that was not asked to end.
+        let left = if is_wayland() {
+            let socket = format!("{}/{}", std::env::var("XDG_RUNTIME_DIR").unwrap(), self.value);
+            [format!("{socket}.lock"), socket]
+        } else {
+            ["/tmp/.X8-lock".into(), "/tmp/.X11-unix/X8".into()]
+        };
+        left.iter().for_each(|file| _ = fs::remove_file(file));
+    }
+}
+
+impl Drop for OtherScreen {
+    fn drop(&mut self) {
+        self.switch_off();
+    }
+}
+
+/// The desktop breaks down, or it ends before its programs when the user logs out. What the title has written is saved,
+/// and nothing stays behind that nobody can see.
+#[test]
+#[ignore = "needs tests/room.sh"]
+fn the_desktop_goes_away() {
+    // OpenGL several times: SDL waits there for a desktop that is gone, but not every time.
+    let ways = [Drawing::Software, Drawing::Gpu, Drawing::OpenGl, Drawing::OpenGl, Drawing::OpenGl, Drawing::OpenGl];
+    let mut faults = Vec::new();
+    for (round, drawing) in ways.into_iter().enumerate() {
+        for writable in [true, false] {
+            let mut other = OtherScreen::new();
+            let folder = Folder::new("gone");
+            let mut job = job(&folder);
+            job.control.as_mut().unwrap().pace = Pace::Real;
+            job.window.drawing = drawing;
+            let file = folder.path("job.json");
+            fs::write(&file, job.to_json().unwrap().pretty()).unwrap();
+            let mut start = program();
+            start.arg("--job").arg(&file).env(other.name, &other.value).stderr(Stdio::piped());
+            let mut player = Player { child: start.spawn().unwrap(), socket: folder.path("control") };
+            let mut line = player.connect();
+            line.next();
+            wait(700);
+            // Not saved yet: that comes one second after the last write.
+            line.tap("f2");
+            let media = folder.path("title/media");
+            if !writable {
+                fs::set_permissions(&media, fs::Permissions::from_mode(0o555)).unwrap();
+            }
+            wait(100);
+            other.switch_off();
+            let began = Instant::now();
+            let code = loop {
+                if let Some(status) = player.child.try_wait().unwrap() {
+                    break status.code();
+                }
+                if began.elapsed() > Duration::from_secs(5) {
+                    break None;
+                }
+                wait(20);
+            };
+            _ = player.child.kill();
+            let last = line.rest().pop();
+            let mut words = String::new();
+            std::io::Read::read_to_string(&mut player.child.stderr.take().unwrap(), &mut words).unwrap();
+            let found = (code, count(&media.join("disk 1.hdm")), last, folder.path("control").exists());
+            let expected = if writable {
+                (Some(0), 1, Some(Event::Stopped { reason: StopReason::Signal }), false)
+            } else {
+                (Some(1), 0, Some(Event::Stopped { reason: StopReason::Failed }), false)
+            };
+            let explained = words.contains("The connection to the desktop is broken.")
+                && (writable || words.contains("Disk 1 (Part 1) could not be saved."));
+            if found != expected || !explained {
+                faults.push(format!("{round} {drawing:?}, writable {writable}: {found:?} {words}"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+
+    // A question is closed without an answer then.
+    let folder = Folder::new("gone-ask");
+    let file = folder.path("question.json");
+    let mut other = OtherScreen::new();
+    let mut children = Vec::new();
+    for (way, choices) in [("--ask", r#", "choices": ["One", "Two"]"#), ("--message", "")] {
+        fs::write(&file, format!(r#"{{"format": 1, "title": "Test Title", "text": "Which?"{choices}}}"#)).unwrap();
+        let mut start = program();
+        children.push(start.arg(way).arg(&file).env(other.name, &other.value).stdout(Stdio::piped()).spawn().unwrap());
+        wait(900);
+    }
+    other.switch_off();
+    wait(1000);
+    for (mut child, code) in children.into_iter().zip([3, 0]) {
+        let ended = child.try_wait().unwrap();
+        _ = child.kill();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!((ended.and_then(|status| status.code()), output.stdout), (Some(code), Vec::new()));
+    }
+}
+
+/// Logging out sends several signals, some of them at once. None of them decides that changes are lost.
+#[test]
+#[ignore = "needs tests/room.sh"]
+fn signals_while_a_disk_cannot_be_saved() {
+    let mut desk = Desk::new("signals", |_| {});
+    hands("key F2");
+    wait(100);
+    let media = desk.folder.path("title/media");
+    fs::set_permissions(&media, fs::Permissions::from_mode(0o555)).unwrap();
+    let id = desk.player.child.id().to_string();
+    let signal = |names: &[&str]| {
+        for name in names {
+            assert!(Process::new("kill").args(["-s", name, &id]).status().unwrap().success());
+        }
+        wait(500);
+    };
+    for names in [&["TERM"][..], &["TERM"], &["TERM", "HUP"], &["INT", "TERM", "HUP"]] {
+        signal(names);
+        assert_eq!(desk.player.child.try_wait().unwrap(), None, "{names:?}");
+        assert!(!desk.runs());
+    }
+    fs::set_permissions(&media, fs::Permissions::from_mode(0o755)).unwrap();
+    signal(&["TERM", "HUP"]);
+    assert_eq!(desk.line.rest().last(), Some(&Event::Stopped { reason: StopReason::Signal }));
+    assert_eq!(desk.player.end().code(), Some(0));
+    assert_eq!(count(&media.join("disk 1.hdm")), 1);
+}
+
+/// The window opens under a pointer that nobody moves: the answer in focus stays the one that the question names.
+#[test]
+#[ignore = "needs tests/room.sh"]
+fn a_pointer_that_rests_chooses_nothing() {
+    let folder = Folder::new("rest");
+    let file = folder.path("question.json");
+    let choices: Vec<_> = (1..=20).map(|number| format!("\"Answer {number}\"")).collect();
+    let text = format!(
+        r#"{{"format": 1, "title": "Test Title", "text": "Which?", "choices": [{}], "default": 2}}"#,
+        choices.join(", ")
+    );
+    fs::write(&file, text).unwrap();
+    for moved in [false, true] {
+        // On both displays this is inside the window: X11 opens it in the corner, wayfire in the middle.
+        hands("mousemove 560 400");
+        let child = program().arg("--ask").arg(&file).stdout(Stdio::piped()).spawn().unwrap();
+        wait(1000);
+        if !is_wayland() {
+            hands(&format!("windowfocus {}", window()));
+        }
+        // A hand that only touches the mouse.
+        hands("mousemove_relative -- 1 1");
+        hands("mousemove_relative -- -1 0");
+        if moved {
+            hands("mousemove_relative -- 10 0");
+            hands("mousemove_relative -- 10 0");
+        }
+        hands("key Return");
+        let output = child.wait_with_output().unwrap();
+        let answer: u32 = String::from_utf8(output.stdout).unwrap().trim().parse().unwrap();
+        // The second answer is not the one that lies under the pointer.
+        assert_eq!(answer != 2, moved, "{answer}");
+    }
+
+    // The same in the panel of a title: "Go on" is in focus when it opens.
+    let mut desk = Desk::new("rest-panel", |_| {});
+    hands("mousemove 800 500");
+    hands("click 1");
+    hands(&format!("key {RIGHT_CTRL}"));
+    wait(300);
+    assert!(!desk.runs());
+    hands("mousemove_relative -- 1 0");
+    hands("key Return");
+    wait(300);
+    assert!(desk.runs());
+    desk.end();
 }
 
 #[test]
@@ -491,7 +711,6 @@ fn questions_and_messages() {
         fs::write(&file, text).unwrap();
         let mut start = program();
         let child = start.arg(way).arg(&file).stdout(Stdio::piped()).spawn().unwrap();
-        // The pointer would choose the answer that lies under it.
         hands("mousemove 1590 990");
         wait(900);
         if !is_wayland() {
@@ -510,6 +729,12 @@ fn questions_and_messages() {
     assert_eq!(ask("--ask", three, &press("key Down Down Return")), (0, "3\n".into()));
     assert_eq!(ask("--ask", three, &press("key Escape")), (3, String::new()));
     assert_eq!(ask("--ask", three, &press_the_close_button), (3, String::new()));
+    // More answers than the window has room for: the keys reach all of them.
+    let many: Vec<_> = (1..=60).map(|number| format!("\"Answer {number}\"")).collect();
+    let many = format!(r#", "choices": [{}]"#, many.join(", "));
+    assert_eq!(ask("--ask", &many, &press("key End Return")), (0, "60\n".into()));
+    assert_eq!(ask("--ask", &many, &press("key End Up Return")), (0, "59\n".into()));
+    assert_eq!(ask("--ask", &many, &press("key End Home Return")), (0, "1\n".into()));
     assert_eq!(ask("--message", "", &press("key Return")), (0, String::new()));
     assert_eq!(ask("--message", "", &press_the_close_button), (0, String::new()));
 }
@@ -550,7 +775,7 @@ fn a_start_that_fails() {
     }
 }
 
-/// A display that does not exist: one sentence and an end code, no crash.
+/// A display that does not exist: one sentence and an exit code, no crash.
 #[test]
 #[ignore = "needs tests/room.sh"]
 fn a_display_that_is_not_there() {

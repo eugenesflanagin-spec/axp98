@@ -136,6 +136,26 @@ pub struct Contents {
     cd: Option<(PathBuf, String)>,
 }
 
+/// Two disks of a job must not be one file: each drive would save its own state over that of the other. Only when both
+/// are write-protected, nothing can happen.
+pub fn one_file_each(job: &Job) -> Result<(), String> {
+    let floppies =
+        job.floppies.iter().enumerate().map(|(at, disk)| (format!("floppies[{at}]"), &disk.file, disk.protect));
+    let hard_disks =
+        job.hard_disks.iter().enumerate().map(|(at, disk)| (format!("hard_disks[{at}]"), &disk.file, false));
+    let mut known: Vec<(String, PathBuf, bool)> = Vec::new();
+    for (disk, file, protect) in floppies.chain(hard_disks) {
+        // A file that is not there is told later, in words for the user.
+        let Ok(file) = file.canonicalize() else { continue };
+        let is_same = |(_, other, both): &&(String, PathBuf, bool)| *other == file && !(protect && *both);
+        if let Some((other, ..)) = known.iter().find(is_same) {
+            return Err(format!("{disk}.file: is the same file as {other}.file"));
+        }
+        known.push((disk, file, protect));
+    }
+    Ok(())
+}
+
 /// The kind of a problem that came from a file and not from the engine.
 pub fn file_trouble(name: &str, error: impl std::fmt::Display) -> Trouble {
     Trouble::new("file").because(format!("{name}: {}", system::words(error)))
