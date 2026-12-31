@@ -57,6 +57,7 @@ if let Some(picture) = panel.draw(&font) {
 | the pointer moves or a button is pressed | Turn its place into a point of the panel with `Fit::point` |
 | before the panel opens | Fill in `facts.screen` (the text screen), `facts.clipboard`, `facts.sessions` and `facts.report_file` |
 | a command comes out | Carry it out as one that came through the socket, then call `answer`. A file dialog can take its time: until the answer the panel says "One moment" and takes no input. When the user closes the dialog, the answer is `Outcome::Cancelled` |
+| a command was refused | Answer with the reason; nothing may have changed. The panel shows it. When a disk was on its way from one drive to the other, the panel then gives one more `insert`, which puts it back |
 | the command was `insert`, `eject`, `set`, `key`, `quick-save` or `panel` | Nothing more: the panel changes its facts itself |
 | it was `new-disk`, `add-disk`, `save`, `go-back` or `quick-load` | Change `facts` **before** the answer: disks, drives, `unsaved`, `failed`, `sessions` |
 | a disk could not be saved | Set `facts.failed`. If a command failed through it, answer with `Trouble::new("save-failed").with("disk", name).because(words of the system)` |
@@ -88,9 +89,13 @@ the font does not have is a box. With a file of another size, every letter is on
 | the same without the panel | panel key + `3` | | |
 | the other drive from now on | choose it | click on it | shoulder buttons |
 | back | Esc | Back | B |
+| answer a question | its digit, or arrows and Enter | click on it | directions and A |
 
 With more than nine disks, a digit can be the beginning of a longer number. Then Enter ends the number, or letting go
-of the panel key.
+of the panel key, whether the panel is open or not.
+
+**One digit never loses anything.** When an answer throws changes away ("Close and lose the changes"), a digit only
+goes to its answer, and Enter chooses it. While the panel key is held, a digit always means a disk and never an answer.
 
 ## messages.json
 
@@ -130,9 +135,11 @@ The one table of everything that the window says. `pc98run` uses its messages to
 
 | Where | What |
 |---|---|
-| `src/tests.rs` | On every page, in both languages, five sizes and with too long names: nothing is cut off and nothing covers something else. Keyboard, arrows with Enter, mouse and controller reach the same commands, and all of them. 120,000 random steps |
+| `src/tests.rs` | On every page, in both languages, five sizes and with too long names: nothing is cut off and nothing covers something else. Keyboard, arrows with Enter, mouse and controller reach the same commands, and all of them. No single key loses changes. 120,000 random steps |
+| `src/overlay.rs` | The lights of the drives stay free whatever notes are shown |
 | `tests/approved.rs` | The words and the picture of every page are those of `tests/approved` |
 | `tests/window.rs` | With the test-pattern engine: disk changes, a full disk, a new disk, keys, copying |
+| `tools/test_stand_in_font.py` | The stand-in font has every point of the font it was made from. Needs Pillow and fontTools |
 
 **The files in `tests/approved` are a proposal of 2026-12-30. No person has approved them yet.**
 
@@ -151,10 +158,20 @@ difference. Any font in V98 order will do; `tools/stand_in_font.py` makes one fr
 
 ## Credits
 
-- The questions "what", "one thing to do" and the way of changing disks come from the design of axp98.
-- The assignment of JIS X 0208 codes to Unicode is that of code page 932, taken from the `cp932` codec of Python
-  (Python Software Foundation, PSF licence), which is generated from the tables of the Unicode Consortium.
-- The rule that text must have a contrast of at least 4.5 to 1 to its ground, and the formula for it, are from the
-  Web Content Accessibility Guidelines 2 of the W3C.
-- The names of keys and of controller buttons are those of SDL 3 (Sam Lantinga and others, zlib licence). No code was
-  taken.
+No code of another project is in this folder, and the crate uses no crate from outside. What was taken is knowledge:
+
+- **Python**, Python Software Foundation, PSF License 2, <https://www.python.org/>: the assignment of JIS X 0208 codes
+  to Unicode in `src/jis.txt` is that of code page 932, read from the codec `cp932` with `tools/make_jis_table.py`.
+  Python generates that codec from the mapping tables of the **Unicode Consortium**, Unicode License,
+  <https://www.unicode.org/Public/MAPPINGS/>.
+- **Web Content Accessibility Guidelines 2.2**, W3C, W3C Document License, <https://www.w3.org/TR/WCAG22/>: the rule
+  that text must have a contrast of at least 4.5 to 1 to its ground, and the formula for it. A test uses them.
+- **SDL 3**, Sam Lantinga and others, zlib licence, <https://libsdl.org/>: the names of keys and controller buttons.
+
+These are used only by the optional tools for looking at the panel, and nothing of them is in the repository:
+
+- **GNU Unifont JP**, Paul Hardy, Roman Czyborra and others, SIL OFL 1.1 or GPL 2+ with the font exception,
+  <https://unifoundry.com/unifont/>: the font from which `tools/stand_in_font.py` makes a stand-in.
+- **Pillow**, Jeffrey A. Clark and contributors, MIT-CMU licence, <https://python-pillow.org/>: draws it.
+- **fontTools**, Just van Rossum and contributors, MIT licence, <https://github.com/fonttools/fonttools>: makes the
+  font for `tools/test_stand_in_font.py`.
