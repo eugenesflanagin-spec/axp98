@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later -->
+<!-- axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>@NAME@</title>
+<style>
+body { font: 16px/1.5 sans-serif; max-width: 1340px; margin: 1em auto;
+       padding: 0 1em 6em; background: #f4f4f4; color: #111; }
+section { background: #fff; border: 1px solid #bbb; border-radius: 6px;
+          padding: .5em 1em; margin: 1em 0; }
+section.done { border-left: 8px solid #2a7a2a; }
+h2 { font-size: 1.1em; margin: .3em 0; }
+figure { display: inline-block; width: 640px; max-width: 100%; margin: 0 6px 0 0; }
+figcaption { font-size: .85em; color: #444; }
+svg { width: 100%; background: #000; display: block; }
+rect { stroke-width: 2; }
+.use { fill: none; stroke: #39f; }
+.skip { fill: #f006; stroke: #f33; }
+.note { color: #555; }
+label { font-size: 1.1em; margin-right: 2em; }
+footer { position: fixed; left: 0; right: 0; bottom: 0; background: #ddd;
+         border-top: 1px solid #888; padding: .7em 1em; }
+button { font-size: 1.1em; }
+textarea { width: 100%; height: 6em; }
+</style>
+<h1>@NAME@</h1>
+<p>Only a person answers here. Look at each picture and choose Yes or No.
+Leave a question open when you are not sure: it then stays "not judged".
+At the end press the button and keep the file <b>answers.json</b>.
+The page sends nothing anywhere.</p>
+@ITEMS@
+<details><summary>The button does nothing?</summary>
+<p>Copy this text into a file named answers.json.</p>
+<textarea readonly id="text"></textarea></details>
+<footer><button id="save">Save my answers</button>
+<span id="count">0 of @COUNT@ answered</span></footer>
+<script>
+"use strict";
+const answers = {};
+function text() {
+  return JSON.stringify({format: 1, page: "@PAGE@", answers: answers}, null, 1) + "\n";
+}
+document.addEventListener("change", function (event) {
+  const section = event.target.closest("section");
+  if (!section) return;
+  answers[section.dataset.id] = event.target.value;
+  section.className = "done";
+  document.getElementById("count").textContent =
+    Object.keys(answers).length + " of @COUNT@ answered";
+  document.getElementById("text").value = text();
+});
+document.getElementById("save").addEventListener("click", function () {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text()], {type: "application/json"}));
+  link.download = "answers.json";
+  link.click();
+});
+</script>
+</html>

@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
+#
+# Words on the text screen that mean: this title did not start, or it stopped.
+# One phrase a line. Capitals, wide letters and the number of spaces between
+# words do not matter. Add a phrase only when a real failure showed it.
+
+# DOS cannot find or load the program
+Bad command or file name
+コマンドまたはファイル名が違います
+File not found
+ファイルが見つかりません
+Bad or missing command interpreter
+Program too big to fit in memory
+Insufficient memory
+Out of memory
+メモリが足りません
+メモリが不足
+Cannot execute
+Invalid drive
+Packed file is corrupt
+
+# The disk
+Not ready reading
+Not ready writing
+準備ができていません
+Abort, Retry
+Non-System disk
+システムディスクをセットしてください
+システムディスクを入れてください
+Disk boot failure
+Sector not found
+General failure
+
+# The program or DOS stopped
+Divide overflow
+Divide error
+Internal stack overflow
+Abnormal program termination
+Runtime error
+Run-time error
+不正な割り込みが発生しました
+リセットスイッチを押してください

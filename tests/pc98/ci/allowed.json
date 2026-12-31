@@ -1,0 +1,10 @@
+{
+ "$comment": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later. Findings of clean.py that a person has looked at.",
+ "format": 1,
+ "allowed": [
+  {"rule": "binary", "path": "pc98/contract/examples/piece.bin",
+   "why": "16 made-up bytes, the example of a ROM piece in the contract"},
+  {"rule": "rom-list", "path": "tests/pc98/ci/known.json",
+   "why": "the list of this check; the program never sees it"}
+ ]
+}
