@@ -54,7 +54,11 @@ const MESSAGES: [(&str, &str, &str); 22] = [
     ("sound-lost", "The sound device is gone. The title goes on.", ""),
     ("drawn-by-processor", "The graphics driver cannot be used, so the processor draws the picture.", ""),
     ("close-unsaved", "The title cannot be closed safely, because {disk} could not be saved.", ""),
-    ("save-failed", "{disk} could not be saved. The changes are still in memory.", "Make room, then try again."),
+    (
+        "save-failed",
+        "{disk} could not be saved. The changes are still in memory.",
+        "Put the cause right, then try again.",
+    ),
     ("not-bootable", "The disk in {drive} has nothing that can be started.", "Put in the start disk."),
     ("halted", "The program has stopped and cannot go on.", "Close the window and start the title again."),
     ("window-failed", "No window can be opened: {reason}", ""),
@@ -435,6 +439,11 @@ impl Fit {
     }
 }
 
+/// The first line of the text.
+const TEXT: usize = 30;
+/// So many answers can be seen in any case. A long text gets the rest of the page.
+const LEAST: usize = 5;
+
 /// A list of answers with a title and a text.
 #[derive(Debug, Clone)]
 struct Page<A> {
@@ -442,34 +451,91 @@ struct Page<A> {
     text: String,
     rows: Vec<(String, A)>,
     focus: usize,
+    /// The first answer that can be seen, when there is no room for all.
+    first: usize,
+}
+
+/// Where the parts of a page are.
+struct Places {
+    text: Vec<String>,
+    /// The first answer.
+    top: usize,
+    /// So many answers can be seen.
+    shown: usize,
 }
 
 impl<A: Clone> Page<A> {
-    fn first_row(&self, width: i32) -> usize {
-        30 + wrap(&self.text, width as usize / 8 - 4).len() * ROW + ROW / 2
+    fn places(&self, (width, height): (i32, i32)) -> Places {
+        let mut text = wrap(&self.text, width as usize / 8 - 4);
+        let room = (height as usize).saturating_sub(TEXT + ROW / 2) / ROW;
+        let most = room.saturating_sub(self.rows.len().min(LEAST)).max(1);
+        if text.len() > most {
+            text.truncate(most);
+            text[most - 1] = "...".into();
+        }
+        let shown = room.saturating_sub(text.len()).clamp(1, self.rows.len().max(1));
+        Places { top: TEXT + text.len() * ROW + ROW / 2, text, shown }
+    }
+
+    /// Moves the list so that the answer in focus can be seen.
+    fn settle(&mut self, size: (i32, i32)) {
+        let shown = self.places(size).shown;
+        let last = self.rows.len().saturating_sub(shown);
+        self.first = self.first.min(self.focus).max((self.focus + 1).saturating_sub(shown)).min(last);
     }
 
     fn step(&mut self, by: isize) {
         self.focus = (self.focus as isize + by).rem_euclid(self.rows.len().max(1) as isize) as usize;
     }
 
-    fn under(&self, y: i32, width: i32) -> Option<usize> {
-        let row = usize::try_from(y).ok()?.checked_sub(self.first_row(width))? / ROW;
-        (row < self.rows.len()).then_some(row)
+    /// The keys that go through a list. False for all others.
+    fn walk(&mut self, input: &Input, size: (i32, i32)) -> bool {
+        let (page, end) = (self.places(size).shown, self.rows.len().saturating_sub(1));
+        match input {
+            Input::Key(Key::Up, _) | Input::Pad(Pad::Up) | Input::Wheel(i32::MIN..=-1) => self.step(-1),
+            Input::Key(Key::Down | Key::Tab, _) | Input::Pad(Pad::Down) | Input::Wheel(1..) => self.step(1),
+            Input::Key(Key::Home, _) => self.focus = 0,
+            Input::Key(Key::End, _) => self.focus = end,
+            Input::Key(Key::PageUp, _) => self.focus = self.focus.saturating_sub(page),
+            Input::Key(Key::PageDown, _) => self.focus = (self.focus + page).min(end),
+            Input::Point { y, .. } => self.focus = self.under(*y, size).unwrap_or(self.focus),
+            _ => return false,
+        }
+        self.settle(size);
+        true
     }
 
-    fn draw(&self, width: i32, height: i32, ground: [u8; 4], font: Font) -> Image {
-        let mut image = Image::new(width as usize, height as usize, ground);
-        image.fill(0, 0, width as usize, 24, BAR);
+    fn under(&self, y: i32, size: (i32, i32)) -> Option<usize> {
+        let places = self.places(size);
+        let row = usize::try_from(y).ok()?.checked_sub(places.top)? / ROW;
+        (row < places.shown && self.first + row < self.rows.len()).then_some(self.first + row)
+    }
+
+    fn draw(&self, size: (i32, i32), ground: [u8; 4], font: Font) -> Image {
+        let mut image = Image::new(size.0 as usize, size.1 as usize, ground);
+        let (width, places) = (image.width, self.places(size));
+        image.fill(0, 0, width, 24, BAR);
         image.text(16, 4, &self.title, INK, font);
-        for (row, line) in wrap(&self.text, width as usize / 8 - 4).iter().enumerate() {
-            image.text(16, 30 + row * ROW, line, INK, font);
+        // The picture of the title would shine through the letters.
+        image.fill(0, 24, width, places.top - 24, GROUND);
+        for (row, line) in places.text.iter().enumerate() {
+            image.text(16, TEXT + row * ROW, line, INK, font);
         }
-        for (row, (label, _)) in self.rows.iter().enumerate() {
-            let y = self.first_row(width) + row * ROW;
-            let ink = if row == self.focus { GROUND } else { INK };
-            image.fill(12, y, width as usize - 24, ROW - 2, if row == self.focus { FOCUS } else { BAR });
+        for (row, (at, (label, _))) in self.rows.iter().enumerate().skip(self.first).take(places.shown).enumerate() {
+            let y = places.top + row * ROW;
+            let (paper, ink) = if at == self.focus { (FOCUS, GROUND) } else { (BAR, INK) };
+            image.fill(12, y, width - 24, ROW - 2, paper);
             image.text(16, y, label, ink, font);
+            let more = match row {
+                0 if self.first > 0 => format!(" {} more above ", self.first),
+                _ if row + 1 == places.shown && at + 1 < self.rows.len() => {
+                    format!(" {} more below ", self.rows.len() - at - 1)
+                }
+                _ => continue,
+            };
+            let left = width - 16 - more.len() * 8;
+            image.fill(left, y, more.len() * 8, ROW - 2, paper);
+            image.text(left, y, &more, ink, font);
         }
         image
     }
@@ -488,6 +554,7 @@ pub struct Panel {
     /// A message or a question in place of the list.
     asked: Option<Page<Option<Command>>>,
     focus: usize,
+    first: usize,
     held: Option<bool>,
     queue: VecDeque<Step>,
     waiting: Option<Step>,
@@ -505,6 +572,7 @@ impl Panel {
             open: false,
             asked: None,
             focus: 0,
+            first: 0,
             held: None,
             queue: VecDeque::new(),
             waiting: None,
@@ -601,7 +669,8 @@ impl Panel {
     fn ask(&mut self, trouble: &Trouble, rows: Vec<(String, Option<Command>)>) {
         self.open = true;
         let text = trouble.say(self.lang()).join("\n");
-        self.asked = Some(Page { title: self.facts.title.clone(), text: text.trim_end().into(), rows, focus: 0 });
+        self.asked =
+            Some(Page { title: self.facts.title.clone(), text: text.trim_end().into(), rows, focus: 0, first: 0 });
     }
 
     /// Takes over what a command has done that did not come from the panel.
@@ -610,7 +679,7 @@ impl Panel {
         if let Command::Panel { open } = command {
             self.open = *open;
             self.asked = None;
-            self.focus = 0;
+            (self.focus, self.first) = (0, 0);
         }
     }
 
@@ -670,10 +739,14 @@ impl Panel {
         }
     }
 
+    /// The page for the size of the moment.
     fn page(&self) -> Page<Option<Command>> {
-        if let Some(page) = &self.asked {
-            return page.clone();
-        }
+        let mut page = self.asked.clone().unwrap_or_else(|| self.list());
+        page.settle(self.size);
+        page
+    }
+
+    fn list(&self) -> Page<Option<Command>> {
         let facts = &self.facts;
         let settings = &facts.settings;
         let inside = |drive: usize| {
@@ -694,7 +767,8 @@ impl Panel {
             }
             rows.push((format!("Add a disk image to {}", self.drive_name(drive)), Some(Command::AddDisk { drive })));
         }
-        rows.push(set(format!("Full screen: {}", settings.fullscreen), Setting::Fullscreen(!settings.fullscreen)));
+        let now = if settings.fullscreen { "on" } else { "off" };
+        rows.push(set(format!("Full screen: {now}"), Setting::Fullscreen(!settings.fullscreen)));
         let shape = if settings.shape == Shape::Square { Shape::FourThree } else { Shape::Square };
         rows.push(set(format!("Shape: {}", settings.shape.word()), Setting::Shape(shape)));
         rows.push(("Copy the text on the screen".into(), Some(Command::Copy)));
@@ -705,7 +779,7 @@ impl Panel {
         if facts.quick_save {
             rows.push(("Back to the quick save".into(), Some(Command::QuickLoad)));
         }
-        Page { title: facts.title.clone(), text, rows, focus: self.focus }
+        Page { title: facts.title.clone(), text, rows, focus: self.focus, first: self.first }
     }
 
     fn choose(&mut self, row: usize, other: bool) {
@@ -755,19 +829,16 @@ impl Panel {
             Input::Pad(Pad::Other) => self.choose(page.focus, true),
             Input::Key(Key::Escape, _) | Input::Pad(Pad::Back) => self.give(Command::Panel { open: false }, ""),
             Input::Press { y, other, .. } => {
-                if let Some(row) = page.under(y, self.size.0) {
+                if let Some(row) = page.under(y, self.size) {
                     self.choose(row, other);
                 }
             }
-            Input::Point { y, .. } => page.focus = page.under(y, self.size.0).unwrap_or(page.focus),
-            Input::Key(Key::Up, _) | Input::Pad(Pad::Up) | Input::Wheel(i32::MIN..=-1) => page.step(-1),
-            Input::Key(Key::Down | Key::Tab, _) | Input::Pad(Pad::Down) | Input::Wheel(1..) => page.step(1),
-            _ => {}
+            input => _ = page.walk(&input, self.size),
         }
         if let Some(asked) = &mut self.asked {
-            asked.focus = page.focus;
+            (asked.focus, asked.first) = (page.focus, page.first);
         } else {
-            self.focus = page.focus;
+            (self.focus, self.first) = (page.focus, page.first);
         }
         self.next()
     }
@@ -777,7 +848,7 @@ impl Panel {
         let font = Font::new(font)?;
         let (width, height) = self.size;
         if self.open {
-            return Some(self.page().draw(width, height, SHADE, font));
+            return Some(self.page().draw((width, height), SHADE, font));
         }
         if self.notes.is_empty() && self.lights.iter().all(Option::is_none) {
             return None;
@@ -825,17 +896,19 @@ impl Dialog {
             question.choices.into_iter().zip(1..).collect()
         };
         let focus = (question.default as usize).saturating_sub(1).min(rows.len() - 1);
-        Self { page: Page { title: question.title, text: question.text, rows, focus }, size: (640, 400) }
+        Self { page: Page { title: question.title, text: question.text, rows, focus, first: 0 }, size: (640, 400) }
     }
 
     /// The height that shows everything for a width of 640.
     pub fn wanted_height(&self) -> i32 {
-        ((self.page.first_row(640) + self.page.rows.len() * ROW + 12) as i32).clamp(200, 640)
+        let places = self.page.places((640, 1 << 14));
+        ((places.top + self.page.rows.len() * ROW + 12) as i32).clamp(200, 640)
     }
 
     /// The size of the picture in points.
     pub fn resize(&mut self, width: i32, height: i32) {
         self.size = (width.clamp(640, 1 << 14), height.clamp(200, 1 << 14));
+        self.page.settle(self.size);
     }
 
     /// Takes an input. Returns the answer when there is one.
@@ -843,21 +916,12 @@ impl Dialog {
         let chosen = match input {
             Input::Key(Key::Digit(digit), _) => usize::from(digit).checked_sub(1),
             Input::Key(Key::Enter, _) | Input::Pad(Pad::Go) => Some(self.page.focus),
-            Input::Press { y, other: false, .. } => self.page.under(y, self.size.0),
+            Input::Press { y, other: false, .. } => self.page.under(y, self.size),
             Input::Key(Key::Escape, _) | Input::Pad(Pad::Back) => return Some(Answer::Closed),
-            Input::Key(Key::Up, _) | Input::Pad(Pad::Up) | Input::Wheel(i32::MIN..=-1) => {
-                self.page.step(-1);
+            input => {
+                self.page.walk(&input, self.size);
                 None
             }
-            Input::Key(Key::Down | Key::Tab, _) | Input::Pad(Pad::Down) | Input::Wheel(1..) => {
-                self.page.step(1);
-                None
-            }
-            Input::Point { y, .. } => {
-                self.page.focus = self.page.under(y, self.size.0).unwrap_or(self.page.focus);
-                None
-            }
-            _ => None,
         };
         chosen.and_then(|row| self.page.rows.get(row)).map(|(_, number)| Answer::Number(*number))
     }
@@ -865,7 +929,7 @@ impl Dialog {
     /// The picture. It covers the whole window.
     pub fn draw(&self, font: &[u8]) -> Image {
         match Font::new(font) {
-            Some(font) => self.page.draw(self.size.0, self.size.1, GROUND, font),
+            Some(font) => self.page.draw(self.size, GROUND, font),
             None => Image::new(self.size.0 as usize, self.size.1 as usize, GROUND),
         }
     }
@@ -950,6 +1014,53 @@ mod tests {
         panel.cannot_close(&Trouble::new("save-failed").with("disk", "Disk 1"));
         assert!(panel.is_open());
         assert_eq!(panel.input(Input::Key(Key::Digit(3), false)), Some(Command::Quit { lose_changes: true }));
+    }
+
+    #[test]
+    fn a_long_question_can_be_used() {
+        let ask = |text: &str, answers: u32| {
+            let mut dialog = Dialog::new(
+                Question {
+                    title: "A title".into(),
+                    text: text.into(),
+                    choices: (1..=answers).map(|number| number.to_string()).collect(),
+                    default: 1,
+                },
+                Lang::En,
+            );
+            dialog.resize(640, dialog.wanted_height());
+            dialog
+        };
+        let is_seen = |dialog: &Dialog| {
+            let shown = dialog.page.places(dialog.size).shown;
+            (dialog.page.first..dialog.page.first + shown).contains(&dialog.page.focus)
+        };
+        let key = |key| Input::Key(key, false);
+        let mut dialog = ask("Which?", 60);
+        assert_eq!(dialog.size.1, 640);
+        for number in 1..60 {
+            assert_eq!(dialog.input(key(Key::Down)), None);
+            assert!(dialog.page.focus == number && is_seen(&dialog), "{number}");
+        }
+        // The answer under the pointer is the one that is drawn there.
+        let places = dialog.page.places(dialog.size);
+        let last_row = (places.top + (places.shown - 1) * ROW) as i32;
+        assert_eq!(dialog.input(Input::Press { x: 50, y: last_row, other: false }), Some(Answer::Number(60)));
+        let page = places.shown;
+        for (step, number) in
+            [(Key::PageUp, 59 - page), (Key::Home, 0), (Key::PageDown, page), (Key::End, 59), (Key::Down, 0)]
+        {
+            assert_eq!(dialog.input(key(step)), None);
+            assert!(dialog.page.focus == number && is_seen(&dialog), "{step:?}: {}", dialog.page.focus);
+        }
+        // A long text leaves room for some answers.
+        let dialog = ask(&"A very long line without an end ".repeat(200), 2);
+        let places = dialog.page.places(dialog.size);
+        assert_eq!((places.shown, places.text.last().unwrap().as_str()), (2, "..."));
+        assert!(places.top + 2 * ROW <= dialog.size.1 as usize);
+        // What fits is not cut.
+        let dialog = ask("One.\nTwo.", 3);
+        assert_eq!(dialog.page.places(dialog.size).text, ["One.", "Two."]);
     }
 
     #[test]
