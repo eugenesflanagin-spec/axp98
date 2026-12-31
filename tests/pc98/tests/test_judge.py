@@ -332,6 +332,12 @@ class Levels(Case):
         found = self.states(self.run_of(title(), title()), entries, "L4")
         self.assertEqual((found["level"], found["state"]), ("L3", F))
 
+    def test_nothing_above_the_title_counts_without_the_title(self):
+        entries = [self.entry(title("QZJ"), "second")]
+        found = self.states(self.run_of(title(), title("QZJ")), entries)
+        self.assertEqual(found["levels"]["L4"], P)
+        self.assertEqual((found["level"], found["state"]), ("L1", N))
+
     def test_sound(self):
         def state(**more):
             return self.states(self.run_of(title(), title(), outside=False,
@@ -388,6 +394,19 @@ class Engines(unittest.TestCase):
             line("f", "v1", P, P, P), line("f", "own", P, P, F)], "own", "v1")
         self.assertEqual({name: state for name, (state, _) in found.items()},
                          {"a": P, "b": F, "c": P, "d": N, "e": N, "f": F})
+
+    def test_a_later_screen_stands_in_for_an_unknown_title_screen(self):
+        line = self.line
+        found = levels.compare_engines([
+            line("a", "v1", P, N, P), line("a", "own", P, N, P),
+            line("b", "v1", P, N, P), line("b", "own", P, N, F),
+            line("c", "v1", P, N, N), line("c", "own", P, N, P),
+            line("d", "v1", P, N, P), line("d", "own", P, P, P),
+            line("e", "v1", F, F, N), line("e", "own", F, F, N)], "own", "v1")
+        self.assertEqual({name: state for name, (state, _) in found.items()},
+                         {"a": P, "b": F, "c": N, "d": P, "e": P})
+
+    def test_lines_that_were_not_judged(self):
         with self.assertRaises(ValueError):
             levels.compare_engines([{"title": "a", "side": "v1"}], "own", "v1")
 

@@ -16,7 +16,7 @@
     {"what": "60 real screens, labelled by a person", "own": "sixty"}]},
    {"text": "All gate titles have a result line of version 1", "parts": [
     {"what": "result lines", "own": "gate_v1"}]},
-   {"text": "The scan and trial scripts are in the repository, without private paths, limited to two processes", "parts": [
+   {"text": "The scan and trial scripts are in the repository, limited to two processes (private paths: line 0)", "parts": [
     {"what": "their tests", "tests": "tests/pc98/yardstick/tests", "names": ["test_scan", "test_yardstick", "test_runs", "test_runner"]}]},
    {"text": "Stop 0: Neetan, unchanged, reaches at least 8 title screens of 14; the originals are the same before and after", "parts": [
     {"what": "Neetan builds unchanged with Rust 1.101", "private": "M0.7-build"},

@@ -87,8 +87,8 @@ pictures. Open it in a browser, answer, press the button, keep `answers.json`.
 in the terminal. It refuses answers for a page whose pictures were changed.
 
 **4. Judge.** `judge.py lines my/work/results.jsonl --goal L3 --out judged.jsonl`
-fills in the lines of the yardstick. For an emulator with a window add
-`--area xnp21kai=319,96,959,496`; `judge.py area SCREEN REFERENCE` finds these
+fills in the lines of the yardstick. For emulators with a window add
+`--area v1=319,96,959,496` (or the name of one engine); `judge.py area SCREEN REFERENCE` finds these
 numbers. `judge.py against judged.jsonl neetan v1` compares two sides by what
 both can show: a picture, the title screen, the second screen.
 
@@ -106,7 +106,8 @@ both can show: a picture, the title screen, the second screen.
 | L7 | the approved picture after save, stop, start, load; originals unchanged | yes | yes |
 
 `level` in a result line is the highest passed level without a failed one below
-it. `state` compares with the `goal`.
+it. Nothing above L3 counts before the title screen itself has passed. `state`
+compares with the `goal`.
 
 ### Two limits
 
@@ -125,8 +126,7 @@ same cells, but hardly one point is the same.
 The quarter comes from measured pictures. The same screen in two emulators had
 at most 0.21, a title whose menu had opened 0.25, a wrong or half faded screen
 at least 0.35, another title at least 0.55. These pictures and the first 60
-pairs of the test below overlap, so that test is no independent proof; judge new
-titles with open eyes. Two things are not seen: a few
+pairs of the test below overlap, so that test is no independent proof. Two things are not seen: a few
 characters that differ, and a title of which one line is still missing. Where
 that matters, choose an `area` around it. In our own engine the text is also
 read as characters.
@@ -152,7 +152,7 @@ a project that is kept in git. For the lines with real titles, `run` reads `priv
  "gate": ["t01", "t02"],
  "results": ["work/results.jsonl"],
  "sample": ["sample/results.jsonl"],
- "areas": {"xnp21kai": [319, 96, 959, 496]},
+ "areas": {"v1": [319, 96, 959, 496]},
  "commands": {"M0.3": ["python3", "my-dry-run.py"]}}
 ```
 

@@ -149,7 +149,7 @@ def private_command(name):
     judge = _judge()
     command = private(judge.store).get("commands", {}).get(name)
     if not command:
-        return NOT_JUDGED, "needs your own titles: no command %s in " \
+        return NOT_JUDGED, "a check of your own: no command %s in " \
             "private.json" % name
     return result(*start(command, judge.store.folder()))
 

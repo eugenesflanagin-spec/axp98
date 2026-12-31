@@ -235,7 +235,7 @@ def judge(evidence, approved=(), goal="L3"):
     states = {level: state for level, (state, _) in found.items()}
     level = None
     for name in LEVELS:
-        if states[name] == FAILED:
+        if states[name] == FAILED or name > "L3" and states["L3"] != PASSED:
             break
         if states[name] == PASSED:
             level = name
@@ -255,10 +255,12 @@ def compare_engines(lines, ours, theirs):
     """{title: (state, reason)}: does our side reach at least what the other
     reaches? Only what both sides can show counts: L1, L3 and the second
     approved picture. The best run of each side counts."""
-    def rank(line):
-        steps = (line["levels"]["L1"], line["levels"]["L3"], line["second"])
-        return max((n for n, state in enumerate(steps, 1)
-                    if state == PASSED), default=0)
+    def steps(line):
+        return line["levels"]["L1"], line["levels"]["L3"], line["second"]
+
+    def rank(line, use=(True, True, True)):
+        return max((n for n, state in enumerate(steps(line), 1)
+                    if state == PASSED and use[n - 1]), default=0)
     best = {}
     for line in lines:
         if "levels" not in line:
@@ -272,14 +274,17 @@ def compare_engines(lines, ours, theirs):
         if not mine or not other:
             found[title] = NOT_JUDGED, "no run in " + (
                 theirs if mine else ours)
-        elif NOT_JUDGED in (mine["levels"]["L3"], other["levels"]["L3"]):
-            found[title] = NOT_JUDGED, "no title screen is approved, or no " \
-                "picture was taken at its time"
-        else:
-            names = "nothing", "a picture", "the title screen", \
-                "the second screen"
-            found[title] = (
-                PASSED if rank(mine) >= rank(other) else FAILED,
-                "%s: %s, %s: %s" % (ours, names[rank(mine)], theirs,
-                                    names[rank(other)]))
+            continue
+        use = [NOT_JUDGED not in pair for pair in zip(steps(mine),
+                                                      steps(other))]
+        if not use[1] and not use[2]:
+            found[title] = NOT_JUDGED, "no picture is approved that was " \
+                "looked for on both sides"
+            continue
+        names = ("nothing", "a picture", "the title screen",
+                 "the second screen")
+        found[title] = (
+            PASSED if rank(mine, use) >= rank(other, use) else FAILED,
+            "%s: %s, %s: %s" % (ours, names[rank(mine, use)], theirs,
+                                names[rank(other, use)]))
     return found
