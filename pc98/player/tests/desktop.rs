@@ -76,6 +76,26 @@ fn look() -> Vec<u8> {
     picture
 }
 
+/// Waits until a window can be seen on the empty screen, and then until it has the keyboard. On a busy PC this takes
+/// longer than usual.
+fn wait_for_the_window() {
+    wait(200);
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let picture = look();
+        if picture.chunks_exact(4).any(|point| point != &picture[..4]) {
+            break;
+        }
+        assert!(Instant::now() < until, "there is no window");
+        wait(100);
+    }
+    wait(500);
+    if !is_wayland() {
+        // Not every window manager gives a new window the keyboard.
+        hands(&format!("windowfocus {}", window()));
+    }
+}
+
 /// The points of the screen in a rectangle, only every `step`th one.
 fn part(picture: &[u8], (x, y): (usize, usize), (width, height): (usize, usize), step: usize) -> Vec<u8> {
     let mut points = Vec::new();
@@ -105,11 +125,7 @@ impl Desk {
         let mut player = Player::start(&job, &folder);
         let mut line = player.connect();
         line.next();
-        wait(700);
-        if !is_wayland() {
-            // Not every window manager gives a new window the keyboard.
-            hands(&format!("windowfocus {}", window()));
-        }
+        wait_for_the_window();
         hands("mousemove 800 500");
         wait(200);
         Self { player, line, folder }
@@ -589,7 +605,7 @@ fn the_desktop_goes_away() {
             start.arg("--job").arg(&file).env(other.name, &other.value).stderr(Stdio::piped());
             let mut player = Player { child: start.spawn().unwrap(), socket: folder.path("control") };
             let mut line = player.connect();
-            line.next();
+            assert!(line.next().is_some(), "the program does not start");
             wait(700);
             // Not saved yet: that comes one second after the last write.
             line.tap("f2");
@@ -693,16 +709,13 @@ fn a_pointer_that_rests_chooses_nothing() {
         // A place in the lower half of the window: X11 opens it at the top of the screen, wayfire in the middle.
         hands(if is_wayland() { "mousemove 560 600" } else { "mousemove 560 400" });
         let child = program().arg("--ask").arg(&file).stdout(Stdio::piped()).spawn().unwrap();
-        wait(1000);
-        if !is_wayland() {
-            hands(&format!("windowfocus {}", window()));
-        }
+        wait_for_the_window();
         // A hand that only touches the mouse.
         hands("mousemove_relative -- 1 1");
         hands("mousemove_relative -- -1 0");
         if moved {
-            hands("mousemove_relative -- 10 0");
-            hands("mousemove_relative -- 10 0");
+            // Over the height of a row, because there can be a gap between two of them.
+            (0..4).for_each(|_| drop(hands("mousemove_relative -- 0 6")));
         }
         hands("key Return");
         let output = child.wait_with_output().unwrap();
@@ -736,10 +749,7 @@ fn questions_and_messages() {
         let mut start = program();
         let child = start.arg(way).arg(&file).stdout(Stdio::piped()).spawn().unwrap();
         hands("mousemove 1590 990");
-        wait(900);
-        if !is_wayland() {
-            hands(&format!("windowfocus {}", window()));
-        }
+        wait_for_the_window();
         act();
         let began = Instant::now();
         let output = child.wait_with_output().unwrap();
@@ -780,17 +790,17 @@ fn a_start_that_fails() {
         fs::write(&file, job.to_json().unwrap().pretty()).unwrap();
         hands("mousemove 1590 990");
         let mut child = program().arg("--job").arg(&file).stderr(Stdio::piped()).spawn().unwrap();
-        wait(900);
+        wait_for_the_window();
         assert_eq!(child.try_wait().unwrap(), None);
-        if !is_wayland() {
-            hands(&format!("windowfocus {}", window()));
-        }
         if act == "close" {
             press_the_close_button()
         } else {
             drop(hands(act))
         }
-        wait(500);
+        let began = Instant::now();
+        while child.try_wait().unwrap().is_none() && began.elapsed() < Duration::from_secs(5) {
+            wait(20);
+        }
         let ended = child.try_wait().unwrap();
         _ = child.kill();
         let output = child.wait_with_output().unwrap();
