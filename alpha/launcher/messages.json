@@ -1,0 +1,62 @@
+{
+  "copyright": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.",
+  "en": {
+    "button-close": "Close",
+    "button-start": "Start anyway",
+    "button-report": "Save a report",
+    "console-end": "[The program has ended with code %s. Press a key to close this window.]",
+
+    "first-start": "axp98 is preparing its Windows folder. This happens once and can take a few minutes.",
+    "update": "axp98 is bringing its Windows folder up to date. Your programs and their settings stay.",
+
+    "alpha64": "{name} is a program for 64-bit Windows on Alpha. axp98 runs only 32-bit Alpha programs.",
+    "system": "{name} is part of Windows NT itself and cannot run alone.",
+    "library": "{name} is a library, which means a part of other programs. Open the program that it belongs to.",
+    "damaged": "{name} is damaged or not complete. Copy it again from its disc or archive.",
+    "missing-libraries": "{name} needs libraries that are missing: {libraries}.\n\nIf they came with the program, put them into its folder. If you have a disc of Windows NT or Windows 2000 for Alpha, the tool axpdlls can take them from there.",
+    "foreign-library": "{libraries} beside {name} is for another processor and cannot be used.\n\naxp98 has a library of its own with this name. The program can be tried with that.",
+    "foreign-libraries": "{libraries} beside {name} are for another processor and cannot be used.\n\naxp98 has libraries of its own with these names. The program can be tried with them.",
+
+    "stopped": "{name} stopped with an error (code {code}).",
+    "stopped-at": "{name} stopped with an error (code {code}, address {address}).",
+    "missing-function": "{name} stopped because it needs the Windows function {function}, which axp98 does not have yet.",
+    "library-start": "{name} could not start, because one of its libraries does not fit or did not start (code {code}).",
+    "engine": "axp98 itself has made an error while it was running {name}. This is not the program's fault.",
+    "wine-failed": "axp98 could not start {name}, because its own Wine did not work. The details are in {file}.",
+    "start-failed": "{name} could not be started (Windows error {code}).",
+    "report-saved": "The report is in {file}. It names no person, computer or folder. Nothing was sent.",
+    "report-exists": "{file} is there already and was not changed. Give the report a name that is not in use, or no name.",
+    "report-failed": "The report could not be saved as {file}. {reason}",
+    "report-none": "There is no error to report. A report can be saved after a program has stopped with an error.",
+
+    "not-alpha": "{name} is not a program for Windows NT on Alpha. It is {what}. No other program is set up for it.",
+    "not-alpha-passed": "{name} is not a program for Windows NT on Alpha. It is {what}. It is opened with {program}.",
+    "not-alpha-again": "{name} is not a program for Windows NT on Alpha, and your desktop opens it with axp98 again and again. Choose another program for files of this kind in the settings of your desktop.",
+
+    "no-file": "{name} was not found.",
+    "no-program": "{name} is a folder. Open the program in it.",
+    "no-access": "{name} cannot be read. {reason}",
+    "bad-name": "Windows programs cannot have the name {name}. Rename the file without the characters \\ : * ? \" < > | and without a dot or space at the end.",
+    "no-wine": "axp98 is not installed completely: its own version of Wine was not found in {folder}. Install axp98 again.",
+    "no-helper": "axp98 is not installed completely: {file} was not found. Install axp98 again.",
+    "no-screen": "{name} needs a window, but there is no desktop here to show one.",
+    "no-letter": "Too many Alpha programs from different folders are running. Close one and try again.",
+    "refused": "axp98 had to stop, because the system refused something. {reason}. Look whether the disk is full and whether you may write there.",
+    "wide-folder": "{name} lies directly in {folder}. It could read and change everything there.\n\nIt is better to move the program into a folder of its own.",
+    "hidden-file": "{name} cannot see the file {file}. Give it access with the option --share \"{folder}\".",
+    "setup-failed": "axp98 could not prepare its Windows folder. The details are in {file}.",
+    "still-running": "Alpha programs are still running. Close them and try again.",
+    "update-running": "axp98 has been updated while Alpha programs are running. Close them, then start {name} again.",
+    "reset-done": "The Windows folder of axp98 was put aside. A new one is made at the next start. The old one, with everything that was installed in it, is {folder}.",
+    "reset-nothing": "There is no Windows folder of axp98 yet, so nothing was changed.",
+
+    "bad-setting": "{key} = {value} in {file} is not known. Possible: {choices}.",
+    "bad-file": "{file} cannot be read as a settings file. Correct or remove it.",
+    "bad-share": "The folder {folder} was not found.",
+    "not-remembered": "The folder {folder} cannot be remembered, because its name has a line break in it or a blank at its end. Rename it, or start without --remember.",
+    "own-always": "{name} cannot be replaced. This library must be the one that belongs to axp98.",
+    "own-listed": "{name} cannot be replaced by a library of your own. Remove it from the list 'libraries' in {file}.",
+    "own-name": "{name} cannot be used, because its name has a blank or another sign that does not belong there. Give the file the name that the program asks for.",
+    "own-wrong": "{name} is not a library for 32-bit Windows on Alpha. It is {what}."
+  }
+}
