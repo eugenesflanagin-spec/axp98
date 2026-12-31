@@ -16,6 +16,8 @@ use pc98_present::{
     },
 };
 
+use crate::layout;
+
 /// SDL must be told these things before it opens its first window.
 pub fn prepare(app_id: &str, name: &str, wishes: Display) {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty());
@@ -104,11 +106,11 @@ impl View {
         let window = video.window(title, width.max(1), height.max(1));
         let window = window.high_pixel_density().resizable().hidden().build().map_err(|error| error.to_string())?;
         // With small points on the screen, the window is as many points smaller as they are.
-        let density = window.pixel_density().max(0.1);
+        let density = layout::scaling(window.pixel_density());
         let room = window.display_usable_size().unwrap_or(first);
         let real = |points: u32| (points as f32 * density) as u32;
         let (width, height) = size((real(room.0), real(room.1)));
-        let points = |real: u32| ((real as f32 / density).round() as u32).max(1);
+        let points = |real| layout::for_desktop(real, density);
         _ = window.set_minimum_size(points(smallest.0), points(smallest.1));
         _ = window.set_size(points(width), points(height));
         if let Ok(icon) = icon() {
@@ -161,7 +163,7 @@ impl View {
 
     /// Real points for one point of the window.
     pub fn density(&self) -> f32 {
-        self.window().pixel_density().max(0.1)
+        layout::scaling(self.window().pixel_density())
     }
 
     /// The size in real points.

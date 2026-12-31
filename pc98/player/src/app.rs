@@ -1019,7 +1019,7 @@ impl App {
 
     /// True while the user has not given the window another size.
     fn has_our_size(&self) -> bool {
-        let (size, near) = (self.view.size(), |one: u32, two: u32| one.abs_diff(two) <= 2);
+        let (size, near) = (self.view.size(), |one: u32, two: u32| one.abs_diff(two) <= 4);
         self.fitted.is_some_and(|fitted| near(fitted.0, size.0) && near(fitted.1, size.1))
             && !self.view.window().is_fullscreen()
     }
@@ -1043,7 +1043,7 @@ impl App {
     /// Gives the window this size in points of the screen.
     fn resize(&mut self, width: u32, height: u32) {
         let density = self.view.density();
-        let points = |real: u32| ((real as f32 / density).round() as u32).max(1);
+        let points = |real| layout::for_desktop(real, density);
         _ = self.view.window().set_size(points(width), points(height));
         self.fitted = Some((width, height));
         self.must_draw = true;

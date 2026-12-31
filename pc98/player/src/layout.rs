@@ -22,7 +22,12 @@ fn seen(width: usize, height: usize, shape: Shape) -> (f64, f64) {
 /// Without one, the picture is as large as the window.
 pub fn place(window: (u32, u32), picture: (usize, usize), shape: Shape, scale: Option<u8>) -> Place {
     let (width, height) = seen(picture.0, picture.1, shape);
-    let fits = (f64::from(window.0) / width).min(f64::from(window.1) / height);
+    let mut fits = (f64::from(window.0) / width).min(f64::from(window.1) / height);
+    // With a desktop scaling such as 150 %, a window can have a point more than we wanted. A line of black there is
+    // better than a picture whose points are not equal any more.
+    if fits > 1.0 && (fits - fits.floor()) * width.max(height) < 3.0 {
+        fits = fits.floor();
+    }
     let scale = scale.map_or(fits, |scale| f64::from(scale).min(fits));
     let size = |points: f64, room: u32| ((points * scale).round() as u32).clamp(1, room.max(1));
     let (width, height) = (size(width, window.0), size(height, window.1));
@@ -40,6 +45,18 @@ pub fn whole_multiple(room: (u32, u32), picture: (usize, usize), shape: Shape) -
 pub fn window_size(picture: (usize, usize), shape: Shape, scale: u8) -> (u32, u32) {
     let (width, height) = seen(picture.0, picture.1, shape);
     ((width * f64::from(scale)).round() as u32, (height * f64::from(scale)).round() as u32)
+}
+
+/// The scaling of a desktop. SDL works it out from sizes that are rounded, so it can be a little wrong. Wayland counts
+/// it in parts of 120.
+pub fn scaling(density: f32) -> f32 {
+    if density.is_finite() { ((density * 120.0).round() / 120.0).clamp(0.25, 16.0) } else { 1.0 }
+}
+
+/// The size that a desktop with this scaling has to be told, so that the window has at least so many points.
+pub fn for_desktop(real: u32, density: f32) -> u32 {
+    // A small part, because the scaling is not exact either.
+    ((f64::from(real) / f64::from(density) - 0.001).ceil() as u32).max(1)
 }
 
 /// The width of a window with this height, so that the picture fills it.
@@ -75,6 +92,21 @@ mod tests {
             assert_eq!(place(200), place(400));
         }
         assert_eq!(place((640, 480), (640, 480), Shape::Square, None), at(0, 0, 640, 480));
+    }
+
+    #[test]
+    fn a_desktop_scaling_keeps_the_points_equal() {
+        for density in [1.0, 1.1, 1.25, 4.0 / 3.0, 1.5, 1.7, 1.75, 2.0, 2.5, 3.0_f32] {
+            for scale in 1..=4 {
+                let real = window_size(USUAL, Shape::Square, scale);
+                let window = [real.0, real.1].map(|real| (for_desktop(real, density) as f32 * density).round() as u32);
+                let place = place((window[0], window[1]), USUAL, Shape::Square, None);
+                assert_eq!((place.width, place.height), real, "{density} {scale} {window:?}");
+            }
+        }
+        assert_eq!((scaling(961.0 / 640.0), scaling(1.0), scaling(2.0), scaling(f32::NAN)), (1.5, 1.0, 2.0, 1.0));
+        assert_eq!(for_desktop(1280, 1.0), 1280);
+        assert_eq!(for_desktop(0, 1.0), 1);
     }
 
     #[test]

@@ -13,7 +13,7 @@
 # or marco), for wayland wayfire and wl-clipboard,
 # and for the test of all ways of drawing the software drivers of Mesa (llvmpipe and lavapipe).
 # Environment: CARGO (default: cargo), ROOM_OUT (a folder that can be written; default: none), ROOM_TESTS (only tests
-# with this in their name).
+# with this in their name), ROOM_SCALE (the scaling of the wayland desktop, such as 1.5).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -51,6 +51,7 @@ xkb_layout = us
 [output:X11-1]
 mode = 1600x1000
 INI
+        echo "scale = ${ROOM_SCALE:-1}" >>/tmp/wayfire.ini
         env DISPLAY=:7 WLR_BACKENDS=x11 WLR_RENDERER=pixman WLR_X11_OUTPUTS=1 \
             wayfire -c /tmp/wayfire.ini >/tmp/wayfire.log 2>&1 &
         for _ in {1..200}; do [[ -S $XDG_RUNTIME_DIR/wayland-1 ]] && break; sleep 0.05; done
@@ -118,12 +119,12 @@ cat >"$setup/bus.conf" <<'XML'
 </busconfig>
 XML
 lavapipe=$(compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json' | grep -v i686 | head -n 1 || true)
-bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /run/user --tmpfs /tmp --dir /tmp/.X11-unix --tmpfs /home \
+bwrap --clearenv --ro-bind / / --dev /dev --proc /proc --tmpfs /run/user --tmpfs /tmp --dir /tmp/.X11-unix --tmpfs /home \
     --ro-bind "$setup" "$setup" --ro-bind "$top" "$top" "${show[@]}" \
     --dir /home/test --dir /run/user/1000 --chmod 0700 /run/user/1000 \
-    --unshare-net --unshare-pid --unshare-ipc --die-with-parent --clearenv \
+    --unshare-net --unshare-pid --unshare-ipc --die-with-parent \
     --setenv PATH /usr/bin:/bin --setenv HOME /home/test --setenv XDG_RUNTIME_DIR /run/user/1000 \
     --setenv LANG C.UTF-8 --setenv LC_ALL C.UTF-8 \
     --setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv VK_DRIVER_FILES "${lavapipe:-/nonexistent}" \
-    --setenv SDL_AUDIO_DRIVER "${ROOM_SOUND-dummy}" --setenv AXP98_TEST_SOUND 1 --setenv ROOM_TESTS "${ROOM_TESTS-}" \
+    --setenv SDL_AUDIO_DRIVER "${ROOM_SOUND-dummy}" --setenv AXP98_TEST_SOUND 1 --setenv ROOM_TESTS "${ROOM_TESTS-}" --setenv ROOM_SCALE "${ROOM_SCALE-}" \
     --chdir /home/test dbus-run-session --config-file="$setup/bus.conf" -- "$here/room.sh" --inside "$kind" "$@"

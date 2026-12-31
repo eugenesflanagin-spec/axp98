@@ -179,7 +179,12 @@ fn what_is_on_the_screen() {
                 .enumerate()
                 .all(|(column, point)| point == &seen[(row / 2 * 640 + column / 2) * 4..][..4])
         }));
-        assert_eq!(desk.picture(PictureOf::Window), (1280, 800, sha256::hex(&large)), "{path}");
+        // With a desktop scaling, the window can be a little larger than the picture.
+        let (width, height, sum) = desk.picture(PictureOf::Window);
+        assert!((1280..=1283).contains(&width) && (800..=803).contains(&height), "{width} x {height}");
+        if (width, height) == (1280, 800) {
+            assert_eq!(sum, sha256::hex(&large), "{path}");
+        }
         let window = desk.line.events().into_iter().find(|event| matches!(event, Event::Window { .. })).cloned();
         match window {
             Some(Event::Window { session: ours, path: way, driver }) => {
