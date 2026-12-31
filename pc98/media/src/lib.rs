@@ -13,17 +13,17 @@
 //! [`MediaError`] with one plain sentence. Nothing here changes an image that it opened.
 
 mod bytes;
-// mod crc32;
+mod crc32;
 mod error;
-// pub mod fat;
+pub mod fat;
 pub mod floppy;
 mod forms;
 pub mod hard_disk;
-// pub mod names;
+pub mod names;
 mod open;
-// pub mod patch;
+pub mod patch;
 pub mod sjis;
-// pub mod volume;
+pub mod volume;
 
 pub use error::{Kind, MediaError, Result};
 pub use open::{Form, Image, NewFloppy};
