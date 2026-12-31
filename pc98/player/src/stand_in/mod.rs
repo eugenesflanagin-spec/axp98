@@ -10,7 +10,7 @@
 //! | [`store`] | `pc98-store` | history by itself, files changed by others, locks |
 //! | [`media`] | `pc98-media` | every form of image that the engine does not read itself |
 //!
-//! To change over, the crate goes into `Cargo.toml` and the line in `main.rs` that names the module here is replaced.
+//! `README.md` tells how to change over.
 
 pub mod media;
 pub mod panel;

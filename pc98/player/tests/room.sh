@@ -9,9 +9,9 @@
 # device, no network, and nothing of your desktop: tests can neither disturb you nor be disturbed. Drawing is done by
 # the processor. For wayland, the desktop is wayfire inside that screen, with X11 as its "monitor".
 #
-# It needs bubblewrap, Xvfb, dbus, xdotool, xprop, xclip and ImageMagick, for x11 a window manager (openbox, metacity
-# or marco), for wayland wayfire and wl-clipboard,
-# and for the test of all ways of drawing the software drivers of Mesa (llvmpipe and lavapipe).
+# It needs bubblewrap, Xvfb, dbus, xdotool, xprop, xclip and ImageMagick; for x11 a window manager (openbox, metacity
+# or marco); for wayland wayfire and wl-clipboard; for the test of all ways of drawing the software drivers of Mesa
+# (llvmpipe and lavapipe).
 # Environment: CARGO (default: cargo), ROOM_OUT (a folder that can be written; default: none), ROOM_TESTS (only tests
 # with this in their name), ROOM_SCALE (the scaling of the wayland desktop, such as 1.5).
 set -euo pipefail
