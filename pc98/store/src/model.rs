@@ -69,6 +69,8 @@ pub(crate) struct Plan {
     pub fails_on: bool,
     /// Room for this many bytes.
     pub room: Option<usize>,
+    /// Just before this step, another program writes these bytes into a file.
+    pub guest: Option<(usize, &'static str, &'static [u8])>,
     /// A file system such as FAT.
     pub fat: bool,
 }
@@ -125,10 +127,23 @@ impl World {
         self.step += 1;
         self.clock += 1;
         self.steps.push(text);
+        if let Some((_, path, bytes)) = self.plan.guest.filter(|(at, _, _)| *at == step)
+            && let Ok(inode) = self.find(Path::new(path))
+        {
+            self.overwrite(inode, bytes);
+        }
         match self.plan.fail_at {
             Some((at, number)) if step == at || (self.plan.fails_on && step > at) => Err(error(number)),
             _ => Ok(()),
         }
+    }
+
+    fn overwrite(&mut self, inode: u64, bytes: &[u8]) {
+        self.unsynced.insert(inode);
+        self.clock += 1;
+        let modified = self.clock;
+        let node = self.now.get_mut(&inode).unwrap();
+        (node.bytes, node.modified) = (bytes.to_vec(), modified);
     }
 
     fn stopped(&self) -> io::Result<()> {
@@ -247,12 +262,7 @@ impl Model {
                 world.change(folder, vec![(name, Some(inode))]).unwrap();
                 inode
             });
-            world.unsynced.insert(inode);
-            world.clock += 1;
-            let clock = world.clock;
-            let node = world.now.get_mut(&inode).unwrap();
-            node.bytes = bytes.to_vec();
-            node.modified = clock;
+            world.overwrite(inode, bytes);
         }
     }
 

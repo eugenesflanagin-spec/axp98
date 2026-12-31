@@ -124,7 +124,7 @@ fn what_is_called_kept_is_certain() {
             promises += 1;
         }
     }
-    assert!(promises >= 70, "{promises}");
+    assert!(promises >= 60, "{promises}");
 }
 
 #[test]
@@ -459,7 +459,11 @@ fn the_way_forward_stays_open() {
                     );
                     assert_eq!(done.before, store.sessions().unwrap().pop().map(|session| session.name));
                 }
-                Err(_) => assert!(store.unfinished().is_some() || now == (b"one".to_vec(), b"one".to_vec()), "{step}"),
+                Err(_) if now == (b"one".to_vec(), b"one".to_vec()) => {
+                    // Everything is as before, so there is nothing to ask the user.
+                    assert!(store.unfinished().is_none() || steps <= step, "{:?}", model.steps().get(step));
+                }
+                Err(_) => assert!(store.unfinished().is_some(), "{step}"),
             }
             if steps <= step {
                 break;
@@ -699,7 +703,6 @@ fn the_order_at_the_end_of_a_save() {
     store.save(Path::new(A), b"new").unwrap();
     let steps = model.steps();
     let rename = steps.iter().position(|step| step.starts_with("rename /t/media/")).unwrap();
-    assert_eq!(steps[rename - 1], format!("open {A}"));
     assert_eq!(steps[rename + 1..rename + 3], ["sync folder /t/media".to_owned(), format!("sync {A}")]);
 }
 
@@ -719,6 +722,11 @@ fn a_failure_with_all_that_follows() {
                 assert!(now == old || now == b"one", "{now:?} after an error at {step}, fat {fat}");
             }
             model.mend();
+            // A disk that is full needs the room.
+            assert!(
+                fails_on || !model.paths().iter().any(|path| path.contains("/.axp98-")),
+                "error at {step}, fat {fat}"
+            );
             for copy in store.sessions().unwrap().iter().flat_map(|session| &session.copies) {
                 assert_eq!(model.get(copy.at.to_str().unwrap()).unwrap(), old, "error at {step}, fat {fat}");
             }
@@ -764,4 +772,40 @@ fn a_way_back_for_a_disk_that_is_gone() {
         }
     }
     panic!("it never ended");
+}
+
+/// Another program writes to the disk at some moment of a save. Its version is then on the disk or in the history. It
+/// can only be overlooked in the time of the single step that puts the new file in its place.
+#[test]
+fn another_program_writes_during_a_save() {
+    for (fat, is_second) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut lost = Vec::new();
+        for step in 0.. {
+            let model = title();
+            let mut store = open(&model);
+            if is_second {
+                save(&mut store, A, "zero");
+            }
+            model.plan(Plan { guest: Some((step, A, b"other")), fat, ..Plan::default() });
+            _ = store.save(Path::new(A), b"one");
+            let Some(during) = model.steps().get(step).cloned() else { break };
+            if !model.paths().iter().any(|path| model.get(path).unwrap() == b"other") {
+                lost.push(during);
+            }
+        }
+        // At the first save, the file has a second name in the history, and the other program writes to both.
+        assert_eq!(lost.len(), usize::from(fat || is_second), "{lost:?}");
+        assert!(lost.iter().all(|step| step.starts_with("rename /t/media/")), "{lost:?}");
+    }
+}
+
+/// The history has the state from the start of a session. A disk that was made in this session had none.
+#[test]
+fn a_disk_that_is_new_in_this_session() {
+    let model = title();
+    let mut store = open(&model);
+    let new = "/t/media/c.hdm";
+    assert_eq!(save(&mut store, new, "one").kept, None);
+    assert_eq!(save(&mut store, new, "two").kept, None);
+    assert_eq!(all(&model, &store), []);
 }

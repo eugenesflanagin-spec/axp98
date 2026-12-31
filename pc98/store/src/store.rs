@@ -95,8 +95,6 @@ const TRIES: usize = 20;
 struct Current {
     name: String,
     folder: PathBuf,
-    /// Files whose state from before this session is safe, or for which there is nothing more to keep.
-    settled: HashSet<PathBuf>,
 }
 
 /// The saves of one title. Only one store can be open for a title at any time, in all programs together.
@@ -106,7 +104,10 @@ pub struct Store {
     files: Box<dyn Files>,
     title: PathBuf,
     options: Options,
+    /// `None` until there is something to keep.
     current: Option<Current>,
+    /// Files whose state from before this session is safe, or that had none.
+    settled: HashSet<PathBuf>,
     /// What we last read or wrote.
     known: HashMap<PathBuf, Stat>,
     /// Files whose last save ended with an error at the very end. Nobody knows what is on the disk. It can be the
@@ -140,6 +141,7 @@ impl Store {
             title: title.to_owned(),
             options,
             current: None,
+            settled: HashSet::new(),
             known: HashMap::new(),
             doubtful: HashMap::new(),
             unsure: HashSet::new(),
@@ -447,14 +449,15 @@ impl Store {
         let result = self
             .write_new(&temporary, bytes, before.as_ref().filter(|now| now.what == What::File), original)
             .map_err(SaveError::from)
-            .and_then(|written| Ok((written, self.keep_former(&target, before, changed_outside, purpose)?)))
-            .and_then(|done| {
+            .and_then(|written| {
                 let is_file = before.is_some_and(|before| before.what == What::File);
                 let former = if is_file { Some(self.files.hold(&target)?) } else { None };
+                let saved = self.keep_former(&target, before, changed_outside, purpose)?;
+                // Nothing may come in between: `keep_former` has just looked whether the file is still the same.
                 self.files.rename(&temporary, &target)?;
-                Ok((done, former))
+                Ok((written, saved, former))
             });
-        let (((stat, lock), mut saved), former) = match result {
+        let ((stat, lock), mut saved, former) = match result {
             Ok(done) => done,
             Err(error) => {
                 _ = self.files.remove(&temporary);
@@ -463,10 +466,8 @@ impl Store {
         };
         saved.written = true;
         self.known.insert(target.clone(), stat);
-        if let Some(current) = &mut self.current {
-            // What is there now is from this session, so there is nothing more to keep.
-            current.settled.insert(target.clone());
-        }
+        // What is there now is from this session, so there is nothing more to keep.
+        self.settled.insert(target.clone());
         if original {
             match lock {
                 Some(lock) => self.originals.insert(target.clone(), lock),
@@ -495,7 +496,7 @@ impl Store {
     ) -> Result<Saved> {
         let mut saved = Saved { changed_outside, ..Saved::default() };
         let Some(before) = before else { return Ok(saved) };
-        let is_settled = self.current.as_ref().is_some_and(|current| current.settled.contains(target));
+        let is_settled = self.settled.contains(target);
         if !is_settled || changed_outside {
             let why = match purpose {
                 Purpose::GoBack => Why::GoingBack,
@@ -503,7 +504,7 @@ impl Store {
                 Purpose::Save => Why::Start,
             };
             if is_settled {
-                self.current = None;
+                self.end_session();
             }
             match self.keep(target, &before, why) {
                 Ok(name) => saved.kept = Some(name),
@@ -547,10 +548,13 @@ impl Store {
             history::copy(&*self.files, target, &copy)?;
         }
         self.files.sync_folder(&above)?;
-        if let Some(current) = &mut self.current {
-            current.settled.insert(target.to_owned());
-        }
+        self.settled.insert(target.to_owned());
         Ok(name)
+    }
+
+    fn end_session(&mut self) -> Option<Current> {
+        self.settled.clear();
+        self.current.take()
     }
 
     fn session(&mut self, why: Why) -> Result<&Current> {
@@ -572,7 +576,7 @@ impl Store {
                 _ = self.files.remove_folder(&folder);
                 return Err(error.into());
             }
-            self.current = Some(Current { name, folder, settled: HashSet::new() });
+            self.current = Some(Current { name, folder });
         }
         self.current.as_ref().ok_or_else(|| SaveError::new(Kind::Other, "There is no session."))
     }
@@ -630,8 +634,7 @@ impl Store {
                     _ = self.files.remove(temporary);
                     return Ok(path);
                 }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                // No second names here, for example on FAT.
+                // The name is taken, or there are no second names here, for example on FAT.
                 Err(_) => match self.files.stat(&path) {
                     Ok(_) => {}
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -681,13 +684,13 @@ impl Store {
             wanted.push(copy);
         }
 
-        self.current = None;
+        self.end_session();
         // Nothing may be tidied away now: the oldest session can be the one that is wanted.
         let limits = std::mem::replace(&mut self.options.limits, Limits { sessions: usize::MAX, bytes: u64::MAX });
         let done = self.go_back_to(session, &wanted);
         self.options.limits = limits;
         // The next save begins a new session, which keeps the state that was just brought back.
-        result.before = self.current.take().map(|current| current.name);
+        result.before = self.end_session().map(|current| current.name);
         done?;
         result.files = wanted
             .into_iter()
@@ -705,8 +708,13 @@ impl Store {
     fn go_back_to(&mut self, session: &str, wanted: &[history::Copy]) -> Result<()> {
         let sign = self.title.join(history::FOLDER).join(history::GOING_BACK);
         _ = self.files.remove(&sign);
-        self.write_new(&sign, session.as_bytes(), None, false)?;
-        self.files.sync_folder(&self.title.join(history::FOLDER))?;
+        let begun = self
+            .write_new(&sign, session.as_bytes(), None, false)
+            .and_then(|_| self.files.sync_folder(&self.title.join(history::FOLDER)));
+        if let Err(error) = begun {
+            self.end_sign(&sign);
+            return Err(error.into());
+        }
         let mut touched = Vec::new();
         for copy in wanted {
             touched.push(&copy.of);
@@ -726,7 +734,7 @@ impl Store {
         let Some(current) = &self.current else { return Ok(()) };
         let folder = current.folder.clone();
         // The others were not changed yet, and what lies in the history for them may be half a copy.
-        let kept: Vec<_> = files.iter().filter(|file| current.settled.contains(**file)).collect();
+        let kept: Vec<_> = files.iter().filter(|file| self.settled.contains(**file)).collect();
         for file in kept {
             match self.files.read(&folder.join(history::place(&self.title, file))) {
                 Ok(bytes) => _ = self.replace(file, &bytes, Purpose::GoBack)?,
