@@ -54,9 +54,14 @@ impl Overlay {
 
     /// A drive begins or ends its work.
     pub fn drive(&mut self, drive: Drive, state: DriveState) -> bool {
-        let before = self.drives[drive as usize];
-        self.drives[drive as usize] = Some((state, self.now));
-        before.map(|(state, _)| state) != Some(state)
+        let light = &mut self.drives[drive as usize];
+        let before = light.map(|(state, _)| state);
+        // A drive that rests keeps the time since when it does, and one without a light stays without.
+        if before != Some(state) && (before.is_some() || busy(state)) {
+            *light = Some((state, self.now));
+            return true;
+        }
+        false
     }
 
     /// The time in seconds of any steady clock. True when the picture changes.
@@ -169,6 +174,22 @@ mod tests {
         assert_eq!(texts(&overlay), ["CD"]);
         assert!(overlay.tick(63.0));
         assert!(texts(&overlay).is_empty());
+    }
+
+    #[test]
+    fn a_drive_that_reports_again_and_again_that_it_rests() {
+        let mut overlay = Overlay::default();
+        for tenth in 0..20 {
+            overlay.tick(f64::from(tenth) / 10.0);
+            assert!(!overlay.drive(Drive::Fdd1, DriveState::Idle), "it has never worked, so it has no light");
+            assert!(overlay.shapes((640, 400)).is_empty());
+        }
+        assert!(overlay.drive(Drive::Fdd1, DriveState::Reading));
+        for tenth in 20..60 {
+            overlay.drive(Drive::Fdd1, DriveState::Idle);
+            overlay.tick(f64::from(tenth) / 10.0);
+        }
+        assert!(overlay.shapes((640, 400)).is_empty(), "the light goes out");
     }
 
     #[test]

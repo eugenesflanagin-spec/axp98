@@ -336,8 +336,9 @@ impl<A: Clone> Page<A> {
         }
         for spot in &self.spots {
             let [left, right] = if self.focus == Some(spot.id) { [">", "<"] } else { ["[", "]"] };
-            put(spot.area.y + 2, spot.area.x, left.into());
-            put(spot.area.y + 2, spot.area.right() - 8, right.into());
+            let y = spot.area.y + ((spot.area.height - 16) / 2).min(2);
+            put(y, spot.area.x, left.into());
+            put(y, spot.area.right() - 8, right.into());
         }
         rows.sort_by_key(|(y, _)| *y);
         let mut out = String::new();

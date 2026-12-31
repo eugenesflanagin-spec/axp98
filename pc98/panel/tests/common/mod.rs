@@ -9,7 +9,7 @@ use pc98_contract::{
     engine::Drive,
     job::{BootDevice, Job, Language, Model, Title},
     keys,
-    text::{Cell, TextLayer},
+    text::{Cell, FONT_SIZE, TextLayer},
 };
 use pc98_panel::{
     Dialog, DiskFact, Facts, Fit, Image, Input, Inside, Key, Lang, Outcome, Panel, Session, Table, Trouble,
@@ -192,4 +192,33 @@ pub fn pictures(lang: Lang, window: (i32, i32), font: &[u8]) -> Vec<(String, Ima
     }
     add("30-overlay", panel.draw(font).unwrap(), 400);
     all
+}
+
+/// A font in which every letter looks different, and like no letter at all. So the approved pictures do not depend on
+/// the font of `pc98/assets`, and no font has to lie here.
+pub fn made_up_font() -> Vec<u8> {
+    let mut font = vec![0; FONT_SIZE];
+    // A frame on the left and above shows the place of a letter, the points inside its number.
+    let mut letter = |at: usize, code: usize, wide: bool| {
+        for row in 0..15 {
+            let points = match row {
+                0 => 0xFE,
+                3..=6 => 0x80 | (code >> (4 * (row - 3)) & 15) << 2,
+                _ => 0x80,
+            };
+            font[at + row] = points as u8;
+            if wide {
+                font[at + 16 + row] = if row == 0 { 0xFE } else { 0 };
+            }
+        }
+    };
+    for code in (0x21..=0x7E).chain(0xA1..=0xDF) {
+        letter(0x800 + code * 16, code, false);
+    }
+    for row in 0..92 {
+        for column in 1..=94 {
+            letter(0x1800 + row * 0xC00 + column * 32, row << 8 | column, true);
+        }
+    }
+    font
 }

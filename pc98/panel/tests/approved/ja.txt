@@ -1,0 +1,397 @@
+==== 1-disks
+  例題アドベンチャー                                       PC-9801RA, 20 MHz
+  ドライブ1   ディスク1 マスターディ…  書き込み禁止、最後に使用  [取り出す]
+  ドライブ2   ディスク2 シナリオ1                                 [取り出す]
+  すべて保存されています。
+  入れるドライブ：     [● ドライブ1][○ ドライブ2]
+ [  1 マスターディスク                               ドライブ1に入っています]
+ [  2 シナリオ1                                      ドライブ2に入っています]
+ >  3 シナリオ2                              ← 画面に「disk 3」と出ています<
+ [  4 オープニング                                                          ]
+ [  5 セーブディスク                                                        ]
+  [N セーブ用ディスクを作る] [A ディスクイメージを追加] [E 以前のセーブ]
+  [T 文字をコピー] [S 速度] [O サウンド] [P 画面] [K キー] [M その他]
+  [G 再開する]
+  数字：ドライブ1に入れる　Shift+数字：ドライブ2　矢印とEnter：選ぶ
+
+==== 2-new-disk
+  セーブ用ディスクを作る                                  例題アドベンチャー
+  フォーマット済みの空のディスクを、このタイトルのフォルダーに作ります。ドラ
+  イブ2にこのようなディスクが必要なタイトルもあります。
+  容量：               >● 1.2MB（2HD）<[○ 640KB（2DD）]
+  入れる場所：         [○ ドライブ1][● ドライブ2][○ まだ入れない]
+  [ディスクを作る]
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 3-speed
+  速度                                                    例題アドベンチャー
+  このタイトルはPC-9801RA（20MHz）で動いています。
+  機種と速さは起動するときに決まります。変えるには、一度だけ次のように起動し
+  てください。
+  pc98run --speed fast --remember FILE
+  「fast」の代わりに「slow」「normal」またはMHzの数字も使えます。
+  ディスクの待ち時間： >● 短くする<[○ 実機と同じ]
+  コピープロテクトのあるディスクでは、実機と同じ待ち時間が必要なことがありま
+  す。
+  60Hzでなめらかに：   [● オフ][○ オン]
+  「オン」にすると60Hzのモニターで動きがなめらかになりますが、タイトルの進み
+  方が6.3%速くなります。
+  この設定は、ウィンドウを閉じるまで有効です。
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 4-sound
+  サウンド                                                例題アドベンチャー
+  音量（%）：          [○   0][○  10][○  20][○  30][○  40][○  50]
+                       [○  60][○  70][○  80][○  90]>● 100<
+  現在の音量は100%です。
+  サウンドボード：PC-9801-86
+  MIDIの音楽はまだ再生できません。音楽が聞こえないときは、タイトル側の設定で
+  FM音源を選んでください。
+  この設定は、ウィンドウを閉じるまで有効です。
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 5-picture
+  画面                                                    例題アドベンチャー
+  大きさ：             >● 自動<[○ 1倍][○ 2倍][○ 3倍][○ 4倍][○ 5倍]
+                       [○ 6倍]
+  縦横比：             [● 点を正方形に（くっきり）]
+                       [○ 4:3（当時のモニター）]
+  全画面表示：         [● オフ][○ オン]
+  Alt+Enterでいつでも切り替えられます。
+  言語：               [○ デスクトップと同じ][○ English][● 日本語]
+  この設定は、ウィンドウを閉じるまで有効です。
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 6-keys
+  キー                                                    例題アドベンチャー
+  キーボード：         >● キーの位置（ゲーム向け）<
+                       [○ キーの文字（文章向け）]
+  「キーの文字」では、デスクトップの日本語入力も使えます。ただし、キーを直接
+  調べるプログラムには届きません。
+  このパネルのキー：   [● Right Ctrl][○ Right Alt][○ F11][○ F12]
+                       [○ Scroll Lock][○ Menu]
+  Ctrl+Alt+Enterでもいつでも開けます。
+  コントローラー：     [● ジョイスティック][○ キーを押す][○ 使わない]
+  コントローラーは接続されていません。
+  [PC-98の特殊キー...]
+  この設定は、ウィンドウを閉じるまで有効です。
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 7-special-keys
+  PC-98の特殊キー                                         例題アドベンチャー
+  多くのキーボードにはないキーです。選ぶとタイトルが再開し、そのキーが送られ
+  ます。同じ働きをするお使いのキーボードのキーを横に示します。
+  >STOP = Pause< [COPY = Print Screen] [HELP = End] [XFER] [NFER] [HOME CLR]
+  [ROLL UP] [ROLL DOWN] [INS] [DEL] [vf.1] [vf.2] [vf.3] [vf.4] [vf.5]
+  次のキーは、もう一度選ぶまで押したままになります：
+  [KANA] [CAPS] [GRPH = Left Alt]
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 8-saves
+  以前のセーブ                                            例題アドベンチャー
+  戻す前に、今のセーブもこの一覧に加えます。失われるものはありません。
+ >2026-12-03 20:15                                                          <
+ [2026-12-02 20:15                                                          ]
+ [2026-12-01 20:15                                                          ]
+  クイックセーブはパソコン全体の今の状態を残しますが、このウィンドウを閉じる
+  と消えます。
+  [クイックセーブ]
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 9-more
+  その他                                                  例題アドベンチャー
+  >文字を貼り付け<
+  [PC-98の特殊キー]
+  [今すぐ保存]
+  [レポートを保存]
+  レポートは不具合を調べるためのものです。バージョン、設定、プログラムの最後
+  の呼び出しが入ります。名前、保存場所、タイトルのデータは入りません。
+  [axp98について]
+  [タイトルを終了する]
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 10-about
+  axp98について                                           例題アドベンチャー
+  このウィンドウは、LinuxでPC-98のプログラムを動かすフリーソフトウェアaxp98
+  のものです。
+  中で動いているパソコン：test pattern 0.1.0
+  axp98 is Copyright (C) 2026 by Eugene Flanagin.
+  Licensed under LGPL-2.1-or-later.
+  pc98-panel 0.1.0
+  https://github.com/eugenesflanagin-spec/axp98
+  >戻る<
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 11-go-back
+  例題アドベンチャー
+  2026-12-03 20:15のセーブに戻しますか。
+  その前に、今のセーブを一覧に加えます。
+  >1  戻す                                                                 <
+  [2  戻さない                                                             ]
+  矢印とEnter、または数字：選ぶ　Esc：やめる
+
+==== 12-stop
+  例題アドベンチャー
+  Disk 1を保存できませんでした。変更はまだメモリーに残っています。
+  No space left on device
+  ウィンドウを閉じないでください。保存先の空きを増やすか、つなぎ直してから、
+  もう一度保存してください。
+  >   OK                                                                   <
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== 13-close-unsaved
+  例題アドベンチャー
+  Disk 1を保存できなかったため、このまま終了すると内容が失われます。
+  No space left on device
+  保存先の空きを増やすか、つなぎ直してから、もう一度お試しください。
+  >1  もう一度保存して終了する                                             <
+  [2  タイトルを続ける                                                     ]
+  [3  変更を捨てて終了する                                                 ]
+  矢印とEnter、または数字：選ぶ　Esc：やめる
+
+==== full-1-disks
+  とても長い名前のタイトル、第三巻 〜 and an even longe…  PC-9821Ap, 66 MHz
+  ドライブ1   名前 名前 名前 名前 名…  書き込み禁止、最後に使用  [取り出す]
+  ドライブ2   空
+  CDドライブ  CD 😀 Ünïcödé                                       [取り出す]
+  名前名前名前名前名…を保存できませんでした。変更はま…  [もう一度保存する]
+  入れるドライブ：     [● ドライブ1][○ ドライブ2]
+ >  1 Disk 1 長い名前のディスク with a long label that never ends and goe… <
+ [  2 Disk 2 長い名前のディスク with a long label that never ends and goe… ]
+ [  3 Disk 3 長い名前のディスク with a long label that never ends and goe… ]
+ [  4 Disk 4 長い名前のディスク with a long label that never ends and goe… ]
+ [  5 Disk 5 長い名前のディスク with a long label that never ends and goe… ]
+ [    ▼ 下にあと7件                                                        ]
+  [N セーブ用ディスクを作る] [A ディスクイメージを追加] [C CDイメージを追加]
+  [E 以前のセーブ] [T 文字をコピー] [S 速度] [O サウンド] [P 画面] [K キー]
+  [M その他] [G 再開する]
+  数字：ドライブ1に入れる　Shift+数字：ドライブ2　矢印とEnter：選ぶ
+
+==== full-2-new-disk
+  セーブ用ディスクを作る               とても長い名前のタイトル、第三巻 〜…
+  フォーマット済みの空のディスクを、このタイトルのフォルダーに作ります。ドラ
+  イブ2にこのようなディスクが必要なタイトルもあります。
+  容量：               >● 1.2MB（2HD）<[○ 640KB（2DD）]
+  入れる場所：         [○ ドライブ1][● ドライブ2][○ まだ入れない]
+  [ディスクを作る]
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-3-speed
+  速度                                 とても長い名前のタイトル、第三巻 〜…
+  このタイトルはPC-9821Ap（66MHz）で動いています。
+  機種と速さは起動するときに決まります。変えるには、一度だけ次のように起動し
+  てください。
+  pc98run --speed fast --remember FILE
+  「fast」の代わりに「slow」「normal」またはMHzの数字も使えます。
+  ディスクの待ち時間： >● 短くする<[○ 実機と同じ]
+  コピープロテクトのあるディスクでは、実機と同じ待ち時間が必要なことがありま
+  す。
+  60Hzでなめらかに：   [● オフ][○ オン]
+  「オン」にすると60Hzのモニターで動きがなめらかになりますが、タイトルの進み
+  方が6.3%速くなります。
+  この設定は、ウィンドウを閉じるまで有効です。
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-4-sound
+  サウンド                             とても長い名前のタイトル、第三巻 〜…
+  音量（%）：          [○   0][○  10][○  20][○  30][○  40][○  50]
+                       [○  60][○  70][○  80]>●  85<[○  90][○ 100]
+  現在の音量は85%です。
+  サウンドボード：PC-9801-86
+  MIDIの音楽はまだ再生できません。音楽が聞こえないときは、タイトル側の設定で
+  FM音源を選んでください。
+  この設定は、ウィンドウを閉じるまで有効です。
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-5-picture
+  画面                                 とても長い名前のタイトル、第三巻 〜…
+  大きさ：             [○ 自動][○ 1倍][○ 2倍][○ 3倍][○ 4倍][○ 5倍]
+                       [○ 6倍]>● 16倍<
+  縦横比：             [● 点を正方形に（くっきり）]
+                       [○ 4:3（当時のモニター）]
+  全画面表示：         [● オフ][○ オン]
+  Alt+Enterでいつでも切り替えられます。
+  言語：               [○ デスクトップと同じ][○ English][● 日本語]
+  この設定は、ウィンドウを閉じるまで有効です。
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-6-keys
+  キー                                 とても長い名前のタイトル、第三巻 〜…
+  キーボード：         >● キーの位置（ゲーム向け）<
+                       [○ キーの文字（文章向け）]
+  「キーの文字」では、デスクトップの日本語入力も使えます。ただし、キーを直接
+  調べるプログラムには届きません。
+  このパネルのキー：   [○ Right Ctrl][○ Right Alt][○ F11][○ F12]
+                       [○ Scroll Lock][○ Pause][○ Menu]
+                       [● Keypad MemMultiply and more words than…]
+  Ctrl+Alt+Enterでもいつでも開けます。
+  コントローラー：     [● ジョイスティック][○ キーを押す][○ 使わない]
+  接続中：Some Controller with a very long name, Some Controller with a ve…
+  [PC-98の特殊キー...]
+  この設定は、ウィンドウを閉じるまで有効です。
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-7-special-keys
+  PC-98の特殊キー                      とても長い名前のタイトル、第三巻 〜…
+  多くのキーボードにはないキーです。選ぶとタイトルが再開し、そのキーが送られ
+  ます。同じ働きをするお使いのキーボードのキーを横に示します。
+  >STOP = Some long ke…< [COPY = Some long ke…] [HELP = Some long ke…]
+  [XFER = Some long ke…] [NFER = Some long ke…]
+  [HOME CLR = Some long ke…] [ROLL UP = Some long ke…]
+  [ROLL DOWN = Some long ke…] [INS = Some long ke…] [DEL = Some long ke…]
+  [vf.1 = Some long ke…] [vf.2 = Some long ke…] [vf.3 = Some long ke…]
+  [vf.4 = Some long ke…] [vf.5 = Some long ke…]
+  次のキーは、もう一度選ぶまで押したままになります：
+  [KANA = Some long ke…: 押したまま] [CAPS = Some long ke…]
+  [GRPH = Some long ke…]
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-8-saves
+  以前のセーブ                         とても長い名前のタイトル、第三巻 〜…
+  戻す前に、今のセーブもこの一覧に加えます。失われるものはありません。
+ >1 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…<
+ [2 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [3 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [4 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [5 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [6 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [7 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [8 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [9 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長…]
+ [    ▼ 下にあと31件                                                       ]
+  クイックセーブはパソコン全体の今の状態を残しますが、このウィンドウを閉じる
+  と消えます。
+  [クイックセーブ] [クイックセーブに戻る]
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-9-more
+  その他                               とても長い名前のタイトル、第三巻 〜…
+  >文字を貼り付け<
+  [PC-98の特殊キー]
+  [今すぐ保存]
+  [レポートを保存]
+  レポートは不具合を調べるためのものです。バージョン、設定、プログラムの最後
+  の呼び出しが入ります。名前、保存場所、タイトルのデータは入りません。
+  [axp98について]
+  [タイトルを終了する]
+  [戻る]
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-10-about
+  axp98について                        とても長い名前のタイトル、第三巻 〜…
+  このウィンドウは、LinuxでPC-98のプログラムを動かすフリーソフトウェアaxp98
+  のものです。
+  中で動いているパソコン：test pattern 0.1.0
+  axp98 is Copyright (C) 2026 by Eugene Flanagin.
+  Licensed under LGPL-2.1-or-later.
+  pc98-panel 0.1.0
+  https://github.com/eugenesflanagin-spec/axp98
+  >戻る<
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-11-go-back
+  とても長い名前のタイトル、第三巻 〜 and an even longer second name of it…
+  1 長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い
+  長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長い長
+  い長い長い長い長い長い長い長い長い長い長い長い長い長いのセーブに戻します
+  か。
+  その前に、今のセーブを一覧に加えます。
+  >1  戻す                                                                 <
+  [2  戻さない                                                             ]
+  矢印とEnter、または数字：選ぶ　Esc：やめる
+
+==== full-12-stop
+  とても長い名前のタイトル、第三巻 〜 and an even longer second name of it…
+  Disk 1を保存できませんでした。変更はまだメモリーに残っています。
+  No space left on device
+  ウィンドウを閉じないでください。保存先の空きを増やすか、つなぎ直してから、
+  もう一度保存してください。
+  >   OK                                                                   <
+  矢印とEnter：選ぶ　Esc：戻る
+
+==== full-13-close-unsaved
+  とても長い名前のタイトル、第三巻 〜 and an even longer second name of it…
+  Disk 1を保存できなかったため、このまま終了すると内容が失われます。
+  No space left on device
+  保存先の空きを増やすか、つなぎ直してから、もう一度お試しください。
+  >1  もう一度保存して終了する                                             <
+  [2  タイトルを続ける                                                     ]
+  [3  変更を捨てて終了する                                                 ]
+  矢印とEnter、または数字：選ぶ　Esc：やめる
+
+==== 20-ask
+  例題アドベンチャー
+  これはセットのディスクBです。このフォルダーにディスクAが見つかりません。
+  ディスクAを選ぶか、なしで続けてください。
+  >1  ディスクAを選ぶ…                                                      <
+  [2  なしで続ける                                                           ]
+  矢印とEnter、または数字：選ぶ　Esc：やめる
+
+==== 21-ask-program
+  例題アドベンチャー
+  このタイトルを起動するプログラムはどれですか。
+  答えは記憶されます。
+  >1  GAME1.EXE                                                              <
+  [2  GAME2.EXE                                                              ]
+  [3  GAME3.EXE                                                              ]
+  矢印とEnter、または数字：選ぶ　Esc：やめる
+
+==== 22-ask-many
+  例題アドベンチャー
+  このタイトルを起動するプログラムはどれですか。
+  答えは記憶されます。
+  >1  GAME1.EXE                                                              <
+  [2  GAME2.EXE                                                              ]
+  [3  GAME3.EXE                                                              ]
+  [4  GAME4.EXE                                                              ]
+  [5  GAME5.EXE                                                              ]
+  [6  GAME6.EXE                                                              ]
+  [7  GAME7.EXE                                                              ]
+  [8  GAME8.EXE                                                              ]
+  [9  GAME9.EXE                                                              ]
+  [   GAME10.EXE                                                             ]
+  [   ▼ 20                                                                  ]
+  矢印とEnter、または数字：選ぶ　Esc：やめる
+
+==== 23-message
+  例題アドベンチャー
+  これは圧縮ファイルです。
+  展開してから、フォルダーまたは最初のディスクを開いてください。
+  >   OK                                                                     <
+
+==== 24-ask-long
+  例題アドベンチャー
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text
+  Text Text Text Text Text Text Text Text Text Text Text Text Text Text Text…
+  [1  長い答え 長い答え 長い答え 長い答え 長い答え 長い答え 長い答え 長い答え]
+      長い答え 長い答え 長い答え 長い答え 長い答え 長い答え 長い答え 長い答え
+      長い答え 長い答え 長い答え 長い答え
+  >2  A long answer that needs more than one line. A long answer that needs  <
+      more than one line. A long answer that needs more than one line.
+  矢印とEnter、または数字：選ぶ　Esc：やめる
+

@@ -221,7 +221,7 @@ pub struct Panel {
     pub(crate) new_size: DiskSize,
     pub(crate) new_drive: Option<Drive>,
     /// First digits of a number with more digits, and whether Shift was held.
-    typed: Option<(u32, bool)>,
+    pub(crate) typed: Option<(u32, bool)>,
     /// Disks that the screen of the program names, with its words.
     pub(crate) named: Vec<(u32, String)>,
     /// The panel key is down; true when something else was pressed meanwhile.
@@ -809,10 +809,6 @@ impl Panel {
     /// The open page as text, for tests. Empty when the panel is closed.
     pub fn dump(&self) -> String {
         if self.open { self.page().dump() } else { String::new() }
-    }
-
-    pub(crate) fn typed(&self) -> bool {
-        self.typed.is_some()
     }
 }
 

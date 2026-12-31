@@ -387,9 +387,9 @@ impl Trouble {
 }
 
 /// Every kind of error of the engine has a message with the same name.
-impl From<&EngineError> for Trouble {
-    fn from(error: &EngineError) -> Self {
-        Self::new(<ErrorKind as Word>::word(error.kind)).because(&*error.reason)
+impl From<EngineError> for Trouble {
+    fn from(error: EngineError) -> Self {
+        Self::new(<ErrorKind as Word>::word(error.kind)).because(error.reason)
     }
 }
 
@@ -527,7 +527,7 @@ mod tests {
     fn every_error_of_the_engine_has_a_message() {
         for (word, kind) in ErrorKind::WORDS {
             assert!(Table::built_in().message(word).is_some(), "{word}");
-            let trouble = Trouble::from(&EngineError::new(*kind, "why"));
+            let trouble = Trouble::from(EngineError::new(*kind, "why"));
             let [text, advice, detail] = trouble.say(Lang::Ja);
             assert_ne!(text, Table::built_in().text(Text::DidNotWork, Lang::Ja));
             assert!(!advice.is_empty());

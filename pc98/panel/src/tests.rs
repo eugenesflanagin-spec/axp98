@@ -184,7 +184,7 @@ fn reach(start: &Panel, inputs: impl Fn(&Panel) -> Vec<Input>) -> BTreeSet<Strin
     // The focus of the pages below is left out: every one of them is a state of its own anyway.
     let state = |panel: &Panel| {
         let names: Vec<_> = panel.views.iter().map(|view| &view.name).collect();
-        format!("{names:?} {:?} {:?} {}", panel.target_drive(), panel.typed(), panel.dump())
+        format!("{names:?} {:?} {:?} {}", panel.target_drive(), panel.typed, panel.dump())
     };
     let mut seen = HashSet::from([state(start)]);
     let mut waiting = vec![start.clone()];

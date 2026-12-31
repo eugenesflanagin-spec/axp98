@@ -14,6 +14,8 @@
 //! | a text or a message by its code | [`Table`], [`Trouble`] |
 //! | the size of the picture and the place of the pointer | [`Fit`] |
 //! | the text screen as Unicode text | [`screen::lines`] |
+#![doc = ""]
+#![doc = include_str!("../README.md")]
 
 mod dialog;
 pub mod draw;

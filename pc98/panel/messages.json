@@ -25,7 +25,7 @@
     "add-disk": {"en": "Add a disk image", "ja": "ディスクイメージを追加"},
     "add-cd": {"en": "Add a CD image", "ja": "CDイメージを追加"},
     "speed": {"en": "Speed", "ja": "速度"},
-    "sound": {"en": "Sound", "ja": "音"},
+    "sound": {"en": "Sound", "ja": "サウンド"},
     "picture": {"en": "Picture", "ja": "画面"},
     "keys": {"en": "Keys", "ja": "キー"},
     "copy-text": {"en": "Copy text", "ja": "文字をコピー"},
@@ -107,7 +107,7 @@
     "special-keys": {"en": "Special PC-98 keys", "ja": "PC-98の特殊キー"},
     "special-about": {"en": "Most keyboards do not have these keys. When you choose one, the title goes on and receives it. A key of your keyboard that does the same stands beside it.", "ja": "多くのキーボードにはないキーです。選ぶとタイトルが再開し、そのキーが送られます。同じ働きをするお使いのキーボードのキーを横に示します。"},
     "hold-about": {"en": "These stay down until you choose them again:", "ja": "次のキーは、もう一度選ぶまで押したままになります："},
-    "key-down": {"en": "down", "ja": "押したまま"},
+    "key-down": {"en": "held down", "ja": "押したまま"},
 
     "saves-about": {"en": "Before you go back, the present saves are added to this list. So nothing is lost.", "ja": "戻す前に、今のセーブもこの一覧に加えます。失われるものはありません。"},
     "saves-none": {"en": "There are no earlier saves yet.", "ja": "以前のセーブはまだありません。"},

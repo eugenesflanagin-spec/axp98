@@ -547,11 +547,6 @@ impl Panel {
         // Twice: the first time shows how high it has to be.
         make(make(self.size.1.min(640) - 16).full_height())
     }
-
-    /// True while the first digit of a longer number stands there.
-    pub fn is_typing(&self) -> bool {
-        self.typed()
-    }
 }
 
 /// A page with a message and answers below each other, for a question inside the panel and for `pc98play --ask`. `show`
