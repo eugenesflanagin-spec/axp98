@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
+
+//! The few calls to the system that Rust's library does not have.
+#![allow(unsafe_code)]
+
+use std::{
+    ffi::{c_int, c_short, c_ulong},
+    os::{fd::AsRawFd, unix::net::UnixStream},
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+#[repr(C)]
+struct PollFd {
+    fd: c_int,
+    events: c_short,
+    revents: c_short,
+}
+
+/// Room for 1,024 processors, the size of `cpu_set_t`.
+type Processors = [u64; 16];
+
+unsafe extern "C" {
+    fn signal(number: c_int, handler: usize) -> usize;
+    fn poll(places: *mut PollFd, count: c_ulong, milliseconds: c_int) -> c_int;
+    fn umask(mask: u32) -> u32;
+    fn sched_getaffinity(process: c_int, size: usize, processors: *mut Processors) -> c_int;
+    fn sched_setaffinity(process: c_int, size: usize, processors: *const Processors) -> c_int;
+}
+
+const SIGHUP: c_int = 1;
+const SIGINT: c_int = 2;
+const SIGTERM: c_int = 15;
+const POLLERR: c_short = 8;
+const POLLHUP: c_short = 16;
+
+static SIGNALS: AtomicU32 = AtomicU32::new(0);
+
+extern "C" fn count(_number: c_int) {
+    SIGNALS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// From now on the signals that ask a program to end are counted and do nothing else.
+pub fn catch_signals() {
+    for number in [SIGHUP, SIGINT, SIGTERM] {
+        // Safety: the handler only changes an atomic number, which is allowed in a signal handler.
+        unsafe { signal(number, count as extern "C" fn(c_int) as usize) };
+    }
+}
+
+/// How many signals have come.
+pub fn signals() -> u32 {
+    SIGNALS.load(Ordering::Relaxed)
+}
+
+/// True when the other side has closed the connection completely, so that nobody can read an answer.
+pub fn is_closed(stream: &UnixStream) -> bool {
+    let mut place = PollFd { fd: stream.as_raw_fd(), events: 0, revents: 0 };
+    // Safety: one valid place, and no waiting.
+    let count = unsafe { poll(&raw mut place, 1, 0) };
+    count > 0 && place.revents & (POLLHUP | POLLERR) != 0
+}
+
+/// Does something while new files are for this user only. Must be called before other threads make files.
+pub fn for_this_user_only<T>(work: impl FnOnce() -> T) -> T {
+    // Safety: the call only exchanges a number of the process.
+    let before = unsafe { umask(0o177) };
+    let result = work();
+    // Safety: as above.
+    unsafe { umask(before) };
+    result
+}
+
+/// Keeps the program, with all threads that it starts later, on so many processors.
+pub fn limit_processors(number: u32) {
+    let mut allowed: Processors = [0; 16];
+    // Safety: the size is that of the place.
+    if unsafe { sched_getaffinity(0, size_of::<Processors>(), &raw mut allowed) } < 0 {
+        return;
+    }
+    let chosen = first(allowed, number);
+    // Safety: as above.
+    unsafe { sched_setaffinity(0, size_of::<Processors>(), &raw const chosen) };
+}
+
+/// The first processors of a set.
+fn first(allowed: Processors, number: u32) -> Processors {
+    let mut left = number.max(1);
+    allowed.map(|word| {
+        (0..64).map(|bit| word & (1 << bit)).filter(|bit| *bit != 0).fold(0, |chosen, bit| {
+            if left == 0 {
+                return chosen;
+            }
+            left -= 1;
+            chosen | bit
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_processors() {
+        let mut allowed = [0; 16];
+        allowed[0] = 0b1011_0000;
+        allowed[2] = 0b11;
+        let mut wanted = [0; 16];
+        wanted[0] = 0b1_0000;
+        assert_eq!(first(allowed, 1), wanted);
+        wanted[0] = 0b1011_0000;
+        wanted[2] = 0b1;
+        assert_eq!(first(allowed, 4), wanted);
+        assert_eq!(first(allowed, 100), allowed);
+    }
+
+    #[test]
+    fn a_closed_connection_is_seen() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        assert!(!is_closed(&ours));
+        // Only one half: the other side still wants to read.
+        theirs.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(!is_closed(&ours));
+        drop(theirs);
+        assert!(is_closed(&ours));
+    }
+}
