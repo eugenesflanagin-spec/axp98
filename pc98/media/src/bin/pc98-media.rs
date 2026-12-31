@@ -27,7 +27,7 @@ never replaces one that is already there.
 
   pc98-media info FILE...                      what each file is, with the sums of its sectors
   pc98-media list [--sums] FILE [DISK]         the files on a disk with a DOS file system
-  pc98-media convert FILE NEW [DISK]           an image that every emulator reads: HDM or D88, HDI for hard disks
+  pc98-media convert FILE NEW [DISK]           an image in a common form: HDM or D88, HDI or NHD for hard disks
   pc98-media patch FILE PATCH NEW              applies an IPS or BPS patch
   pc98-media pack [--free MB] [--names TABLE] FOLDER NEW
                                                a hard disk (HDI) made from a folder

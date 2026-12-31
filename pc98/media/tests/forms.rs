@@ -195,6 +195,40 @@ fn put_label(file: &mut [u8], label: &[u8]) {
 }
 
 #[test]
+fn unusual_d88_disks() {
+    let data = content(3 * 8 * 1024, 1024);
+    let disk = tracks(&data, 1024, 8);
+    let good = d88(&disk, b"", false, 0x20);
+    let read = |file: &[u8]| open(file, "d88").floppy(0).unwrap().tracks.iter().map(Vec::len).collect::<Vec<_>>();
+    assert_eq!(read(&good), [8, 8, 8]);
+    let head = |track: usize, sector: usize| 0x2B0 + (track * 8 + sector) * 1040;
+    // Sectors that could not be read: size 0, but their room is there.
+    let mut room = good.clone();
+    for (track, sector) in [(1, 2), (1, 3), (2, 0)] {
+        room[head(track, sector) + 14..][..2].fill(0);
+    }
+    assert_eq!(read(&room), [8, 8, 8]);
+    assert_eq!(open(&room, "d88").sector_sum(0).unwrap(), sum(&data));
+    // The same without the room.
+    let mut empty = disk;
+    empty[1].sectors[2].1.clear();
+    let mut short = d88(&empty, b"", false, 0x20);
+    short[head(1, 2) + 3] = 3;
+    let image = open(&short, "d88");
+    assert_eq!(image.floppy(0).unwrap().tracks[1].iter().map(|sector| sector.data.len()).sum::<usize>(), 7 * 1024);
+    // More sectors than the track says it has are not read; more than there can be neither.
+    let mut many = good.clone();
+    many[head(2, 0) + 4..][..2].fill(0xFF);
+    assert_eq!(read(&many), [8, 8, 8]);
+    // The last sector is cut.
+    let mut cut = good[..good.len() - 1].to_vec();
+    let size = (cut.len() as u32).to_le_bytes();
+    cut[0x1C..0x20].copy_from_slice(&size);
+    assert_eq!(fault(&cut, "d88").to_string(), "track 2 of this D88 disk goes past the end of the disk");
+    assert_eq!(fault(&good[..good.len() - 1], "d88").to_string(), "this D88 image is cut short");
+}
+
+#[test]
 fn several_disks_in_one_file() {
     let one = content(HDM_SIZE, 1024);
     let two = content(655_360, 512);

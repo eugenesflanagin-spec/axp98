@@ -12,7 +12,7 @@ use std::{borrow::Cow, ops::Range};
 use crate::{
     bytes::Bytes,
     error::{Kind, MediaError, Result},
-    floppy::{Floppy, MAX_TRACKS, Media, PLAIN, Sector, plain_size},
+    floppy::{Floppy, MAX_SECTORS, MAX_TRACKS, Media, PLAIN, Sector, plain_size},
 };
 
 /// Disks in one D88 file.
@@ -82,30 +82,57 @@ pub(crate) fn d88(data: &[u8]) -> Result<Floppy<'_>> {
     disk.first_counts = true;
     disk.label = until_zero(&data[..16]).to_vec();
     disk.protect = data[0x1A] != 0;
-    let first = (0..160).filter_map(|track| data.double(0x20 + 4 * track)).filter(|start| *start != 0).min();
-    let tracks = (first.unwrap_or(0x2A0) - 0x20) / 4;
-    for track in 0..tracks {
-        let start = data.double(0x20 + 4 * track).filter(|start| *start != 0);
-        let Some(mut at) = start else { continue };
-        let fault = || MediaError::damaged(format!("track {track} of this D88 disk goes past the end of the disk"));
-        let count = data.word(at.saturating_add(4)).ok_or_else(fault)?;
-        for _ in 0..count {
-            let head = data.part(at, 16).ok_or_else(fault)?;
-            let body = data.part(at + 16, head.word(14).unwrap_or(0)).ok_or_else(fault)?;
-            disk.add(
-                track,
-                Sector {
-                    id: [head[0], head[1], head[2], head[3]],
-                    single: head[6] & 0x40 != 0,
-                    deleted: head[7] != 0,
-                    status: head[8],
-                    data: Cow::Borrowed(body),
-                },
-            )?;
-            at += 16 + body.len();
+    let starts: Vec<usize> = (0..MAX_TRACKS).map(|track| data.double(0x20 + 4 * track).unwrap_or(0)).collect();
+    // An older form of the header has room for only 160 tracks.
+    let first = starts[..160].iter().filter(|start| **start != 0).min().copied().unwrap_or(0x2A0);
+    for (track, start) in starts.iter().copied().enumerate().take((first - 0x20) / 4) {
+        if start == 0 {
+            continue;
+        }
+        let end = starts.iter().filter(|next| **next > start).min().copied().unwrap_or(data.len());
+        let sectors = match d88_track(data, start, false) {
+            Some((sectors, behind)) if behind <= end => sectors,
+            usual => match d88_track(data, start, true) {
+                Some((sectors, behind)) if behind == end => sectors,
+                _ => usual.map(|(sectors, _)| sectors).ok_or_else(|| {
+                    MediaError::damaged(format!("track {track} of this D88 disk goes past the end of the disk"))
+                })?,
+            },
+        };
+        for sector in sectors {
+            // More than any disk can hold is left out, as `pc98run` does it. The engine sees the image itself.
+            if disk.add(track, sector).is_err() {
+                break;
+            }
         }
     }
     Ok(disk)
+}
+
+/// Reads the sectors of a track, and the place behind the last one. `None` when one goes past the end of the disk.
+///
+/// Some programs wrote the size 0 for a sector that could not be read, but left the room for it. With `room` a sector
+/// of size 0 has that room. (Neetan knows this form too; the rule when to expect it is from there.)
+fn d88_track(data: &[u8], start: usize, room: bool) -> Option<(Vec<Sector<'_>>, usize)> {
+    let mut at = start;
+    let count = data.word(at + 4).unwrap_or(0).min(MAX_SECTORS);
+    let mut sectors = Vec::with_capacity(count);
+    for _ in 0..count {
+        let Some(head) = data.part(at, 16) else { break };
+        let size = match head.word(14) {
+            Some(0) if room => sector_size(head[3]).ok()?,
+            size => size?,
+        };
+        sectors.push(Sector {
+            id: [head[0], head[1], head[2], head[3]],
+            single: head[6] & 0x40 != 0,
+            deleted: head[7] != 0,
+            status: head[8],
+            data: Cow::Borrowed(data.part(at + 16, size)?),
+        });
+        at += 16 + size;
+    }
+    Some((sectors, at))
 }
 
 fn until_zero(text: &[u8]) -> &[u8] {
