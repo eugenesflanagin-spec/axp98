@@ -284,7 +284,10 @@ impl Writer {
         // While the store is held, the thread cannot save anything.
         let mut store = open(&self.shared.store);
         if !self.unsaved().is_empty() {
-            return Err(SaveError::new(Kind::Unsaved, "Something is not saved yet, so going back is not possible now."));
+            return Err(SaveError::new(
+                Kind::Unsaved,
+                "Something is not saved yet, so going back is not possible now.",
+            ));
         }
         store.go_back(session)
     }
@@ -314,9 +317,11 @@ impl Shared {
         loop {
             let now = Instant::now();
             let ready = |disk: &Disk| disk.failed.as_ref().is_none_or(|(_, when)| *when <= now);
-            let next = state.disks.iter().find_map(|(file, disk)| {
-                Some((file.clone(), disk.bytes.clone()?)).filter(|_| ready(disk))
-            });
+            let next = state
+                .disks
+                .iter()
+                .filter(|(_, disk)| ready(disk))
+                .find_map(|(file, disk)| Some((file.clone(), disk.bytes.clone()?)));
             let Some((file, bytes)) = next else {
                 if state.is_ending {
                     return;

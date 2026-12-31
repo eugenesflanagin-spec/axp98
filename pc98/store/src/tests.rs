@@ -116,7 +116,8 @@ fn what_is_called_kept_is_certain() {
         model.plan(Plan { fail_at: Some((step, 5)), ..Plan::default() });
         let first = store.save(Path::new(A), b"one");
         model.mend();
-        for (file, result) in [(A, first), (A, store.save(Path::new(A), b"two")), (B, store.save(Path::new(B), b"two"))] {
+        for (file, result) in [(A, first), (A, store.save(Path::new(A), b"two")), (B, store.save(Path::new(B), b"two"))]
+        {
             let Ok(crate::Saved { kept: Some(session), .. }) = result else { continue };
             let copy = file.replace("/t/", &format!("/t/history/{session}/"));
             assert!(model.certain(&copy).is_some(), "{copy} after an error at {step}");
@@ -379,10 +380,10 @@ fn going_back_and_forward_again() {
     save(&mut store, A, "two");
     save(&mut store, B, "b two");
     let done = store.go_back(&first).unwrap();
-    assert_eq!(done.files.iter().map(|file| (file.file.to_str().unwrap(), file.is_later)).collect::<Vec<_>>(), [
-        (A, false),
-        (B, false)
-    ]);
+    assert_eq!(
+        done.files.iter().map(|file| (file.file.to_str().unwrap(), file.is_later)).collect::<Vec<_>>(),
+        [(A, false), (B, false)]
+    );
     assert_eq!((model.get(A).unwrap(), model.get(B).unwrap()), (b"old".to_vec(), b"old".to_vec()));
     assert!(store.unfinished().is_none());
     // The title goes on from there. The state that was brought back is kept again.
@@ -451,7 +452,11 @@ fn the_way_forward_stays_open() {
                 Ok(done) => {
                     assert_eq!(now, (b"old".to_vec(), b"old".to_vec()), "step {step}");
                     let kept = all(&model, &store).pop().unwrap();
-                    assert_eq!(kept, (Some(Why::GoingBack), vec![format!("{A}=one"), format!("{B}=one")]), "step {step}");
+                    assert_eq!(
+                        kept,
+                        (Some(Why::GoingBack), vec![format!("{A}=one"), format!("{B}=one")]),
+                        "step {step}"
+                    );
                     assert_eq!(done.before, store.sessions().unwrap().pop().map(|session| session.name));
                 }
                 Err(_) => assert!(store.unfinished().is_some() || now == (b"one".to_vec(), b"one".to_vec()), "{step}"),
@@ -559,7 +564,10 @@ fn a_failure_is_told_once_and_tried_again() {
     std::thread::sleep(SECOND / 5);
     assert_eq!(writer.unsaved(), [a]);
     let news = writer.news();
-    assert!(matches!(&news[..], [News::Failed { file, error }] if file == a && error.kind == Kind::DiskFull), "{news:?}");
+    assert!(
+        matches!(&news[..], [News::Failed { file, error }] if file == a && error.kind == Kind::DiskFull),
+        "{news:?}"
+    );
     assert_eq!(kind(writer.go_back("0001")), Kind::Unsaved);
     assert_eq!(model.get(A).unwrap(), b"old");
     // The user makes room. Nobody has to press a button.
@@ -679,4 +687,18 @@ fn a_leftover_that_looks_like_the_disk() {
         assert_eq!(model.get(A).unwrap(), b"new");
         assert_eq!(model.paths().iter().filter(|path| path.contains("twin")).count(), usize::from(fat));
     }
+}
+
+/// On FAT the name that is gone has to be on the disk before the new one leads to the blocks. Otherwise two names could
+/// lead to them after a power failure. The store can live with that, but the repair program of the user empties one of
+/// the two files, and it can be the disk.
+#[test]
+fn the_order_at_the_end_of_a_save() {
+    let model = title();
+    let mut store = open(&model);
+    store.save(Path::new(A), b"new").unwrap();
+    let steps = model.steps();
+    let rename = steps.iter().position(|step| step.starts_with("rename /t/media/")).unwrap();
+    assert_eq!(steps[rename - 1], format!("open {A}"));
+    assert_eq!(steps[rename + 1..rename + 3], ["sync folder /t/media".to_owned(), format!("sync {A}")]);
 }

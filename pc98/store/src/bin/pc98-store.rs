@@ -80,7 +80,10 @@ fn list(folder: &Path) -> Result<(), SaveError> {
         }
     }
     if let Some(session) = store.unfinished() {
-        println!("Going back to \"{}\" was interrupted. Do it again, or play on with the disks as they are.", session.name);
+        println!(
+            "Going back to \"{}\" was interrupted. Do it again, or play on with the disks as they are.",
+            session.name
+        );
     }
     Ok(())
 }
@@ -88,7 +91,8 @@ fn list(folder: &Path) -> Result<(), SaveError> {
 fn go_back(folder: &Path, session: &Path, saves: Saves) -> Result<(), SaveError> {
     let done = open(folder, saves)?.go_back(&session.to_string_lossy())?;
     for file in &done.files {
-        let note = if file.is_later { " (its state from that day is not known; this is the oldest one after it)" } else { "" };
+        let note =
+            if file.is_later { " (its state from that day is not known; this is the oldest one after it)" } else { "" };
         println!("{}{note}", file.file.display());
     }
     for file in &done.left_alone {

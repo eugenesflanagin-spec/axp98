@@ -666,7 +666,8 @@ impl Files for Model {
         world.change(folder, vec![(from.clone(), None), (to.clone(), Some(inode))])?;
         if world.plan.fat && !world.now[&inode].is_folder {
             world.open.pop();
-            let change = |name, inode, by_file| Change { folder, names: vec![(name, inode)], is_doubtful: false, by_file };
+            let change =
+                |name, inode, by_file| Change { folder, names: vec![(name, inode)], is_doubtful: false, by_file };
             world.open.push(change(from, None, None));
             if old.is_none() {
                 let empty = world.next;

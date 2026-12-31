@@ -334,7 +334,10 @@ impl Store {
         };
         match stat.what {
             What::Folder | What::Other => {
-                return Err(SaveError::new(Kind::WrongPlace, "Something that is not a file has the name of this file."));
+                return Err(SaveError::new(
+                    Kind::WrongPlace,
+                    "Something that is not a file has the name of this file.",
+                ));
             }
             // A link in a private folder is replaced by a real file, and what it leads to is only read.
             What::Link => return Ok(Some(stat)),
@@ -354,7 +357,13 @@ impl Store {
         target.with_file_name(format!(".axp98-{}.part", &sha256::hex(&whose)[..16]))
     }
 
-    fn write_new(&self, path: &Path, bytes: &[u8], like: Option<&Stat>, lock: bool) -> io::Result<(Stat, Option<Lock>)> {
+    fn write_new(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        like: Option<&Stat>,
+        lock: bool,
+    ) -> io::Result<(Stat, Option<Lock>)> {
         let mut file = self.files.create(path, like)?;
         // In pieces, so that no single step is long.
         for piece in bytes.chunks(4 << 20) {
