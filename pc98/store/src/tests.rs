@@ -732,3 +732,36 @@ fn a_failure_with_all_that_follows() {
         }
     }
 }
+
+/// Going back also brings back a disk that the user has removed. There is nothing to keep of it, so the first step is
+/// already the new file. Whenever the power fails, the disks belong together or the user is told.
+#[test]
+fn a_way_back_for_a_disk_that_is_gone() {
+    use crate::files::Files;
+    let mut mixed = 0;
+    for stop in 0..200 {
+        let model = title();
+        let old = [A, B].map(|file| model.get(file));
+        let mut store = open(&model);
+        store.save(Path::new(A), b"one").unwrap();
+        store.save(Path::new(B), b"one").unwrap();
+        model.remove(Path::new(A)).unwrap();
+        model.settle();
+        let session = store.sessions().unwrap()[0].name.clone();
+        model.plan(Plan { stop_at: Some(stop), ..Plan::default() });
+        let done = store.go_back(&session);
+        for disk in model.after_power_failure() {
+            let now = [A, B].map(|file| disk.get(file));
+            if now != old && now != [None, Some(b"one".to_vec())] {
+                mixed += 1;
+                let store = open(&disk);
+                assert_eq!(store.unfinished().map(|session| session.name), Some(session.clone()), "stopped at {stop}");
+            }
+        }
+        if done.is_ok() {
+            assert!(mixed > 10, "{mixed}");
+            return;
+        }
+    }
+    panic!("it never ended");
+}
