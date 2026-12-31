@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "title": {"id": "example-story-ffeeddccbbaa", "name": "Example Story"},
+  "title_folder": "/path/of/titles/example-story-ffeeddccbbaa",
+  "machine": {"model": "pc9821ap", "bios": "rom", "boot": "dos"},
+  "cd": {"file": "/path/of/discs/story.cue", "label": "Example Story"},
+  "program": {"on": "cd", "path": "START.BAT"}
+}

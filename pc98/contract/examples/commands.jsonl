@@ -1,0 +1,37 @@
+{"id": 1, "command": "run-until", "seconds": 12.5}
+{"id": 2, "command": "key", "key": "return"}
+{"command": "key", "key": "shift", "action": "down"}
+{"command": "mouse", "dx": -3, "dy": 10, "buttons": ["left"]}
+{"command": "mouse"}
+{"command": "pad", "port": 1, "pressed": ["up", "trigger-1"]}
+{"command": "pad", "pressed": []}
+{"id": 3, "command": "paste", "text": "DIR\nこんにちは"}
+{"id": 4, "command": "copy"}
+{"id": 5, "command": "insert", "drive": "fdd1", "disk": 3}
+{"id": 6, "command": "insert", "drive": "cd", "file": "/path/of/discs/story.cue"}
+{"id": 7, "command": "eject", "drive": "fdd2"}
+{"id": 8, "command": "new-disk", "size": "1.2M", "label": "Save disk", "drive": "fdd2"}
+{"id": 9, "command": "new-disk", "size": "640K", "label": "セーブ"}
+{"id": 10, "command": "add-disk", "drive": "fdd1"}
+{"id": 11, "command": "save"}
+{"id": 12, "command": "go-back", "session": "2026-12-30 15.04.05"}
+{"id": 13, "command": "quick-save"}
+{"id": 14, "command": "quick-load"}
+{"id": 15, "command": "panel", "open": true}
+{"command": "release-mouse"}
+{"id": 16, "command": "set", "setting": "window.scale", "value": "auto"}
+{"id": 17, "command": "set", "setting": "window.shape", "value": "4:3"}
+{"id": 18, "command": "set", "setting": "window.fullscreen", "value": true}
+{"id": 19, "command": "set", "setting": "window.smooth", "value": false}
+{"id": 20, "command": "set", "setting": "window.language", "value": "ja"}
+{"id": 21, "command": "set", "setting": "sound.volume", "value": 0}
+{"id": 22, "command": "set", "setting": "machine.disk", "value": "real"}
+{"id": 23, "command": "set", "setting": "input.keys", "value": "character"}
+{"id": 24, "command": "set", "setting": "input.panel_key", "value": "F12"}
+{"id": 25, "command": "set", "setting": "input.pad", "value": "off"}
+{"id": 26, "command": "screenshot", "file": "/path/of/results/1.png"}
+{"id": 27, "command": "screenshot", "file": "/path/of/results/2.png", "of": "window"}
+{"id": 28, "command": "text"}
+{"id": 29, "command": "report", "file": "/path/of/results/report.txt"}
+{"id": 30, "command": "quit"}
+{"id": 31, "command": "quit", "lose_changes": true}

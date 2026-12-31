@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eugenesflanagin-spec/axp98/raw/main/pc98/contract/manifest.schema.json",
+  "$comment": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.",
+  "title": "The disks of a title, format 1 (interface I4)",
+  "description": "manifest.json in the folder of a title. Only pc98run writes it, while it holds the lock of the title, by temporary file and rename. It remembers what was decided once, so that a save is found again whatever disks are opened. Unlike in the other forms, a key that is not named here is kept and is no error, because the file lives long and is read by later and earlier versions.",
+  "type": "object",
+  "required": ["format", "title", "disks"],
+  "properties": {
+    "format": {
+      "description": "A program that finds a larger number leaves the title alone and says that it needs a later version.",
+      "const": 1
+    },
+    "title": {"description": "The id of the title, the same as the name of the folder.", "$ref": "job.schema.json#/properties/title/properties/id"},
+    "disks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["n", "file", "source", "index", "sectors_sha256"],
+        "properties": {
+          "n": {"description": "The number in the panel and in I2 and I3.", "type": "integer", "minimum": 1, "maximum": 999},
+          "file": {
+            "description": "The private copy in media. This name never changes.",
+            "type": "string",
+            "pattern": "^[^/\\u0000]+$",
+            "not": {"enum": [".", ".."]}
+          },
+          "label": {"description": "The name in the panel.", "type": "string"},
+          "role": {
+            "description": "user and blank disks do not count when two sets are compared, because the same empty disk can belong to many titles.",
+            "enum": ["system", "data", "user", "blank", "hard-disk"]
+          },
+          "source": {"description": "Where the original was opened. Empty when nobody knows any more.", "$ref": "#/$defs/source"},
+          "index": {"description": "Which disk inside that file, from 0. A D88 file can hold several.", "type": "integer", "minimum": 0},
+          "container_sha256": {"description": "Of the whole original file, or empty when unknown.", "$ref": "#/$defs/sum"},
+          "sectors_sha256": {
+            "description": "Of the decoded sectors of the original, so the same disk is known in every image format. Empty when unknown. Filler at the end is not counted.",
+            "$ref": "#/$defs/sum"
+          },
+          "unsure_sha256": {
+            "description": "When sectors_sha256 is empty: what the original may have been.",
+            "type": "array",
+            "items": {"type": "string", "pattern": "^(unreadable-)?[0-9a-f]{64}$"}
+          },
+          "also": {
+            "description": "Other places where the same original was opened.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source", "index"],
+              "properties": {"source": {"$ref": "#/$defs/source"}, "index": {"type": "integer", "minimum": 0}}
+            }
+          },
+          "in_place": {
+            "description": "True when saves go into the original. Its sectors change with every save, so it is found by its path.",
+            "type": "boolean"
+          },
+          "same_place": {
+            "description": "True when the user said that a file with other contents at the same place is still this disk.",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "chosen_for": {
+      "description": "Sets of disks for which the user chose this title when there was more than one possibility.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["disks", "at"],
+        "properties": {
+          "disks": {
+            "description": "The set: the sectors_sha256 of its disks, sorted. When none of them counts: path, space and index.",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "at": {"description": "When, in seconds since 1970. The latest choice counts.", "type": "number"}
+        }
+      }
+    },
+    "not_asked": {
+      "description": "Titles that may be the same one. Nobody could be asked yet; the question comes at the next start.",
+      "type": "array",
+      "items": {"$ref": "job.schema.json#/properties/title/properties/id"}
+    }
+  },
+  "$defs": {
+    "source": {"type": "string", "pattern": "^(/[^\\u0000]*)?$"},
+    "sum": {"type": "string", "pattern": "^([0-9a-f]{64})?$"}
+  }
+}

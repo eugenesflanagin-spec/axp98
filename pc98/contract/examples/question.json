@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "title": "Example Adventure",
+  "text": "Which program starts the title?\nThe answer is remembered.",
+  "choices": ["GAME.EXE", "SETUP.EXE", "メニュー"],
+  "default": 1
+}
