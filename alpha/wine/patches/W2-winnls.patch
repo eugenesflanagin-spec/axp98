@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 11:28:02 -0500
+Subject: [PATCH] winnls.dll16: SendIMEMessage and SendIMEMessageEx answer that
+ there is no input method.
+
+Only with AXP98_PC98=1. An installer for Windows 3.1 was ended because the functions were missing. Microsoft's page about
+SendIMEMessageEx names the error IME_RS_NOIME for this case.
+---
+ dlls/winnls.dll16/winnls.c          | 42 +++++++++++++++++++++++++++++
+ dlls/winnls.dll16/winnls.dll16.spec |  4 +--
+ 2 files changed, 44 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/winnls.dll16/winnls.c b/dlls/winnls.dll16/winnls.c
+index efe64ff..96e9ca6 100644
+--- a/dlls/winnls.dll16/winnls.c
++++ b/dlls/winnls.dll16/winnls.c
+@@ -23,9 +23,51 @@
+ #include "winnls32.h"
+ #include "wownt32.h"
+ #include "wine/winuser16.h"
++#include "ime.h"
++#include "wine/pc98.h"
+ 
+ BOOL WINAPI WINNLS32EnableIME(HWND hWnd, BOOL fEnable);
+ BOOL WINAPI WINNLS32GetEnableStatus(HWND hWnd);
++void __cdecl __wine_spec_unimplemented_stub( const char *module, const char *function );
++
++/* axp98: the first two fields of the 16-bit IMESTRUCT */
++struct imestruct16
++{
++    WORD fnc;
++    WORD wParam;
++};
++
++/* axp98: there is no input method, so every request fails. The program sees that in the result and in wParam. */
++static LRESULT no_ime_answer( LPARAM lparam )
++{
++    HGLOBAL16 handle = LOWORD( lparam );
++    struct imestruct16 *ime;
++
++    if (handle && GlobalSize16( handle ) >= sizeof(*ime) && (ime = GlobalLock16( handle )))
++    {
++        ime->wParam = IME_RS_NOIME;
++        GlobalUnlock16( handle );
++    }
++    return 0;
++}
++
++/***********************************************************************
++ *		SendIMEMessage (WINNLS.6)
++ */
++LRESULT WINAPI SendIMEMessage16( HWND16 hwnd, LPARAM lparam )
++{
++    if (!is_pc98_mode()) __wine_spec_unimplemented_stub( "winnls.dll16", "SENDIMEMESSAGE" );
++    return no_ime_answer( lparam );
++}
++
++/***********************************************************************
++ *		SendIMEMessageEx (WINNLS.7)
++ */
++LRESULT WINAPI SendIMEMessageEx16( HWND16 hwnd, LPARAM lparam )
++{
++    if (!is_pc98_mode()) __wine_spec_unimplemented_stub( "winnls.dll16", "SENDIMEMESSAGEEX" );
++    return no_ime_answer( lparam );
++}
+ 
+ /***********************************************************************
+  *		WINNLSEnableIME (WINNLS.16)
+diff --git a/dlls/winnls.dll16/winnls.dll16.spec b/dlls/winnls.dll16/winnls.dll16.spec
+index 0f2b7ce..748e0de 100644
+--- a/dlls/winnls.dll16/winnls.dll16.spec
++++ b/dlls/winnls.dll16/winnls.dll16.spec
+@@ -3,8 +3,8 @@
+ #3   stub ___EXPORTEDSTUB
+ 4   stub ENUMGETFONTTYPE
+ 5   stub ENUMFACENOTTT
+-6   stub SENDIMEMESSAGE
+-7   stub SENDIMEMESSAGEEX
++6   pascal SENDIMEMESSAGE(word long) SendIMEMessage16
++7   pascal SENDIMEMESSAGEEX(word long) SendIMEMessageEx16
+ 9   stub SENDIMEMESSAGEINTERNAL
+ 10  stub WINNLSSETKEYBOARDHOOK
+ 11  stub WINNLSSETIMEHANDLE

@@ -13,3 +13,8 @@ P09-prefix.patch
 R1-compiler-rules.patch
 L1-axp98-cpus.patch
 L2-axp98-own-dlls.patch
+W1-pc98-switch.patch
+W2-winnls.patch
+W3-disk-label.patch
+W4-drawdib-colours.patch
+W5-program-end.patch

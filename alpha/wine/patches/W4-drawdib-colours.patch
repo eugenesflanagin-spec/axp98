@@ -1,0 +1,238 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 11:28:02 -0500
+Subject: [PATCH] msvfw32: DrawDibChangePalette changes the colours of a
+ picture.
+
+Only with AXP98_PC98=1. DDF_ANIMATE, DrawDibRealize and DrawDibDraw follow Microsoft's page "Animating a Palette". With
+DDF_SAME_HDC, DrawDibDraw also draws to the DC that it gets, because the first one may be gone. DrawDibBegin accepts a DC that
+is gone already.
+---
+ dlls/msvfw32/drawdib.c | 112 +++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 103 insertions(+), 9 deletions(-)
+
+diff --git a/dlls/msvfw32/drawdib.c b/dlls/msvfw32/drawdib.c
+index 0acb1c3..f74399f 100644
+--- a/dlls/msvfw32/drawdib.c
++++ b/dlls/msvfw32/drawdib.c
+@@ -31,6 +31,7 @@
+ #include "vfw.h"
+ 
+ #include "wine/debug.h"
++#include "wine/pc98.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(msvideo);
+ 
+@@ -50,6 +51,10 @@ typedef struct tagWINE_HDD {
+     HBITMAP             hDib;		/* DibSection */
+     LPVOID              lpvbits;	/* Buffer for holding decompressed dib */
+     HDRAWDIB            hSelf;
++    /* axp98: palette animation, used only when is_pc98_mode() */
++    BOOL                animate;	/* DDF_ANIMATE was given to DrawDibBegin */
++    BOOL                colours_changed;	/* DrawDibChangePalette was called since DrawDibBegin */
++    HPALETTE            own_pal;	/* hpal when it was made here, and has to be deleted */
+     struct tagWINE_HDD* next;
+ } WINE_HDD;
+ 
+@@ -74,6 +79,43 @@ static WINE_HDD*       MSVIDEO_GetHddPtr(HDRAWDIB hd)
+ 
+ static UINT_PTR HDD_HandleRef = 1;
+ 
++/* axp98: the colours that follow the format of an image with a palette */
++static RGBQUAD *colour_table(const BITMAPINFOHEADER *lpbi)
++{
++    return (RGBQUAD *)((char *)lpbi + lpbi->biSize);
++}
++
++/* axp98: did DrawDibChangePalette give the image other colours than those that the program passes now? */
++static BOOL colours_differ(const WINE_HDD *whdd, const BITMAPINFOHEADER *lpbi)
++{
++    int i, count = num_colours(lpbi);
++    const RGBQUAD *a = colour_table(lpbi), *b = colour_table(whdd->lpbiOut);
++
++    if (!whdd->colours_changed || lpbi->biCompression || lpbi->biBitCount > 8) return FALSE;
++    if (count != num_colours(whdd->lpbiOut)) return TRUE;
++    for (i = 0; i < count; i++)
++        if (a[i].rgbRed != b[i].rgbRed || a[i].rgbGreen != b[i].rgbGreen || a[i].rgbBlue != b[i].rgbBlue) return TRUE;
++    return FALSE;
++}
++
++/* axp98: a palette with the colours of the image that AnimatePalette can change */
++static HPALETTE create_animation_palette(const WINE_HDD *whdd)
++{
++    struct { WORD version, count; PALETTEENTRY entry[256]; } pal = { 0x300 };
++    const RGBQUAD *colour = colour_table(whdd->lpbiOut);
++    int i;
++
++    pal.count = min(num_colours(whdd->lpbiOut), 256);
++    for (i = 0; i < pal.count; i++)
++    {
++        pal.entry[i].peRed   = colour[i].rgbRed;
++        pal.entry[i].peGreen = colour[i].rgbGreen;
++        pal.entry[i].peBlue  = colour[i].rgbBlue;
++        pal.entry[i].peFlags = PC_RESERVED;
++    }
++    return CreatePalette((LOGPALETTE *)&pal);
++}
++
+ /***********************************************************************
+  *		DrawDibOpen		[MSVFW32.@]
+  */
+@@ -136,6 +178,9 @@ BOOL VFWAPI DrawDibEnd(HDRAWDIB hdd)
+     if (!whdd) return FALSE;
+ 
+     whdd->hpal = 0; /* Do not free this */
++    if (whdd->own_pal) DeleteObject(whdd->own_pal);
++    whdd->own_pal = 0;
++    whdd->animate = whdd->colours_changed = FALSE;
+     whdd->hdc = 0;
+     free(whdd->lpbi);
+     whdd->lpbi = NULL;
+@@ -193,7 +238,7 @@ BOOL VFWAPI DrawDibBegin(HDRAWDIB hdd,
+           lpbi->biXPelsPerMeter, lpbi->biYPelsPerMeter, lpbi->biClrUsed,
+           lpbi->biClrImportant);
+ 
+-    if (wFlags & ~(DDF_BUFFER))
++    if (wFlags & ~(DDF_BUFFER | (is_pc98_mode() ? DDF_ANIMATE : 0)))
+         FIXME("wFlags == 0x%08x not handled\n", wFlags & ~(DDF_BUFFER));
+ 
+     whdd = MSVIDEO_GetHddPtr(hdd);
+@@ -265,6 +310,8 @@ BOOL VFWAPI DrawDibBegin(HDRAWDIB hdd,
+         /*whdd->lpvbuf = malloc(whdd->lpbiOut->biSizeImage);*/
+ 
+         whdd->hMemDC = CreateCompatibleDC(hdc);
++        /* axp98: old programs pass a DC that they have given back already, and draw with another one later */
++        if (!whdd->hMemDC && is_pc98_mode()) whdd->hMemDC = CreateCompatibleDC(0);
+         TRACE("Creating: %ld, %p\n", whdd->lpbiOut->biSize, whdd->lpvbits);
+         whdd->hDib = CreateDIBSection(whdd->hMemDC, (BITMAPINFO *)whdd->lpbiOut, DIB_RGB_COLORS, &(whdd->lpvbits), 0, 0);
+         if (whdd->hDib) 
+@@ -290,6 +337,7 @@ BOOL VFWAPI DrawDibBegin(HDRAWDIB hdd,
+         whdd->dySrc = dySrc;
+         whdd->begun = TRUE;
+         whdd->hpal = 0;
++        whdd->animate = is_pc98_mode() && (wFlags & DDF_ANIMATE) && whdd->lpbiOut->biBitCount <= 8;
+     } 
+     else 
+     {
+@@ -313,7 +361,7 @@ BOOL VFWAPI DrawDibDraw(HDRAWDIB hdd, HDC hdc,
+                         UINT wFlags)
+ {
+     WINE_HDD *whdd;
+-    BOOL ret;
++    BOOL ret, pc98 = is_pc98_mode();
+     int reopen = 0;
+ 
+     TRACE("(%p,%p,%d,%d,%d,%d,%p,%p,%d,%d,%d,%d,0x%08x)\n",
+@@ -324,7 +372,8 @@ BOOL VFWAPI DrawDibDraw(HDRAWDIB hdd, HDC hdc,
+ 
+     TRACE("whdd=%p\n", whdd);
+ 
+-    if (wFlags & ~(DDF_SAME_HDC | DDF_SAME_DRAW | DDF_NOTKEYFRAME | DDF_UPDATE | DDF_DONTDRAW | DDF_BACKGROUNDPAL))
++    if (wFlags & ~(DDF_SAME_HDC | DDF_SAME_DRAW | DDF_NOTKEYFRAME | DDF_UPDATE | DDF_DONTDRAW | DDF_BACKGROUNDPAL |
++                   (pc98 ? DDF_ANIMATE : 0)))
+         FIXME("wFlags == 0x%08x not handled\n", wFlags);
+ 
+     if (!lpBits) 
+@@ -342,7 +391,7 @@ BOOL VFWAPI DrawDibDraw(HDRAWDIB hdd, HDC hdc,
+      */
+     if (!whdd->begun)
+         reopen = 1;
+-    else if (!(wFlags & DDF_SAME_HDC) && CHANGED(hdc))
++    else if (!(wFlags & DDF_SAME_HDC) && CHANGED(hdc) && !(whdd->animate && (wFlags & DDF_SAME_DRAW)))
+         reopen = 2;
+     else if (!(wFlags & DDF_SAME_DRAW))
+     {
+@@ -351,11 +400,13 @@ BOOL VFWAPI DrawDibDraw(HDRAWDIB hdd, HDC hdc,
+         else if (CHANGED(dySrc)) reopen = 5;
+         else if (CHANGED(dxDst)) reopen = 6;
+         else if (CHANGED(dyDst)) reopen = 7;
++        else if (colours_differ(whdd, lpbi)) reopen = 8;
+     }
+     if (reopen)
+     {
+         TRACE("Something changed (reason %d)!\n", reopen);
+-        ret = DrawDibBegin(hdd, hdc, dxDst, dyDst, lpbi, dxSrc, dySrc, 0);
++        ret = DrawDibBegin(hdd, hdc, dxDst, dyDst, lpbi, dxSrc, dySrc,
++                           pc98 && (whdd->animate || (wFlags & DDF_ANIMATE)) ? DDF_ANIMATE : 0);
+         if (!ret)
+             return ret;
+     }
+@@ -403,7 +454,8 @@ BOOL VFWAPI DrawDibDraw(HDRAWDIB hdd, HDC hdc,
+          SelectPalette(hdc, whdd->hpal, FALSE);
+     }
+ 
+-    ret = StretchBlt(whdd->hdc, xDst, yDst, dxDst, dyDst, whdd->hMemDC, xSrc, ySrc, dxSrc, dySrc, SRCCOPY);
++    /* axp98: with DDF_SAME_HDC a program may pass another DC than before, and the earlier one may be gone */
++    ret = StretchBlt(pc98 && hdc ? hdc : whdd->hdc, xDst, yDst, dxDst, dyDst, whdd->hMemDC, xSrc, ySrc, dxSrc, dySrc, SRCCOPY);
+     TRACE("Painting %dx%d at %d,%d from %dx%d at %d,%d -> %d\n",
+           dxDst, dyDst, xDst, yDst, dxSrc, dySrc, xSrc, ySrc, ret);
+ 
+@@ -431,8 +483,47 @@ BOOL VFWAPI DrawDibStop(HDRAWDIB hdd) {
+  */
+ BOOL VFWAPI DrawDibChangePalette(HDRAWDIB hdd, int iStart, int iLen, LPPALETTEENTRY lppe)
+ {
+-    FIXME("(%p, 0x%08x, 0x%08x, %p), stub\n", hdd, iStart, iLen, lppe);
+-    return TRUE;
++    PALETTEENTRY entries[256];
++    RGBQUAD colours[256];
++    WINE_HDD *whdd;
++    int i, count;
++
++    if (!is_pc98_mode())
++    {
++        FIXME("(%p, 0x%08x, 0x%08x, %p), stub\n", hdd, iStart, iLen, lppe);
++        return TRUE;
++    }
++
++    TRACE("(%p, %d, %d, %p)\n", hdd, iStart, iLen, lppe);
++
++    whdd = MSVIDEO_GetHddPtr(hdd);
++    if (!whdd) return FALSE;
++
++    if (!whdd->animate)
++    {
++        /* Microsoft's text asks for DDF_ANIMATE. What happens without it is not known. */
++        FIXME("(%p, %d, %d, %p) without DDF_ANIMATE\n", hdd, iStart, iLen, lppe);
++        return TRUE;
++    }
++
++    count = min(num_colours(whdd->lpbiOut), 256);
++    if (!lppe || iStart < 0 || iStart >= count || iLen <= 0) return FALSE;
++    count = min(iLen, count - iStart);
++
++    for (i = 0; i < count; i++)
++    {
++        colours[i].rgbRed      = lppe[i].peRed;
++        colours[i].rgbGreen    = lppe[i].peGreen;
++        colours[i].rgbBlue     = lppe[i].peBlue;
++        colours[i].rgbReserved = 0;
++        entries[i] = lppe[i];
++        entries[i].peFlags |= PC_RESERVED;  /* or it could not be changed a second time */
++    }
++    memcpy(colour_table(whdd->lpbiOut) + iStart, colours, count * sizeof(*colours));
++    whdd->colours_changed = TRUE;
++    /* the palette exists only after DrawDibRealize */
++    if (whdd->own_pal) AnimatePalette(whdd->own_pal, iStart, count, entries);
++    return SetDIBColorTable(whdd->hMemDC, iStart, count, colours) == count;
+ }
+ 
+ /***********************************************************************
+@@ -490,7 +581,8 @@ UINT VFWAPI DrawDibRealize(HDRAWDIB hdd, HDC hdc, BOOL fBackground)
+     WINE_HDD *whdd;
+     UINT ret = 0;
+ 
+-    FIXME("(%p, %p, %d), stub\n", hdd, hdc, fBackground);
++    if (is_pc98_mode()) TRACE("(%p, %p, %d)\n", hdd, hdc, fBackground);
++    else FIXME("(%p, %p, %d), stub\n", hdd, hdc, fBackground);
+ 
+     whdd = MSVIDEO_GetHddPtr(hdd);
+     if (!whdd) return FALSE;
+@@ -501,6 +593,8 @@ UINT VFWAPI DrawDibRealize(HDRAWDIB hdd, HDC hdc, BOOL fBackground)
+         goto out;
+     }
+ 
++    if (!whdd->hpal && whdd->animate)
++        whdd->hpal = whdd->own_pal = create_animation_palette(whdd);
+     if (!whdd->hpal)
+         whdd->hpal = CreateHalftonePalette(hdc);
+ 
