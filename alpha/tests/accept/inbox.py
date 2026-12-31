@@ -3,22 +3,24 @@
 
 axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 
-/work is the judge's folder, /accept this folder, /orig the user's own Alpha programs. Each check is one JSON line in
-/work/out/MILESTONE/checks.jsonl. Pictures stay in that folder; they show programs of others and are not published.
+/work is the judge's folder, /accept this folder, /orig the user's own Alpha programs: the files of the discs, unpacked
+into folders with any name. Each check is one JSON line in /work/out/MILESTONE/checks.jsonl (a trial: /work/out/trial/...).
+Pictures stay in that folder; they show programs of others and are not published.
 """
 import hashlib, json, os, random, re, shutil, struct, subprocess, sys, tempfile, time
 
 M = sys.argv[1]
-OUT = '/work/out/' + M
+OUT = '/work/out/' + ('trial/' if os.environ.get('AXP98_TRIAL') else '') + M
 PLANT = os.environ.get('AXP98_PLANT', '')          # name of a planted fault, only for selftest.py
 BUILD = '/work/build-wine'
 WINE, SERVER = BUILD + '/wine', BUILD + '/server/wineserver'
 ORIG, CORE = '/work/originals/alpha', '/work/originals/alpha-core'
 REF, OWN = '/work/originals/i386', '/work/own'
-KIT = '/orig/resource-kit/ALPHA'
+KIT = '/tmp/kit'                                  # filled by resource_kit()
 AXPRUN = '/work/engine/axprun'
 BUILDER = '/work/axp98/alpha/tests/wine'         # the builder's test scripts and programs, from the judged commit
-os.makedirs(OUT, exist_ok=True)
+shutil.rmtree(OUT, ignore_errors=True)            # no picture of an older run may be taken for one of this run
+os.makedirs(OUT)
 LOG = open(OUT + '/checks.jsonl', 'w')
 inputs = {}
 
@@ -57,13 +59,65 @@ def used(path):
 def pe(path):
     with open(path, 'rb') as f:
         d = f.read(4096)
-    o = struct.unpack_from('<I', d, 60)[0] if d[:2] == b'MZ' else 0
-    return d, o if d[o:o + 4] == b'PE\0\0' else 0
+    o = struct.unpack_from('<I', d, 60)[0] if d[:2] == b'MZ' and len(d) >= 64 else 0
+    return d, o if d[o:o + 4] == b'PE\0\0' and len(d) >= o + 94 else 0
 
 
 def machine(path):
     d, o = pe(path)
     return struct.unpack_from('<H', d, o + 4)[0] if o else 0
+
+
+ALPHA, I386 = 0x184, 0x14c
+files = {}
+
+
+def discs(name=None):
+    """files with this name, in any folder and any spelling, on all unpacked discs of the user; without a name: all files"""
+    if not files:
+        files[''] = []
+        for folder, dirs, names in os.walk('/orig'):
+            dirs.sort()
+            for n in sorted(names):
+                files[''].append(folder + '/' + n)
+                files.setdefault(n.lower(), []).append(folder + '/' + n)
+    return files.get(name or '', [])
+
+
+def resource_kit():
+    """Original console programs of the Resource Kit for Windows NT 4.0: they are known by the folder where that disc has
+    them, and copied to where the tests look for them. A program that is not there is reported as skipped later."""
+    for folder, names in (('FILEBAT', ('CAT.EXE', 'WC.EXE', 'SLEEP.EXE')), ('COMPDIAG', ('WAIT.EXE',))):
+        for n in names:
+            for path in discs(n.lower()):
+                if os.path.basename(os.path.dirname(path)).upper() == folder and machine(path) == ALPHA:
+                    os.makedirs(KIT + '/' + folder, exist_ok=True)
+                    shutil.copy(path, KIT + '/' + folder + '/' + n)
+                    break
+
+
+def winver_2000():
+    """winver of Windows 2000 for Alpha, the newest one, or None. The version in the file tells it from the one of NT 4.0."""
+    found = []
+    for path in discs('winver.exe'):
+        if machine(path) == ALPHA:
+            with open(path, 'rb') as f:
+                d = f.read()
+            k = d.find(b'\xbd\x04\xef\xfe')            # start of the version block
+            if k >= 0 and k + 16 <= len(d) and struct.unpack_from('<H', d, k + 10)[0] == 5:
+                found.append((struct.unpack_from('<II', d, k + 8), path))
+    return max(found)[1] if found else None
+
+
+def fixed_programs():
+    """all Alpha programs without relocations, for the console or with windows"""
+    out = []
+    for path in discs():
+        if path.lower().endswith(('.exe', '.com', '.scr')):
+            d, o = pe(path)
+            if o and struct.unpack_from('<H', d, o + 4)[0] == ALPHA and struct.unpack_from('<H', d, o + 22)[0] & 1 and struct.unpack_from('<H', d, o + 92)[0] in (2, 3):
+                out.append(path)
+    return out
 
 
 def have(name, text, *paths):
@@ -212,6 +266,8 @@ class Program:
             raise RuntimeError('the window is not completely on the screen: %s' % ((x, y, width, height),))
         im = im.crop((x, y, x + width, y + height))
         im.save(path)
+        with open(path, 'rb') as f:                   # ties the picture in the folder to this result
+            put(picture=os.path.basename(path), sha256=hashlib.sha256(f.read()).hexdigest())
         return im
 
     def key(self, *keys, pause=0.4):
@@ -248,13 +304,25 @@ class Program:
         self.log.close()
 
 
-def is_alpha(prog):
-    """does this process run Alpha code? The file says 0x184, and our CPU module and the Alpha ntdll are in its memory"""
+def libraries(prog):
+    """our CPU module, the Alpha ntdll, the module for i386 code: which of them are in the memory of this process"""
     names = {re.sub(r'.*/((?:sysalpha|syswow64|system32|[^/]*-windows)/[^/]*)$', r'\1', m) for m in prog.modules()}
     cpu = [n for n in names if n.endswith('/wow64axp.dll')]
     nt = [n for n in names if n in ('sysalpha/ntdll.dll', 'alpha-windows/ntdll.dll')]
     other = [n for n in names if n.endswith('/wow64cpu.dll')]
-    return bool(cpu and nt and not other), ', '.join(sorted(cpu + nt + other)) or 'neither the CPU module nor the Alpha ntdll'
+    return cpu, nt, other, ', '.join(sorted(cpu + nt + other)) or 'none of the CPU modules'
+
+
+def is_alpha(prog):
+    """does this process run Alpha code? Our CPU module and the Alpha ntdll are in its memory, and the module for i386 is not"""
+    cpu, nt, other, text = libraries(prog)
+    return bool(cpu and nt and not other), text
+
+
+def is_i386(prog):
+    """the same for the program that is the comparison: an Alpha program there would be equal to itself"""
+    cpu, nt, other, text = libraries(prog)
+    return bool(other and not cpu and not nt), text
 
 
 def differ(a, b, masks=()):
@@ -302,6 +370,7 @@ def text_files():
 
 def m00():
     """the engine without Wine"""
+    resource_kit()
     # only the two C libraries: with the original KERNEL32 and NTDLL beside them the test would start those as well
     crt = OUT + '/crt'
     os.makedirs(crt, exist_ok=True)
@@ -383,16 +452,17 @@ def m03():
     if have('m03.moved', 'a DLL works at a changed address', base):
         used(base)
         rc, out, ms = w.run(base, cwd=OWN + '/alpha')
-        check('m03.moved', 'two DLLs for the same address: one is moved, both work', rc == 0, out.decode(errors='replace').replace('\r', '').replace('\n', '; '), ms)
+        check('m03.moved', 'two DLLs for the same address: one is moved, both work', rc == 0 and machine(base) == ALPHA, out.decode(errors='replace').replace('\r', '').replace('\n', '; '), ms)
         ref = OWN + '/i386/base.exe'
         rc, out, ms = w.run(ref, cwd=OWN + '/i386')
-        check('m03.moved-i386', 'the same with the i386 build (reference)', rc == 0, out.decode(errors='replace').replace('\r', '').replace('\n', '; '), ms)
+        check('m03.moved-i386', 'the same with the i386 build (reference)', rc == 0 and machine(ref) == I386, out.decode(errors='replace').replace('\r', '').replace('\n', '; '), ms)
     w.close()
 
 
 def m04():
     """original console programs"""
     w = Wine(screen=False)
+    resource_kit()
     text_files()
     cat, wc, sleep = KIT + '/FILEBAT/CAT.EXE', KIT + '/FILEBAT/WC.EXE', KIT + '/FILEBAT/SLEEP.EXE'
     wait = KIT + '/COMPDIAG/WAIT.EXE'
@@ -484,16 +554,7 @@ def m04():
     # 4. programs that cannot be moved are at their own address (test T9), on every disc that is there
     fixed = OWN + '/alpha/fixed.exe'
     if have('m04.base', 'programs without relocations are at their own address', fixed):
-        names = []
-        for disc in ('disc1', 'resource-kit', 'disc2', 'disc3'):
-            for folder, dirs, files in os.walk('/orig/' + disc):
-                dirs.sort()
-                for f in sorted(files):
-                    if f.lower().endswith(('.exe', '.com', '.scr')):
-                        d, o = pe(folder + '/' + f)
-                        # machine 0x184, no relocations, a console or window program
-                        if o and struct.unpack_from('<H', d, o + 4)[0] == 0x184 and struct.unpack_from('<H', d, o + 22)[0] & 1 and struct.unpack_from('<H', d, o + 92)[0] in (2, 3):
-                            names.append(folder + '/' + f)
+        names = fixed_programs()
         if not names:
             skip('m04.base', 'programs without relocations are at their own address', 'no such program found')
         else:
@@ -557,6 +618,8 @@ def m05():
         pics[arch] = p.shot()
         if arch == 'alpha':
             check('m05.alpha.machine', 'the process runs Alpha code', *is_alpha(p))
+        else:
+            check('m05.i386.machine', 'the comparison program runs i386 code', *is_i386(p))
         if PLANT == 'answer':
             p.key('Right')
         p.key('Return')
@@ -600,6 +663,8 @@ def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=
             continue
         if PLANT == 'wrong-machine' and arch == 'alpha':
             exe = i
+        if PLANT == 'wrong-reference' and arch == 'i386':
+            exe = a
         used(exe)
         w.stop()                                      # each program begins with a server of its own and with the same settings
         settings(w, before)
@@ -620,6 +685,9 @@ def open_both(w, name, steps, title, masks=(), args=(), limit=0, m='m08', clock=
         if arch == 'alpha':
             check('%s.%s.machine' % (m, name), 'original %s: the process runs Alpha code' % name, machine(exe) == 0x184 and is_alpha(p)[0],
                   'machine 0x%x, %s' % (machine(exe), is_alpha(p)[1]))
+        else:
+            check('%s.%s.machine-i386' % (m, name), 'original %s: the comparison program runs i386 code' % name, machine(exe) == I386 and is_i386(p)[0],
+                  'machine 0x%x, %s' % (machine(exe), is_i386(p)[1]))
         mine = pics.setdefault(arch, {})
         def shot(what, prog=p, mine=mine, arch=arch):
             mine[what] = prog.shot('%s-%s-%s' % (name, arch, what))
@@ -661,6 +729,36 @@ def settings(w, saved=None):
             f.write(data)
 
 
+# place of the frames beside the smiley of winmine: right edge of the smiley's frame, right edge of the clock's frame, and
+# the end of the smiley's lower line in the Alpha program
+FRAMES = {'level1': (88, 133, 118), 'level2': (152, 261, 246)}
+
+
+def winmine_frames(i386, level):
+    """The i386 picture, changed to what the Alpha program's own code asks for. At 33f6444 and 33f6478 it adds the width to
+    the right edge of the frame before (registers 12 and 11, which get their new value only afterwards). A trace of LineTo
+    agrees with it: 310 = 270 + 40 and 246 = 221 + 25, where the i386 program draws to 261 and 152. So the frames of the
+    smiley and of the clock have lower and upper lines that are too long, and no right edge."""
+    grey, light, white = (128,) * 3, (192,) * 3, (255,) * 3
+    smiley, clock, end = FRAMES[level]
+    im = i386.copy()
+    im.paste(light, (smiley, 35, smiley + 1, 59))
+    im.paste(light, (clock, 35, clock + 1, 58))
+    im.paste(grey, (smiley, 34, im.width, 35))
+    im.paste(grey, (end, 58, end + 1, 59))
+    im.paste(white, (clock + 1, 58, im.width, 59))
+    im.paste(grey, (smiley + 1, 59, end + 1, 60))
+    return im
+
+
+def frames_right(alpha, i386, level):
+    """(is every pixel of the Alpha picture as winmine_frames says, detail)"""
+    if not alpha or not i386 or alpha.size != i386.size:
+        return False, 'no picture, or another size'
+    n, box, _ = differ(alpha, winmine_frames(i386, level))
+    return n == 0, 'as its code asks; %d pixels are not as in the i386 build' % differ(alpha, i386)[0] if n == 0 else '%d wrong pixels in %s' % (n, box)
+
+
 def m07():
     """first original windows"""
     w = Wine()
@@ -691,16 +789,18 @@ def m07():
         check('m07.winmine.%s.clock' % arch, 'winmine, %s: its clock runs' % arch, n > 0 and box[3] < 60, '%s pixels changed in %s' % (n, box))
         p.key('alt+g'); p.key('i', pause=1)           # the level that must be there after a new start
 
-    # The Alpha program draws the frames of its smiley and its clock with a wrong right edge: two lines too many. Its own
-    # code asks for that: at 33f6444 and 33f6478 it adds the width to the edge of the frame before (registers 12 and 11,
-    # which get their new value only afterwards). A trace of LineTo agrees with it: 310 = 270 + 40 and 246 = 221 + 25,
-    # where the i386 program draws to 261 and 152. So this strip is compared separately, and must have just these lines.
+    # the Alpha program draws the frames of its smiley and its clock with a wrong right edge, see winmine_frames(). So this
+    # strip is compared separately, in every picture, and must have just these lines
     small, large = ((88, 34, 148, 60),), ((152, 34, 276, 60),)
     pics = open_both(w, 'winmine', winmine, r'^Minesweeper', masks={'start': small, 'level2': large, 'level1-again': small}, m='m07')
     if len(pics) == 2:
-        for what, want in (('start', 110), ('level2', 238)):
-            n, box, same = differ(pics['alpha'].get(what), pics['i386'].get(what))
-            check('m07.winmine.%s.lines' % what, 'original winmine, picture "%s": in the strip beside the smiley only the two lines that its own code draws' % what, same and n == want, '%s pixels in %s' % (n, box))
+        for what in pics['i386']:
+            im = pics['alpha'].get(what)
+            if PLANT == 'strip' and im:
+                im = im.copy()
+                im.putpixel((im.width - 20, 46), (255, 0, 255))
+            check('m07.winmine.%s.lines' % what, 'original winmine, picture "%s": the frames of smiley and clock are as its own code asks (lines too long, no right edge), all else is equal' % what,
+                  *frames_right(im, pics['i386'][what], 'level2' if what == 'level2' else 'level1'))
     exe = ORIG + '/winmine.exe'
     if os.path.exists(exe):
         w.stop()
@@ -719,7 +819,7 @@ def m07():
                 clicks += 1
             p.click(x // 2, 27, pause=0.1)            # the face starts a new game
             faces += 1
-        check('m07.winmine.clicks', 'winmine: %g minutes of random clicks without a stop' % minutes, bool(p.win) and p.p.poll() is None, '%d clicks, %d games' % (clicks, faces))
+        check('m07.winmine.clicks', 'winmine: %g minutes of random clicks without a stop' % minutes, bool(p.win) and p.p.poll() is None and clicks > 0, '%d clicks, %d games' % (clicks, faces))
         if minutes < 30:
             skip('m07.winmine.clicks-30', '30 minutes of random clicks', 'only %g minutes were run (AXP98_CLICK_MINUTES=30)' % minutes)
         p.close()
@@ -747,8 +847,9 @@ def m07():
 
 
 def w2k_winver(w):
-    exe = '/orig/disc3/ALPHA/winver.exe'
-    if not have('m07.w2k-winver', 'winver of Windows 2000', exe):
+    exe = winver_2000()
+    if not exe:
+        skip('m07.w2k-winver', 'winver of Windows 2000', 'not available: winver.exe for Alpha with version 5.0')
         return
     used(exe)
     w.stop()
@@ -884,7 +985,8 @@ def m09():
             m = re.search(r'one thread (\d+) ms, (\d+) threads with the same work each (\d+) ms', text)
             if m:
                 runs.setdefault(arch, []).append(tuple(map(int, m.groups())))
-        check('m09.thr.%s' % arch, '15 thread tests, %d rounds, %s' % (len(counts), arch), all(c == (0, 15, []) for c in counts), counts, ms)
+        check('m09.thr.%s' % arch, '15 thread tests, %d rounds, %s' % (len(counts), arch), bool(counts) and all(c == (0, 15, []) for c in counts)
+              and machine(exe) == (ALPHA if arch == 'alpha' else I386), counts, ms if counts else None)
     for arch, r in runs.items():
         one, many, together = sorted(r, key=lambda x: x[2])[len(r) // 2]
         value('%s: one thread' % arch, one, 'ms')

@@ -6,7 +6,7 @@ axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later
 Usually started as m03.sh, m04.sh, ... See README.md for the settings, the format and the meaning of the exit code:
 0 passed, 1 failed, 77 skipped (nothing failed, but the milestone is not shown completely).
 """
-import argparse, datetime, json, os, re, subprocess, sys, time
+import argparse, datetime, json, math, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TITLES = {'m00': 'Interfaces are frozen, the engine is tested', 'm03': 'The real Alpha DLLs start a program', 'm04': 'Original console programs in Wine',
@@ -21,20 +21,49 @@ def read(path):
         return None
 
 
+def wrong_setting():
+    """a setting with which a check would do nothing and still pass; None when all are right"""
+    for name, kind in (('AXP98_CLICK_MINUTES', float), ('AXP98_THREAD_ROUNDS', int)):
+        text = os.environ.get(name)
+        if text:
+            try:
+                good = kind(text) > 0 and math.isfinite(kind(text))
+            except ValueError:
+                good = False
+            if not good:
+                return '%s must be a %snumber greater than 0' % (name, 'whole ' if kind is int else '')
+    return None
+
+
+def scripts():
+    """commit of these scripts and of the box, or None outside of a git tree; are they changed?"""
+    commit = git('rev-parse', 'HEAD') or None
+    return commit, bool(commit) and bool(git('status', '--porcelain', '--', HERE, HERE + '/../box'))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('milestone', choices=sorted(TITLES))
-    ap.add_argument('--out', help='folder for MILESTONE.json (default: $AXP98_JUDGE/results)')
+    ap.add_argument('--out', help='a trial: folder for MILESTONE.json (default: $AXP98_JUDGE/results); pictures and logs go to $AXP98_JUDGE/out/trial')
     ap.add_argument('--plant', default='', help='a planted fault, for selftest.py')
     a = ap.parse_args()
     judge = os.environ.get('AXP98_JUDGE')
     if not judge or not os.path.isdir(judge):
         print('accept: AXP98_JUDGE must name the folder that prepare.sh has filled', file=sys.stderr)
         return 2
+    if wrong_setting():
+        print('accept: ' + wrong_setting(), file=sys.stderr)
+        return 2
+    commit, changed = scripts()
+    if changed and not a.out:
+        print('accept: these scripts have changes that are not committed. Nobody could repeat the result, so it is not stored.\n'
+              'accept: commit them, or make a trial with --out FOLDER', file=sys.stderr)
+        return 2
     out = a.out or judge + '/results'
     os.makedirs(out, exist_ok=True)
     m = a.milestone
-    log = '%s/out/%s/checks.jsonl' % (judge, m)
+    trial = bool(a.out or a.plant)                   # pictures and logs of a trial must not replace those of a stored result
+    log = '%s/out/%s%s/checks.jsonl' % (judge, 'trial/' if trial else '', m)
     if os.path.exists(log):
         os.remove(log)                               # an old result must never be taken for a new one
     target = '%s/%s.json' % (out, m)
@@ -47,12 +76,14 @@ def main():
             box += ['--env', '%s=%s' % (name, os.environ[name])]
     if a.plant:
         box += ['--env', 'AXP98_PLANT=' + a.plant]
+    if trial:
+        box += ['--env', 'AXP98_TRIAL=1']
     started = datetime.datetime.now(datetime.timezone.utc)
     t = time.monotonic()
     code = subprocess.call(box + ['python3', '-B', '/accept/inbox.py', m], stdin=subprocess.DEVNULL)
     seconds = round(time.monotonic() - t, 1)
 
-    checks, values, inputs, complete = [], {}, [], False
+    checks, values, inputs, pictures, complete = [], {}, [], {}, False
     for line in (read(log) or '').splitlines():
         r = json.loads(line)
         if 'result' in r:
@@ -61,6 +92,8 @@ def main():
             values[r['value']] = {'number': r['number'], 'unit': r['unit']} if r['unit'] else {'number': r['number']}
         elif 'input' in r:
             inputs.append({'name': r['input'], 'sha256': r['sha256'], 'size': r['size'], 'machine': r['machine']})
+        elif 'picture' in r:
+            pictures[r['picture']] = r['sha256']
         elif r.get('end'):
             complete = True
     if not complete:
@@ -72,11 +105,11 @@ def main():
         'exit': {'passed': 0, 'failed': 1, 'skipped': 77}[result], 'counts': n,
         'started': started.strftime('%Y-%m-%dT%H:%M:%SZ'), 'seconds': seconds,
         'versions': {'wine_commit': read(judge + '/WINE_COMMIT'), 'axp98_commit': read(judge + '/AXP_COMMIT'),
-                     'judge_commit': git('rev-parse', 'HEAD') + ('' if not git('status', '--porcelain', '--', HERE) else ' with changes'),
+                     'judge_commit': (commit or 'unknown') + (' with changes' if changed else ''),
                      'wine_version': version(judge + '/src/VERSION'), 'kernel': re.sub(r'^(\d+\.\d+).*', r'\1', os.uname().release),
                      'processors': os.cpu_count()},
         'place': 'closed box; private screen Xvfb with metacity where a window is needed; drawn in software',
-        'values': values, 'inputs': inputs, 'checks': checks}
+        'values': values, 'inputs': inputs, 'pictures': pictures, 'checks': checks}
     if a.plant:
         data['planted_fault'] = a.plant
     with open(target, 'w', encoding='utf-8') as f:
