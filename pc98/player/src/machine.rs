@@ -138,6 +138,12 @@ impl Machine {
             return Err((trouble, true));
         }
         let mut disks = Disks::new(&job).map_err(|error| (Trouble::plain(error.reason), false))?;
+        if let Some(session) = disks.unfinished() {
+            setup.outbox.send(Message::News(News::Note(format!(
+                "Going back to the saves of {session} was interrupted. Some disks may have the earlier state. Go back \
+                 again to be sure."
+            ))));
+        }
         let images = disks.read_all().map_err(|trouble| (trouble, false))?;
         let engine = Self::switch_on(&setup, images)?;
         let stream = if setup.steps { None } else { open_sound() };
@@ -185,7 +191,10 @@ impl Machine {
 
     fn switch_on(setup: &Setup, images: Vec<Disk>) -> Result<Box<dyn Engine>, (Trouble, bool)> {
         let job = setup.job.machine_job(RATE, images);
-        (setup.build)(&job, &setup.roms).map_err(|error| (Trouble::from(&error), cannot(error.kind)))
+        (setup.build)(&job, &setup.roms).map_err(|error| {
+            let cannot = cannot(error.kind);
+            (error.into(), cannot)
+        })
     }
 
     fn tell(&self, news: News) {
@@ -441,6 +450,9 @@ impl Machine {
     fn saved(&mut self, results: Vec<crate::disks::Wrote>) -> Result<(), Trouble> {
         let mut failure = Ok(());
         for wrote in results {
+            for note in wrote.notes() {
+                self.tell(News::Note(note));
+            }
             let file = wrote.entry.file.clone();
             let event = match (wrote.trouble(), &wrote.result) {
                 (Some(trouble), Err(error)) => {
@@ -587,7 +599,7 @@ impl Machine {
             Command::Save => self.save(None)?,
             Command::GoBack { session } => self.go_back(session)?,
             Command::QuickSave => {
-                let state = engine.snapshot().map_err(|error| Trouble::from(&error))?;
+                let state = engine.snapshot().map_err(Trouble::from)?;
                 let (contents, hands) = (self.disks.contents(), self.hands.clone());
                 self.quick = Some(Quick { state, cycles: self.cycles, ahead: self.ahead, contents, hands });
             }
@@ -672,7 +684,7 @@ impl Machine {
         let old = match &old {
             Some(entry) => {
                 let image = self.engine.image_bytes(drive).zip(self.disks.kind(drive));
-                self.engine.eject(drive).map_err(|error| Trouble::from(&error))?;
+                self.engine.eject(drive).map_err(Trouble::from)?;
                 image.map(|(image, kind)| Disk { drive, image, kind, protect: entry.protect })
             }
             None => None,
@@ -686,7 +698,7 @@ impl Machine {
                 self.tell_drive(drive, DriveState::Ejected);
                 self.tell_disks();
             }
-            return Err(Trouble::from(&error));
+            return Err(error.into());
         }
         if self.disks.inside(drive).is_some() {
             self.disks.take(drive);
@@ -710,7 +722,7 @@ impl Machine {
         }
         if let Err(error) = self.engine.insert_cd(&file) {
             self.disks.cd = old.filter(|(old, _)| self.engine.insert_cd(old).is_ok());
-            return Err(Trouble::from(&error));
+            return Err(error.into());
         }
         if old.is_some() {
             self.tell_drive(Drive::Cd, DriveState::Ejected);
@@ -732,7 +744,7 @@ impl Machine {
                 return Ok(());
             }
             self.save(Some(drive))?;
-            self.engine.eject(drive).map_err(|error| Trouble::from(&error))?;
+            self.engine.eject(drive).map_err(Trouble::from)?;
             self.disks.take(drive);
         }
         self.tell_drive(drive, DriveState::Ejected);
@@ -767,7 +779,7 @@ impl Machine {
     }
 
     fn set_back(&mut self, quick: &Quick) -> Result<(), Trouble> {
-        self.engine.restore(&quick.state).map_err(|error| Trouble::from(&error))?;
+        self.engine.restore(&quick.state).map_err(Trouble::from)?;
         self.hands.tell_again(&mut *self.engine, &quick.hands);
         self.hands.forget_plans(&mut *self.engine);
         self.cycles = quick.cycles;

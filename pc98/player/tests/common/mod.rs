@@ -67,6 +67,39 @@ pub fn job(folder: &Folder) -> Job {
     job
 }
 
+/// An empty D88 image of a 640 KB floppy, with a letter as its name.
+pub fn small_floppy(name: u8) -> Vec<u8> {
+    let mut disk = vec![0; 0x2B0];
+    disk[0] = name;
+    // A 640 KB disk with 80 cylinders.
+    disk[0x1B] = 0x10;
+    for track in 0..160_u8 {
+        let start = (disk.len() as u32).to_le_bytes();
+        let entry = 0x20 + 4 * usize::from(track);
+        disk[entry..entry + 4].copy_from_slice(&start);
+        for sector in 1..=8 {
+            // Cylinder, head, number, size; eight sectors in the track; nothing special; 512 bytes.
+            disk.extend([track / 2, track % 2, sector, 2, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+            disk.extend([0; 512]);
+        }
+    }
+    let size = (disk.len() as u32).to_le_bytes();
+    disk[0x1C..0x20].copy_from_slice(&size);
+    disk
+}
+
+/// An empty Anex86 hard-disk image with about so many megabytes.
+pub fn hard_disk(megabytes: usize) -> Vec<u8> {
+    let (heads, sectors, size) = (8, 17, 512);
+    let cylinders = (megabytes << 20) / (heads * sectors * size);
+    let bytes = cylinders * heads * sectors * size;
+    let mut disk = vec![0; 4096 + bytes];
+    for (at, value) in [4096, bytes, size, sectors, heads, cylinders].into_iter().enumerate() {
+        disk[8 + 4 * at..12 + 4 * at].copy_from_slice(&(value as u32).to_le_bytes());
+    }
+    disk
+}
+
 /// How often the program has written to a disk, which the test pattern counts in the last four bytes.
 pub fn count(file: &Path) -> u32 {
     let bytes = fs::read(file).unwrap();

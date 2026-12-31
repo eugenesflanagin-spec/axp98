@@ -137,6 +137,8 @@ pub enum News {
     Unsaved(Vec<String>),
     /// A disk could not be saved, or it is saved again.
     SaveFailed(Option<Trouble>),
+    /// Something about the saves that the user should know.
+    Note(String),
     /// The start device has nothing to start.
     NotBootable(String),
     /// The processor stands still for good.

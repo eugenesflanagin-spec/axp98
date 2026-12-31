@@ -110,9 +110,9 @@ impl Trouble {
     }
 }
 
-impl From<&EngineError> for Trouble {
-    fn from(error: &EngineError) -> Self {
-        Self::new(Word::word(error.kind)).because(&*error.reason)
+impl From<EngineError> for Trouble {
+    fn from(error: EngineError) -> Self {
+        Self::new(Word::word(error.kind)).because(error.reason)
     }
 }
 

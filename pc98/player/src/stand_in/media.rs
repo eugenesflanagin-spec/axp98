@@ -3,7 +3,7 @@
 
 //! Stands in for the crate `pc98-media`: only the forms that an engine reads itself, told by the ending of the name.
 
-use std::{borrow::Cow, fmt, path::Path};
+use std::{borrow::Cow, fmt, ops::Range, path::Path};
 
 use pc98_contract::{engine::ImageKind, form::Word};
 
@@ -27,6 +27,22 @@ impl fmt::Display for MediaError {
 pub struct Image {
     kind: ImageKind,
     file: Vec<u8>,
+    /// Where each disk lies in the file.
+    disks: Vec<Range<usize>>,
+}
+
+/// A D88 file can hold several floppies, one after the other. Each begins with a header that tells its size.
+fn d88_disks(file: &[u8]) -> Vec<Range<usize>> {
+    let mut disks = Vec::new();
+    let mut at = 0;
+    while let Some(&size) = file.get(at + 0x1C..).and_then(|rest| rest.first_chunk())
+        && let size = u32::from_le_bytes(size) as usize
+        && (0x2A0..=file.len() - at).contains(&size)
+    {
+        disks.push(at..at + size);
+        at += size;
+    }
+    disks
 }
 
 impl Image {
@@ -53,14 +69,28 @@ impl Image {
         };
         match kind {
             Some(_) if file.is_empty() => Err(MediaError { reason: "the file is empty".into() }),
-            Some(kind) => Ok(Self { kind, file }),
+            Some(kind) => {
+                let mut disks = if kind == ImageKind::D88 { d88_disks(&file) } else { Vec::new() };
+                if disks.is_empty() {
+                    disks.push(0..file.len());
+                }
+                Ok(Self { kind, file, disks })
+            }
             None => Err(MediaError { reason: "this form of disk image is not known yet".into() }),
         }
     }
 
-    /// The form and the bytes for the engine. There is only one disk in a file here.
-    pub fn for_engine(&self, _number: usize) -> Result<(ImageKind, Cow<'_, [u8]>), MediaError> {
-        Ok((self.kind, Cow::Borrowed(&self.file)))
+    /// How many floppies are in the file. 0 for a hard disk.
+    pub fn disks(&self) -> usize {
+        if self.kind.is_hard_disk() { 0 } else { self.disks.len() }
+    }
+
+    /// The form and the bytes of a disk for the engine.
+    pub fn for_engine(&self, number: usize) -> Result<(ImageKind, Cow<'_, [u8]>), MediaError> {
+        match self.disks.get(number) {
+            Some(place) => Ok((self.kind, Cow::Borrowed(&self.file[place.clone()]))),
+            None => Err(MediaError { reason: "there is no such disk in the file".into() }),
+        }
     }
 }
 
@@ -239,6 +269,22 @@ mod tests {
         assert_eq!(kind("hdi"), Ok(ImageKind::Hdi));
         assert!(kind("zip").is_err() && kind("").is_err());
         assert!(Image::from_bytes(Vec::new(), "hdm").is_err());
+    }
+
+    #[test]
+    fn several_floppies_in_a_file() {
+        let one = NewFloppy::Small.image().1;
+        let image = Image::from_bytes(one.repeat(3), "d88").unwrap();
+        assert_eq!(image.disks(), 3);
+        assert_eq!(*image.for_engine(2).unwrap().1, one);
+        assert!(image.for_engine(3).is_err());
+        // Whatever stands there, nothing is read behind the end.
+        for size in [0, 1, 0x29F, 0x2A0, 0x1000, u32::MAX] {
+            let mut file = vec![0; 0x2A0];
+            file[0x1C..0x20].copy_from_slice(&size.to_le_bytes());
+            assert_eq!(Image::from_bytes(file, "d88").unwrap().disks(), 1, "{size:#x}");
+        }
+        assert_eq!(Image::from_bytes(vec![0; 3], "d88").unwrap().disks(), 1);
     }
 
     #[test]

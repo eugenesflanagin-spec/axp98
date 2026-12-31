@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{FLOPPY, Folder, Player, count, job, program};
+use common::{FLOPPY, Folder, Player, count, hard_disk, job, program, small_floppy};
 use pc98_contract::{
     control::{Command, DiskSize, DriveState, Event, KeyAction, Medium, PictureOf, Setting, StopReason},
     engine::Drive,
@@ -189,6 +189,45 @@ fn a_disk_of_the_user_is_never_changed() {
 }
 
 #[test]
+fn a_file_with_several_floppies() {
+    let folder = Folder::new("several");
+    let own = folder.path("set.d88");
+    let both = [small_floppy(b'1'), small_floppy(b'2')].concat();
+    fs::write(&own, &both).unwrap();
+    let mut job = job(&folder);
+    let put = Command::Insert { drive: Drive::Fdd1, disk: Medium::File(own.clone()) };
+    let mut player = Player::start(&job, &folder);
+    let mut line = player.connect();
+    line.done(put.clone());
+    line.run_until(1.0);
+    line.tap("f2");
+    line.run_until(2.5);
+    // Each floppy has its own private copy, and the second one waits under the next number.
+    line.done(insert(Drive::Fdd2, 5));
+    line.tap("f4");
+    line.run_until(4.0);
+    line.done(quit());
+    assert_eq!(player.end().code(), Some(0));
+    assert_eq!(fs::read(&own).unwrap(), both);
+    for number in 1..=2 {
+        let copy = fs::read(folder.path(&format!("title/media/set ({number}).d88"))).unwrap();
+        assert_eq!((copy.len(), copy[0]), (both.len() / 2, b'0' + number));
+        assert_ne!(copy, both[..both.len() / 2]);
+    }
+
+    // To write one of them into the user's own file would destroy the other one.
+    job.saves = Saves::Original;
+    let mut player = Player::start(&job, &folder);
+    let mut line = player.connect();
+    assert!(line.refused(put).starts_with("This kind of image can only be used with a private copy."));
+    line.done(quit());
+    player.end();
+    job.floppies[0].file = own.clone();
+    assert_eq!(Player::start(&job, &folder).end().code(), Some(1));
+    assert_eq!(fs::read(&own).unwrap(), both);
+}
+
+#[test]
 fn the_users_own_files_when_he_wants_that() {
     let folder = Folder::new("original");
     let mut job = job(&folder);
@@ -268,15 +307,16 @@ fn new_disks() {
     line.done(new(DiskSize::Large, "Saves", Some(Drive::Fdd2)));
     line.done(new(DiskSize::Large, "Saves", None));
     line.done(new(DiskSize::Small, "../../x", None));
+    let media = folder.path("title/media");
+    let empty = count(&media.join("Saves.hdm"));
     line.run_until(1.0);
     line.tap("f4");
     line.run_until(3.0);
-    let media = folder.path("title/media");
     let mut names: Vec<_> =
         fs::read_dir(&media).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
     assert_eq!(names, ["-..-x.d88", "Saves (2).hdm", "Saves.hdm", "disk 1.hdm", "disk 2.hdm", "disk 3.hdm"]);
-    assert_eq!(count(&media.join("Saves.hdm")), 1);
+    assert_eq!(count(&media.join("Saves.hdm")), empty.wrapping_add(1));
     // They have the next numbers.
     line.done(insert(Drive::Fdd1, 5));
     line.done(insert(Drive::Fdd1, 6));
@@ -314,20 +354,24 @@ fn a_quick_save_knows_which_disks_were_in_the_drives() {
 fn going_back_to_an_earlier_session() {
     let folder = Folder::new("back");
     let job = job(&folder);
-    let old = folder.path("title/history/monday");
-    fs::create_dir_all(&old).unwrap();
+    let history = folder.path("title/history");
+    let monday = "0001 1993-04-05 20.15.00";
+    fs::create_dir_all(history.join(monday).join("media")).unwrap();
     let mut bytes = vec![1; FLOPPY];
     bytes[FLOPPY - 4..].copy_from_slice(&7_u32.to_le_bytes());
-    fs::write(old.join("disk 1.hdm"), bytes).unwrap();
+    fs::write(history.join(monday).join("media/disk 1.hdm"), bytes).unwrap();
     let mut player = Player::start(&job, &folder);
     let mut line = player.connect();
     line.run_until(1.0);
     line.tap("f2");
     line.run_until(1.1);
-    line.refused(Command::GoBack { session: "tuesday".into() });
-    line.done(Command::GoBack { session: "monday".into() });
+    line.refused(Command::GoBack { session: "0009 tuesday".into() });
+    line.done(Command::GoBack { session: monday.into() });
     assert_eq!(count(&folder.path("title/media/disk 1.hdm")), 7);
-    assert_eq!(count(&folder.path("title/history/before-monday-1/disk 1.hdm")), 1);
+    // What was there before is kept in a session of its own.
+    let counts =
+        fs::read_dir(&history).unwrap().map(|session| count(&session.unwrap().path().join("media/disk 1.hdm")));
+    assert!(counts.max_by_key(|count| *count == 1) == Some(1));
     line.run_until(2.0);
     assert!(line.text_of("fdd1").ends_with("number 7"), "{}", line.text_of("fdd1"));
 }
@@ -557,7 +601,7 @@ fn a_disk_that_is_missing_can_be_put_in_later() {
     let folder = Folder::new("later");
     let mut job = job(&folder);
     job.hard_disks.push(HardDisk { file: folder.path("title/media/d.hdi"), label: "D".into(), drive: Drive::Hdd1 });
-    fs::write(folder.path("title/media/d.hdi"), vec![0; 70 << 20]).unwrap();
+    fs::write(folder.path("title/media/d.hdi"), hard_disk(70)).unwrap();
     let missing = job.floppies[2].file.clone();
     let bytes = fs::read(&missing).unwrap();
     fs::remove_file(&missing).unwrap();

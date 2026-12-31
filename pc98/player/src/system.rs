@@ -5,9 +5,10 @@
 #![allow(unsafe_code)]
 
 use std::{
-    ffi::{c_int, c_short, c_ulong},
+    ffi::{c_int, c_long, c_short, c_ulong},
     os::{fd::AsRawFd, unix::net::UnixStream},
     sync::atomic::{AtomicU32, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[repr(C)]
@@ -20,7 +21,18 @@ struct PollFd {
 /// Room for 1,024 processors, the size of `cpu_set_t`.
 type Processors = [u64; 16];
 
+/// `struct tm` of the C libraries on Linux.
+#[repr(C)]
+#[derive(Default)]
+struct Calendar {
+    /// Second, minute, hour, day, month, year, day of the week, day of the year, summer time.
+    parts: [c_int; 9],
+    seconds_east: c_long,
+    zone: usize,
+}
+
 unsafe extern "C" {
+    fn localtime_r(time: *const i64, calendar: *mut Calendar) -> *mut Calendar;
     fn signal(number: c_int, handler: usize) -> usize;
     fn poll(places: *mut PollFd, count: c_ulong, milliseconds: c_int) -> c_int;
     fn umask(mask: u32) -> u32;
@@ -69,6 +81,15 @@ pub fn for_this_user_only<T>(work: impl FnOnce() -> T) -> T {
     // Safety: as above.
     unsafe { umask(before) };
     result
+}
+
+/// How many seconds the clock of the user is ahead of UTC at this time.
+pub fn seconds_ahead_of_utc(time: SystemTime) -> Option<i32> {
+    let time = i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()?;
+    let mut calendar = Calendar::default();
+    // Safety: both places are valid. The function reads the time zone of the user and writes only to `calendar`.
+    let result = unsafe { localtime_r(&raw const time, &raw mut calendar) };
+    if result.is_null() { None } else { calendar.seconds_east.try_into().ok() }
 }
 
 /// Keeps the program, with all threads that it starts later, on so many processors.
@@ -131,6 +152,19 @@ mod tests {
         assert!(!is_closed(&ours));
         drop(theirs);
         assert!(is_closed(&ours));
+    }
+
+    #[test]
+    fn the_clock_of_the_user() {
+        // The same question to another program: summer and winter.
+        for seconds in [1_700_000_000, 1_720_000_000] {
+            let answer =
+                std::process::Command::new("date").arg(format!("--date=@{seconds}")).arg("+%z").output().unwrap();
+            let zone: i32 = String::from_utf8(answer.stdout).unwrap().trim().parse().unwrap();
+            let expected = (zone / 100 * 60 + zone % 100) * 60;
+            let time = UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            assert_eq!(seconds_ahead_of_utc(time), Some(expected));
+        }
     }
 
     #[test]

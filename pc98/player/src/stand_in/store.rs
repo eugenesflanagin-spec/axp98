@@ -2,7 +2,7 @@
 // axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 
 //! Stands in for the crate `pc98-store`: files are written safely, but there is no history by itself. Someone can put
-//! files into `history/<name>/`, and `go_back` takes them from there.
+//! files into `history/<number and name>/media`, and `go_back` takes them from there.
 
 use std::{
     ffi::OsStr,
@@ -53,6 +53,47 @@ impl fmt::Display for SaveError {
 pub struct Options {
     /// From the job. With [`Saves::Copy`] only files below the title's folder are written.
     pub saves: Saves,
+    /// Seconds that local time is ahead of UTC, for the names of sessions.
+    #[expect(dead_code, reason = "only the real store makes sessions")]
+    pub utc_offset: Option<i32>,
+    /// How many sessions are kept.
+    #[expect(dead_code, reason = "as above")]
+    pub limits: Limits,
+}
+
+/// The real store has numbers here.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Limits;
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { saves: Saves::Copy, utc_offset: None, limits: Limits }
+    }
+}
+
+/// What a save did besides saving. Nothing of this happens here.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Saved {
+    /// The former state could not be kept, for this reason.
+    pub not_kept: Option<SaveError>,
+    /// Another program had changed the file. Its version is in the history.
+    pub changed_outside: bool,
+}
+
+/// An earlier session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    /// The name of its folder.
+    pub name: String,
+    /// The files that were changed in it.
+    pub copies: Vec<Copy>,
+}
+
+/// An earlier state of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copy {
+    /// The file that it belongs to.
+    pub of: PathBuf,
 }
 
 /// The saves of one title.
@@ -69,7 +110,7 @@ impl Store {
     }
 
     /// Writes an image to its file. The file always has either the old or the new content, never a part of it.
-    pub fn save(&mut self, file: &Path, bytes: &[u8]) -> Result<(), SaveError> {
+    pub fn save(&mut self, file: &Path, bytes: &[u8]) -> Result<Saved, SaveError> {
         // Behind a link lies the real file, and the link has to stay.
         let file = file.canonicalize()?;
         if self.options.saves == Saves::Copy && !file.starts_with(&self.title) {
@@ -85,7 +126,7 @@ impl Store {
         if result.is_err() {
             _ = fs::remove_file(&temporary);
         }
-        Ok(result?)
+        Ok(result.map(|()| Saved::default())?)
     }
 
     fn write_beside(folder: &Path, bytes: &[u8], mode: u32) -> io::Result<PathBuf> {
@@ -128,40 +169,51 @@ impl Store {
         Ok(result.unwrap_or_else(|| Err(io::ErrorKind::AlreadyExists.into()))?)
     }
 
-    /// The names of the earlier sessions, the oldest first.
-    pub fn sessions(&self) -> Vec<String> {
+    /// The earlier sessions, the oldest first. Their names begin with a number.
+    pub fn sessions(&self) -> Result<Vec<Session>, SaveError> {
         let folders = fs::read_dir(self.title.join("history")).into_iter().flatten().flatten();
-        let mut names: Vec<_> = folders
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .filter_map(|entry| entry.file_name().into_string().ok())
+        let mut sessions: Vec<_> = folders
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok().filter(|name| number(name).is_some())?;
+                let files = fs::read_dir(entry.path().join("media")).ok()?.flatten();
+                let copies = files.map(|file| Copy { of: self.title.join("media").join(file.file_name()) }).collect();
+                Some(Session { name, copies })
+            })
             .collect();
-        names.sort();
-        names
+        sessions.sort_by_key(|session| number(&session.name));
+        Ok(sessions)
+    }
+
+    /// The session to which someone went back when the program was stopped in the middle. This is not noticed here.
+    pub fn unfinished(&self) -> Option<Session> {
+        None
     }
 
     /// Puts the files of an earlier session back into `media`. What is there now becomes a session first.
     pub fn go_back(&mut self, session: &str) -> Result<(), SaveError> {
-        if !self.sessions().iter().any(|name| name == session) {
+        let sessions = self.sessions()?;
+        let Some(wanted) = sessions.iter().find(|known| known.name == session) else {
             return Err(SaveError::new("There is no such earlier session."));
-        }
-        let (history, media) = (self.title.join("history"), self.title.join("media"));
-        let files: Vec<PathBuf> = fs::read_dir(history.join(session))?
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.is_file() && media.join(path.file_name().unwrap_or_default()).is_file())
-            .collect();
-        let before = (1..).map(|number| history.join(format!("before-{session}-{number}"))).find(|path| !path.exists());
-        let before = before.expect("there is always a free number");
-        fs::create_dir(&before)?;
+        };
+        let history = self.title.join("history");
+        let last = sessions.last().and_then(|session| number(&session.name)).unwrap_or(0);
+        let before = history.join(format!("{:04} before going back", last + 1)).join("media");
+        fs::create_dir_all(&before)?;
+        let files: Vec<_> = wanted.copies.iter().map(|copy| &copy.of).filter(|file| file.is_file()).collect();
         for file in &files {
-            let name = file.file_name().unwrap_or_default();
-            fs::copy(media.join(name), before.join(name))?;
+            fs::copy(file, before.join(file.file_name().unwrap_or_default()))?;
         }
-        for file in &files {
-            self.save(&media.join(file.file_name().unwrap_or_default()), &fs::read(file)?)?;
+        for file in files {
+            let old = history.join(session).join("media").join(file.file_name().unwrap_or_default());
+            self.save(file, &fs::read(old)?)?;
         }
         Ok(())
     }
+}
+
+/// The number at the beginning of the name of a session.
+fn number(name: &str) -> Option<u32> {
+    name.split(' ').next()?.parse().ok()
 }
 
 #[cfg(test)]
@@ -197,7 +249,7 @@ mod tests {
         let folder = Folder::new("save");
         let file = folder.0.join("media/a.hdm");
         fs::write(&file, b"old").unwrap();
-        let mut store = Store::open(&folder.0, Options { saves: Saves::Copy }).unwrap();
+        let mut store = Store::open(&folder.0, Options { saves: Saves::Copy, ..Options::default() }).unwrap();
         store.save(&file, b"new one").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"new one");
         assert_eq!(names(&folder.0.join("media")), ["a.hdm"]);
@@ -211,11 +263,11 @@ mod tests {
         // Also through a link that lies in the folder of the title.
         let link = folder.0.join("media/link.hdm");
         std::os::unix::fs::symlink(&file, &link).unwrap();
-        let mut store = Store::open(&folder.0, Options { saves: Saves::Copy }).unwrap();
+        let mut store = Store::open(&folder.0, Options { saves: Saves::Copy, ..Options::default() }).unwrap();
         assert!(store.save(&file, b"changed").is_err());
         assert!(store.save(&link, b"changed").is_err());
         assert_eq!(fs::read(&file).unwrap(), b"original");
-        let mut store = Store::open(&folder.0, Options { saves: Saves::Original }).unwrap();
+        let mut store = Store::open(&folder.0, Options { saves: Saves::Original, ..Options::default() }).unwrap();
         store.save(&file, b"changed").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"changed");
     }
@@ -223,7 +275,7 @@ mod tests {
     #[test]
     fn new_files_replace_nothing() {
         let folder = Folder::new("add");
-        let mut store = Store::open(&folder.0, Options { saves: Saves::Copy }).unwrap();
+        let mut store = Store::open(&folder.0, Options { saves: Saves::Copy, ..Options::default() }).unwrap();
         let first = store.add("User disk.hdm".as_ref(), b"1").unwrap();
         let second = store.add("User disk.hdm".as_ref(), b"2").unwrap();
         assert_ne!(first, second);
@@ -238,13 +290,15 @@ mod tests {
         let folder = Folder::new("back");
         let file = folder.0.join("media/a.hdm");
         fs::write(&file, b"now").unwrap();
-        fs::create_dir_all(folder.0.join("history/monday")).unwrap();
-        fs::write(folder.0.join("history/monday/a.hdm"), b"then").unwrap();
-        let mut store = Store::open(&folder.0, Options { saves: Saves::Copy }).unwrap();
-        assert!(store.go_back("tuesday").is_err());
-        store.go_back("monday").unwrap();
+        fs::create_dir_all(folder.0.join("history/0004 monday/media")).unwrap();
+        fs::write(folder.0.join("history/0004 monday/media/a.hdm"), b"then").unwrap();
+        let mut store = Store::open(&folder.0, Options::default()).unwrap();
+        assert!(store.go_back("0005 tuesday").is_err());
+        store.go_back("0004 monday").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"then");
-        store.go_back("before-monday-1").unwrap();
+        store.go_back("0005 before going back").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"now");
+        let names: Vec<_> = store.sessions().unwrap().into_iter().map(|session| session.name).collect();
+        assert_eq!(names, ["0004 monday", "0005 before going back", "0006 before going back"]);
     }
 }

@@ -566,6 +566,7 @@ impl App {
                 (facts.disks, facts.floppy_drives, facts.cd) = (disks, floppies, cd);
             }
             News::Unsaved(names) => self.panel.facts.unsaved = names,
+            News::Note(text) => self.panel.note(&text),
             News::SaveFailed(None) => self.panel.facts.failed = None,
             News::SaveFailed(Some(trouble)) => {
                 let disk = trouble.values.iter().find(|(name, _)| name == "disk");

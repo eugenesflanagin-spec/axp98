@@ -4,6 +4,7 @@
 //! The disks of the title: which one is in which drive, what is not saved yet, and the thread that saves.
 
 use std::{
+    borrow::Cow,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
@@ -14,13 +15,14 @@ use std::{
 
 use pc98_contract::{
     engine::{Disk, Drive, Engine, ErrorKind, ImageKind},
+    form::Word,
     job::{Job, Saves},
 };
 
 use crate::{
     media::Image,
     panel::{DiskFact, Inside, Trouble},
-    store::{Options, SaveError, Store},
+    store::{Options, SaveError, Saved, Store},
     system,
 };
 
@@ -77,8 +79,8 @@ pub struct Wrote {
     pub drive: Drive,
     /// The disk.
     pub entry: Entry,
-    /// Why it is not saved.
-    pub result: Result<(), SaveError>,
+    /// What else happened to the file, or why it is not saved.
+    pub result: Result<Saved, SaveError>,
 }
 
 impl Wrote {
@@ -86,6 +88,20 @@ impl Wrote {
     pub fn trouble(&self) -> Option<Trouble> {
         let error = self.result.as_ref().err()?;
         Some(Trouble::new("save-failed").with("disk", self.entry.name()).because(&*error.reason))
+    }
+
+    /// The disk is saved, but there is something that the user should know.
+    pub fn notes(&self) -> Vec<String> {
+        let Ok(saved) = &self.result else { return Vec::new() };
+        let disk = self.entry.name();
+        let changed = saved
+            .changed_outside
+            .then(|| format!("Another program had changed {disk}. Its version is kept with the earlier saves."));
+        let not_kept = saved
+            .not_kept
+            .as_ref()
+            .map(|error| format!("{disk} is saved, but its earlier state could not be kept. {}", error.reason));
+        changed.into_iter().chain(not_kept).collect()
     }
 }
 
@@ -106,8 +122,8 @@ pub struct Disks {
     in_work: [bool; 4],
     /// The CD: its file and its name.
     pub cd: Option<(PathBuf, String)>,
-    /// Files that the user has added, and the private copies that were made of them.
-    copies: Vec<(PathBuf, PathBuf)>,
+    /// Files that the user has added, and the private copy that was made of each.
+    copies: Vec<(PathBuf, Entry)>,
     saves: Saves,
 }
 
@@ -125,15 +141,44 @@ pub fn file_trouble(name: &str, error: impl std::fmt::Display) -> Trouble {
     Trouble::new("file").because(format!("{name}: {}", system::words(error)))
 }
 
+/// Makes the name of a file from the name of a disk.
+fn file_name(label: &str, ending: &str) -> String {
+    let mut name: String =
+        label.chars().map(|letter| if letter == '/' || letter.is_control() { '-' } else { letter }).collect();
+    while name.len() > 100 {
+        name.pop();
+    }
+    format!("{}.{ending}", name.trim_start_matches('.'))
+}
+
+/// Reads all disks of a file for a drive. True: what the engine gives back later may take the place of the whole file.
+/// That is not so when the image had to be converted, or when there is more in the file than this one disk.
+fn read_file(drive: Drive, entry: &Entry) -> Result<(Vec<Disk>, bool), Trouble> {
+    let trouble = |reason: String| Trouble::new("bad-image").because(format!("{}: {reason}", entry.name()));
+    let of_file = |error: String| file_trouble(&entry.name(), error);
+    let image = Image::open(&entry.file).map_err(|error| of_file(error.to_string()))?;
+    let size = std::fs::metadata(&entry.file).map_err(|error| of_file(error.to_string()))?.len();
+    let mut same = false;
+    let mut disks = Vec::new();
+    for number in 0..image.disks().max(1) {
+        let (kind, bytes) = image.for_engine(number).map_err(|error| trouble(error.to_string()))?;
+        if kind.is_hard_disk() == drive.is_floppy() {
+            return Err(trouble("this kind of image does not fit into the drive".into()));
+        }
+        same = matches!(bytes, Cow::Borrowed(bytes) if bytes.len() as u64 == size);
+        disks.push(Disk { drive, image: bytes.into_owned(), kind, protect: entry.protect });
+    }
+    Ok((disks, same))
+}
+
 /// Reads an image for a drive.
 pub fn read(drive: Drive, entry: &Entry) -> Result<Disk, Trouble> {
-    let trouble = |reason: String| Trouble::new("bad-image").because(format!("{}: {reason}", entry.name()));
-    let image = Image::open(&entry.file).map_err(|error| file_trouble(&entry.name(), error))?;
-    let (kind, bytes) = image.for_engine(0).map_err(|error| trouble(error.to_string()))?;
-    if kind.is_hard_disk() == drive.is_floppy() {
-        return Err(trouble("this kind of image does not fit into the drive".into()));
+    let (mut disks, same) = read_file(drive, entry)?;
+    if !same && !entry.protect {
+        // To save the disk would destroy the rest of the file, or give it another form than its name says.
+        return Err(Trouble::new("private-copy-only").because(entry.name()));
     }
-    Ok(Disk { drive, image: bytes.into_owned(), kind, protect: entry.protect })
+    Ok(disks.swap_remove(0))
 }
 
 /// The disks that are in the drives at the start, read by as many helpers as there are processors.
@@ -155,14 +200,16 @@ pub fn read_all(entries: &[(Drive, Entry)]) -> Result<Vec<Disk>, Trouble> {
 impl Disks {
     /// Takes the disks of the job. Nothing is read yet.
     pub fn new(job: &Job) -> Result<Self, SaveError> {
-        let store = Arc::new(Mutex::new(Store::open(&job.title_folder, Options { saves: job.saves })?));
+        let utc_offset = system::seconds_ahead_of_utc(std::time::SystemTime::now());
+        let options = Options { saves: job.saves, utc_offset, ..Options::default() };
+        let store = Arc::new(Mutex::new(Store::open(&job.title_folder, options)?));
         let (work, orders) = mpsc::channel::<Work>();
         let (answers, results) = mpsc::channel();
         let for_writer = store.clone();
         let writer = std::thread::Builder::new().name("saves".into()).spawn(move || {
             for Work { drive, entry, image } in orders {
                 let mut store = for_writer.lock().unwrap_or_else(PoisonError::into_inner);
-                let result = store.save(&entry.file, &image).map(|_| ());
+                let result = store.save(&entry.file, &image);
                 drop(store);
                 if answers.send(Wrote { drive, entry, result }).is_err() {
                     break;
@@ -341,41 +388,62 @@ impl Disks {
         if let Some(entry) = self.list.iter().find(|entry| entry.file.canonicalize().is_ok_and(|known| known == real)) {
             return Ok(entry.clone());
         }
-        let mut entry = Entry { number: None, label: label.clone(), file: real.clone(), protect: false };
+        let entry = Entry { number: None, label: label.clone(), file: real.clone(), protect: false };
         if self.saves == Saves::Original {
             return Ok(entry);
         }
         if let Some((_, copy)) = self.copies.iter().find(|(original, _)| *original == real) {
-            entry.file = copy.clone();
-            return Ok(entry);
+            return Ok(copy.clone());
         }
         // Only what can be used is copied.
-        read(Drive::Fdd1, &entry)?;
-        let bytes = std::fs::read(&real).map_err(|error| trouble(system::words(error)))?;
-        let name = file.file_name().unwrap_or_default();
-        entry.file = self.store().add(name, &bytes).map_err(|error| trouble(error.reason))?;
-        self.copies.push((real, entry.file.clone()));
-        Ok(entry)
+        let (disks, same) = read_file(Drive::Fdd1, &entry)?;
+        let several = disks.len() > 1;
+        let mut copies = Vec::new();
+        for (disk, number) in disks.iter().zip(1..) {
+            let label = if several { format!("{label} ({number})") } else { label.clone() };
+            let name = if same {
+                file.file_name().unwrap_or_default().to_owned()
+            } else {
+                file_name(&label, disk.kind.word()).into()
+            };
+            let file = self.store().add(&name, &disk.image).map_err(|error| trouble(error.reason))?;
+            copies.push(Entry { file, label, ..entry.clone() });
+        }
+        if several {
+            // The others are wanted later. So all of them get a number, and the panel shows them.
+            for copy in &mut copies {
+                copy.number = Some(self.next_number());
+                self.list.push(copy.clone());
+            }
+        }
+        let first = copies.swap_remove(0);
+        self.copies.push((real, first.clone()));
+        Ok(first)
+    }
+
+    /// The number of a floppy that comes to the title.
+    fn next_number(&self) -> u32 {
+        self.list.iter().filter_map(|entry| entry.number).max().unwrap_or(0) + 1
     }
 
     /// Makes a file for a new disk and adds it to the title.
     pub fn add_new(&mut self, label: &str, ending: &str, image: &[u8]) -> Result<Entry, Trouble> {
-        let mut name: String =
-            label.chars().map(|letter| if letter == '/' || letter.is_control() { '-' } else { letter }).collect();
-        while name.len() > 100 {
-            name.pop();
-        }
-        let name = format!("{}.{ending}", name.trim_start_matches('.'));
+        let name = file_name(label, ending);
         let file = self.store().add(name.as_ref(), image).map_err(|error| file_trouble(label, error.reason))?;
-        let number = self.list.iter().filter_map(|entry| entry.number).max().unwrap_or(0) + 1;
-        let entry = Entry { number: Some(number), label: label.to_owned(), file, protect: false };
+        let entry = Entry { number: Some(self.next_number()), label: label.to_owned(), file, protect: false };
         self.list.push(entry.clone());
         Ok(entry)
     }
 
     /// Names of the earlier sessions.
     pub fn sessions(&self) -> Vec<String> {
-        self.store().sessions()
+        // A history that cannot be read must not stop the title.
+        self.store().sessions().unwrap_or_default().into_iter().map(|session| session.name).collect()
+    }
+
+    /// The session to which someone went back when the program was stopped in the middle.
+    pub fn unfinished(&self) -> Option<String> {
+        self.store().unfinished().map(|session| session.name)
     }
 
     /// Puts the files of an earlier session back.
@@ -429,4 +497,36 @@ impl Drop for Disks {
 /// True for the errors that say: this title or this computer cannot do it.
 pub fn cannot(kind: ErrorKind) -> bool {
     matches!(kind, ErrorKind::WrongModel | ErrorKind::NotSupported | ErrorKind::NoSuchDrive)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_user_hears_about_a_save() {
+        let entry = Entry { number: Some(2), label: "Data".into(), file: "/x".into(), protect: false };
+        let mut wrote = Wrote { drive: Drive::Fdd1, entry, result: Ok(Saved::default()) };
+        assert!(wrote.notes().is_empty() && wrote.trouble().is_none());
+        let full = SaveError::from(std::io::Error::from(std::io::ErrorKind::StorageFull));
+        let mut saved = Saved::default();
+        (saved.changed_outside, saved.not_kept) = (true, Some(full.clone()));
+        wrote.result = Ok(saved);
+        assert_eq!(
+            wrote.notes(),
+            [
+                "Another program had changed Disk 2 (Data). Its version is kept with the earlier saves.",
+                "Disk 2 (Data) is saved, but its earlier state could not be kept. The disk is full."
+            ]
+        );
+        wrote.result = Err(full);
+        assert!(wrote.notes().is_empty());
+        assert_eq!(wrote.trouble().unwrap().detail, "The disk is full.");
+    }
+
+    #[test]
+    fn names_of_files() {
+        assert_eq!(file_name("../a/b\n", "hdm"), "-a-b-.hdm");
+        assert_eq!(file_name(&"\u{65E5}".repeat(100), "d88"), format!("{}.d88", "\u{65E5}".repeat(33)));
+    }
 }
