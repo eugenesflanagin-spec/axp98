@@ -37,10 +37,11 @@ fn sector_size(size_code: u8) -> Result<usize> {
 
 // ------------------------------------------------------------------------------------------------------------- D88
 
-/// Where each disk of a D88 file lies. Empty when the file is no D88 image.
+/// Where each disk of a D88 file lies. Empty when the file is no D88 image. One more than [`MAX_DISKS`] means that the
+/// file holds too many.
 pub(crate) fn d88_disks(file: &[u8]) -> Vec<Range<usize>> {
     let (mut disks, mut at) = (Vec::new(), 0);
-    while disks.len() < MAX_DISKS
+    while disks.len() <= MAX_DISKS
         && let Some(size) = file.get(at..).and_then(d88_size)
     {
         disks.push(at..at + size);

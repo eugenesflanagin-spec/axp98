@@ -35,7 +35,7 @@ folder. It never replaces a file that is already there.
 
 | Form | Endings | Goes to the engine as |
 |---|---|---|
-| D88, also several disks in one file | `.d88` `.88d` `.d98` `.98d` | D88; from a file with several disks, the one that is asked for |
+| D88, also up to 64 disks in one file | `.d88` `.88d` `.d98` `.98d` `.d77` `.d68` | D88; from a file with several disks, the one that is asked for |
 | Plain sectors | `.hdm` `.xdf` `.tfd` `.dup` `.2hd` `.img` `.ima` `.bin` `.flp` `.dsk`, sometimes `.fdi` `.fdd` `.dcp` `.dcu` | HDM for 1.2 MB, otherwise D88 |
 | Anex86 floppy | `.fdi` | FDI, without extra bytes at the end |
 | T98-Next floppy, revisions 0 and 1 | `.nfd` | NFD |
@@ -48,12 +48,15 @@ folder. It never replaces a file that is already there.
 | T98-Next hard disk | `.nhd` | NHD |
 | T98 hard disk | `.thd` | HDI |
 
-A disk becomes HDM only when nothing gets lost: every track has the eight usual sectors, all good, all in place.
-Otherwise it becomes D88, which keeps unusual numbers, sizes and marks. What NFD knows beyond that (several readings of
-one sector) stays in the NFD, which the engine reads itself.
+A disk becomes HDM only when nothing gets lost: every track has the eight usual sectors, all good, all in place. Tracks
+behind the 77th cylinder may be there when they are only formatted; they are left out. Otherwise the disk becomes D88,
+which keeps unusual numbers, sizes and marks. What NFD knows beyond that (several readings of one sector) stays in the
+NFD, which the engine reads itself. A D88 has room for 82 cylinders. An FDI can have up to 86: the engine gets it as it
+is, but `pc98-media convert` refuses to make a D88 from it when there are sectors behind the 82nd.
 
 Packed floppies (FIX, VFL, SLF), CD images, SCSI disks and archives are named in the message and refused. So is a file
-that is cut short. A D88 track may claim more sectors than any disk can hold; those are left out, as in `pc98run`.
+that is cut short, and one with more than 64 disks. A D88 track may claim more sectors than any disk can hold; those
+are left out, as in `pc98run`.
 
 ### The sum of the sectors
 
@@ -81,7 +84,8 @@ differ in three places, and there this crate is right:
   so the disk cannot be started; the built-in DOS runs instead.
 - **Names** become capital letters, eight characters and an ending of three, in Shift-JIS. A character that DOS does
   not allow or Shift-JIS does not have becomes `_`. A name that is too long is cut. When several become the same, they
-  get `~1`, `~2`. A file whose name fits as it is always keeps it, because programs look for it.
+  get `~1`, `~2`. A file whose name fits as it is keeps it, because programs look for it. Only when the table says that
+  a program knows the file by another name, it gets that one.
 - **Left out** and named in the answer: links, devices, files that cannot be read.
 - **Files of our own**, for example the start file, are only on the disk and never come back into the folder.
 
@@ -96,13 +100,21 @@ does it alone:
   asks again later.
 - What does not work is reported and tried again the next time.
 
-**The table of names** is a JSON file with every name that is not simply the same. Without it everything still works, but
-a file can get another number behind its `~`.
+**The table of names** is a JSON file with every name that cannot be told from the other one: long names, small letters,
+and names that a program made although DOS does not allow them, for example `MY SAVE.DAT` with a space, or one with
+characters that the user drew. So a program finds each file again under the name that it used.
+
+Keep the table. `State::of_image` and `pc98-media take-back` need the one that belongs to the disk, and the program
+refuses to work without it. With a wrong one, `readme.txt` in the folder would not be found for README.TXT on the disk:
+a second file would come beside it, and a deleted file would stay. A caller that keeps `Built::state` in memory needs no
+table until the next start. For a disk that was packed without `--names`, pack the same folder once more with it, before
+anything in the folder changes: the names are the same, and now there is a table.
 
     {"format": 1, "names": [{"file": "saves/my long name.dat", "dos": "MY_LONG_.DAT"}]}
 
 `file` is the path in the folder. `dos` is the last name in DOS; a character that would not come back the same is
-written as its bytes, for example `<EB9F>`.
+written as its bytes, for example `<EB9F>`. The table is written under another name first; when a crash leaves such a
+file (`.axp98-NUMBER.part`), it is in nobody's way and can be deleted.
 
 ## Patches
 
@@ -121,7 +133,7 @@ EEFCh), not with those that Windows prefers. Both ways of writing the wave dash 
 | What | How |
 |---|---|
 | The same disk in every form, unusual disks, borders | `tests/forms.rs`, with images that the test makes itself |
-| A folder in and out; changes, deletions, links, other programs | `tests/volume.rs` |
+| A folder in and out; changes, deletions, links, other programs; names from any bytes | `tests/volume.rs` |
 | Damaged files: 150 rounds for each form in every run, with limits for memory and time | `tests/damage.rs`; it says how to run more |
 | The program | `tests/program.rs` |
 | mtools, 7-Zip and fsck.fat read the disk; mtools changes it; Flips makes and applies patches | `tools/compare_tools.sh` |

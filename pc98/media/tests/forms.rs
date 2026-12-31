@@ -7,7 +7,10 @@ mod common;
 
 use common::*;
 use pc98_contract::{engine::ImageKind, sha256};
-use pc98_media::{Form, Image, Kind, MediaError, NewFloppy, floppy::HDM_SIZE};
+use pc98_media::{
+    Form, Image, Kind, MediaError, NewFloppy,
+    floppy::{Floppy, HDM_SIZE, Sector},
+};
 
 const BASIC_SIZE: usize = 26 * 128 + 153 * 26 * 256;
 
@@ -68,7 +71,7 @@ fn one_disk_in_every_form() {
             }
         }
         // Through a D88 and back.
-        let again = open(&image.floppy(0).unwrap().to_d88(), "");
+        let again = open(&image.floppy(0).unwrap().to_d88().unwrap(), "");
         assert_eq!(again.sector_sum(0).unwrap(), sum(&data), "{ending}");
         assert_eq!(again.floppy(0).unwrap().to_hdm().unwrap(), data, "{ending}");
         assert_eq!(again.floppy(0).unwrap().tracks, image.floppy(0).unwrap().tracks, "{ending}");
@@ -182,7 +185,7 @@ fn details_of_a_d88_disk() {
     assert_eq!((one.id, one.deleted, one.status), ([9, 0, 1, 3], true, 0xB0));
     assert_eq!((two.id, two.deleted, two.status), ([0, 0, 1, 3], false, 0));
     assert!(floppy.to_hdm().is_none());
-    assert_eq!(floppy.to_d88(), file);
+    assert_eq!(floppy.to_d88().unwrap(), file);
     // The first of two sectors with the same number counts.
     let flat = floppy.flat();
     assert_eq!(flat.data[..1024], data[..1024]);
@@ -245,6 +248,40 @@ fn several_disks_in_one_file() {
     assert_eq!(image.floppy(2).unwrap().tracks.len(), 0);
     assert_eq!(image.sector_sum(2).unwrap(), sum(&[]));
     assert_eq!(image.for_engine(3).unwrap_err().to_string(), "the image has no disk 4");
+}
+
+/// The engine gets an FDI image as it is, but a D88 image has room for 82 cylinders only.
+#[test]
+fn an_fdi_with_more_cylinders_than_a_d88_can_hold() {
+    for (cylinders, fits) in [(82, true), (83, false), (86, false)] {
+        let data = content(512 * 9 * 2 * cylinders, 512);
+        let file = anex86(0x10, &data, [512, 9, 2, cylinders as u32]);
+        let image = open(&file, "fdi");
+        assert_eq!(image.for_engine(0).unwrap(), (ImageKind::Fdi, file.as_slice().into()));
+        match image.floppy(0).unwrap().to_d88() {
+            Ok(d88) => assert!(fits && open(&d88, "d88").sector_sum(0).unwrap() == sum(&data), "{cylinders}"),
+            Err(error) => assert!(!fits && error.kind == Kind::TooLarge, "{cylinders}: {error}"),
+        }
+    }
+    // Room without sectors needs no place in the table.
+    let mut floppy = Floppy { tracks: vec![Vec::new(); 200], ..open(&large(), "hdm").floppy(0).unwrap() };
+    assert!(floppy.to_d88().is_ok());
+    floppy.tracks[199] = open(&large(), "hdm").floppy(0).unwrap().tracks[0].iter().map(owned).collect();
+    assert!(floppy.to_d88().is_err());
+}
+
+fn owned(sector: &Sector<'_>) -> Sector<'static> {
+    let Sector { id, single, deleted, status, data } = sector.clone();
+    Sector { id, single, deleted, status, data: data.into_owned().into() }
+}
+
+/// Nobody is told that a disk is missing, so a file with too many of them is refused.
+#[test]
+fn too_many_disks_in_one_file() {
+    let blank = d88(&[], b"BLANK", false, 0x20);
+    assert_eq!(open(&blank.repeat(64), "d88").disks(), 64);
+    let error = fault(&blank.repeat(65), "d88");
+    assert_eq!((error.kind, &*error.reason), (Kind::TooLarge, "this file holds more than 64 disks"));
 }
 
 #[test]

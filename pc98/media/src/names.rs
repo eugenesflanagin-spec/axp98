@@ -6,6 +6,10 @@
 //! DOS has eight characters and an ending of three, in Shift-JIS and in capital letters. A name of the computer that
 //! does not fit is shortened. Which name became which is remembered in a table, so a file keeps its DOS name although
 //! other files come and go, and so a changed file finds back to its own name.
+//!
+//! A program can also give a file a name that DOS does not allow, for example with a space in it, or one with
+//! characters that only this PC-98 has. Such a name cannot be told from the name on the computer, so the table
+//! remembers it too.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -50,6 +54,24 @@ pub fn is_dos_name(name: &[u8]) -> bool {
         && ending.is_none_or(|ending| (1..=3).contains(&ending.len()) && good(ending))
         && good(base)
         && !is_device(base)
+}
+
+/// True for a name that a directory can hold and that is read from it as the same name. These are more than DOS allows:
+/// a program can write what it likes.
+pub(crate) fn is_entry_name(name: &[u8]) -> bool {
+    let (base, ending) = split(name);
+    if !(1..=8).contains(&base.len()) || ending.is_some_and(|ending| !(1..=3).contains(&ending.len())) {
+        return false;
+    }
+    let mut entry = [0; 32];
+    entry[..11].copy_from_slice(&to_entry(name));
+    is_file_entry(&entry) && from_entry(&entry) == name
+}
+
+/// True for an entry with a name, and not the mark of a deleted file, of the end, or of the folder itself. Nor is it a
+/// name when it has control codes in it. A folder that was never cleared has such entries.
+pub(crate) fn is_file_entry(entry: &[u8; 32]) -> bool {
+    !matches!(entry[0], 0 | 0xE5 | b'.') && entry[1..11].iter().all(|byte| *byte >= b' ')
 }
 
 fn is_device(base: &[u8]) -> bool {
@@ -183,9 +205,10 @@ pub fn dos_name(name: &OsStr) -> DosName {
 
 /// Gives every name of one folder its own DOS name. The order of the answer is that of `names`.
 ///
-/// `remembered` gives the DOS name of last time. A name that fits as it is always gets itself, because programs look
-/// for it. Then come the remembered names. The others are shortened; when several would become the same, they get
-/// `~1`, `~2` and so on. `taken` names are not given to anybody.
+/// `remembered` gives the DOS name of last time. A name that fits as it is gets itself, because programs look for it,
+/// unless it had another one: then a program knows the file by that. Next come the remembered names. The others are
+/// shortened; when several would become the same, they get `~1`, `~2` and so on. `taken` names are not given to
+/// anybody.
 pub(crate) fn assign(
     names: &[OsString],
     remembered: impl Fn(&OsStr) -> Option<DosName>,
@@ -197,7 +220,7 @@ pub(crate) fn assign(
     let mut order: Vec<usize> = (0..names.len()).collect();
     order.sort_by(|one, two| names[*one].cmp(&names[*two]));
     let last_time: Vec<Option<DosName>> =
-        names.iter().map(|name| remembered(name).filter(|name| is_dos_name(name))).collect();
+        names.iter().map(|name| remembered(name).filter(|name| is_entry_name(name))).collect();
     let give = |given: &mut Vec<Option<DosName>>, taken: &mut HashSet<DosName>, index: usize, name: DosName| {
         if given[index].is_none() && taken.insert(name.clone()) {
             given[index] = Some(name);
@@ -205,19 +228,24 @@ pub(crate) fn assign(
     };
     let fitting = || order.iter().copied().filter(|index| wishes[*index].fits);
     let exact = |index: usize| sjis_of(&names[index]).as_deref() == Some(&*wishes[index].name(None));
-    for index in fitting().filter(|index| exact(*index)) {
+    let had_another = |index: usize| last_time[index].as_ref().is_some_and(|last| *last != wishes[index].name(None));
+    let had_the_same = |index: usize| last_time[index].is_some() && !had_another(index);
+    for index in fitting().filter(|index| exact(*index) && !had_another(*index)) {
         give(&mut given, &mut taken, index, wishes[index].name(None));
     }
-    for index in fitting().filter(|index| last_time[*index].as_deref() == Some(&*wishes[*index].name(None))) {
+    for index in fitting().filter(|index| had_the_same(*index)) {
         give(&mut given, &mut taken, index, wishes[index].name(None));
     }
-    for index in fitting() {
+    for index in fitting().filter(|index| !had_another(*index)) {
         give(&mut given, &mut taken, index, wishes[index].name(None));
     }
     for index in order.iter().copied() {
         if let Some(name) = &last_time[index] {
             give(&mut given, &mut taken, index, name.clone());
         }
+    }
+    for index in fitting() {
+        give(&mut given, &mut taken, index, wishes[index].name(None));
     }
     // How many of the rest want the same name?
     let mut wanted: HashMap<DosName, usize> = HashMap::new();
@@ -279,6 +307,7 @@ pub fn host_name(name: &[u8]) -> OsString {
 }
 
 /// The table of changed names: for each file or folder on the computer, by its path in the folder, its name in DOS.
+/// A name is in it when one of the two cannot be told from the other.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Table(pub(crate) BTreeMap<PathBuf, DosName>);
 
@@ -321,7 +350,7 @@ impl Table {
                 _ => return Err(fault("an entry has no file")),
             };
             let name = match dos {
-                Value::Text(text) => from_text(text).filter(|name| is_dos_name(name)),
+                Value::Text(text) => from_text(text).filter(|name| is_entry_name(name)),
                 _ => None,
             };
             let name = name.ok_or_else(|| fault("an entry has no DOS name"))?;
@@ -361,8 +390,8 @@ fn fields<'a, const N: usize>(value: &'a Value, names: [&str; N]) -> std::result
     Ok(found)
 }
 
-/// A DOS name as text. A character that would not come back the same is written as its bytes, `<EB9F>`; these two
-/// signs are not allowed in a name.
+/// A DOS name as text. A character that would not come back the same is written as its bytes, `<EB9F>`, and so are
+/// these two signs and control codes.
 fn to_text(name: &[u8]) -> String {
     let mut out = String::new();
     let raw = |out: &mut String, bytes: &[u8]| {
@@ -374,17 +403,15 @@ fn to_text(name: &[u8]) -> String {
     for piece in sjis::pieces(name) {
         let length = match piece {
             Piece::Letter(letter) => {
+                let plain = !letter.is_control() && !matches!(letter, '<' | '>');
                 let same = sjis::encode(letter).filter(|code| rest.starts_with(code.bytes()));
-                match same {
-                    Some(code) => {
-                        out.push(letter);
-                        code.bytes().len()
-                    }
-                    None => {
-                        raw(&mut out, &rest[..2.min(rest.len())]);
-                        2
-                    }
+                let length = same.map_or(2, |code| code.bytes().len()).min(rest.len());
+                if plain && same.is_some() {
+                    out.push(letter);
+                } else {
+                    raw(&mut out, &rest[..length]);
                 }
+                length
             }
             Piece::Unknown(bytes) => {
                 raw(&mut out, bytes);
@@ -432,18 +459,24 @@ mod tests {
     }
 
     fn given_with(names: &[&str], remembered: &[(&str, &str)]) -> Vec<String> {
+        let remembered: Vec<_> = remembered.iter().map(|(known, dos)| (*known, dos.as_bytes())).collect();
+        let all = given_bytes(names, &remembered);
+        assert!(all.iter().all(|name| is_dos_name(name)), "{all:?}");
+        all.iter().map(|name| sjis::decode(name)).collect()
+    }
+
+    fn given_bytes(names: &[&str], remembered: &[(&str, &[u8])]) -> Vec<DosName> {
         let names: Vec<OsString> = names.iter().map(OsString::from).collect();
-        let last = |name: &OsStr| {
-            remembered.iter().find(|(known, _)| OsStr::new(known) == name).map(|(_, dos)| dos.as_bytes().to_vec())
-        };
+        let last =
+            |name: &OsStr| remembered.iter().find(|(known, _)| OsStr::new(known) == name).map(|(_, dos)| dos.to_vec());
         let all = assign(&names, last, &HashSet::new());
         assert_eq!(all.len(), names.len());
         assert_eq!(all.iter().collect::<HashSet<_>>().len(), names.len(), "{all:?}");
         for name in &all {
-            assert!(is_dos_name(name), "{name:?}");
+            assert!(is_entry_name(name), "{name:?}");
             assert_eq!(read_entry(&to_entry(name)), *name);
         }
-        all.iter().map(|name| sjis::decode(name)).collect()
+        all
     }
 
     #[test]
@@ -511,6 +544,37 @@ mod tests {
         assert_eq!(given_with(&["save.dat", "Save.dat"], &[("save.dat", "SAVE.DAT")]), ["SAVE.DAT", "SAVE~1.DAT"]);
         // What is remembered may be nonsense.
         assert_eq!(given_with(&["long name b"], &[("long name b", "..\\..\\x")]), ["LONG_NAM"]);
+        // Of two equal names one has a number. It keeps it when the other is gone, and a new file gets the free name.
+        let last = [("save.dat", "SAVE~1.DAT")];
+        assert_eq!(given_with(&["save.dat"], &last), ["SAVE~1.DAT"]);
+        assert_eq!(given_with(&["save.dat", "SAVE.DAT"], &last), ["SAVE~1.DAT", "SAVE.DAT"]);
+        assert_eq!(given_with(&["save.dat", "Save.dat"], &last), ["SAVE~1.DAT", "SAVE.DAT"]);
+    }
+
+    /// Names that a program made and that DOS does not allow. The file on the computer has the nearest name, which
+    /// would fit as it is.
+    #[test]
+    fn remembered_names_of_a_program() {
+        let last: [(&str, &[u8]); 3] =
+            [("MY SAVE.DAT", b"MY SAVE.DAT"), ("D_1.DAT", b"D\xF0\x401.DAT"), ("NUL", b"NUL")];
+        assert_eq!(given_bytes(&["D_1.DAT", "MY SAVE.DAT", "NUL"], &last), [last[1].1, last[0].1, last[2].1]);
+        // Another file may have the nearest name.
+        assert_eq!(given_bytes(&["MY_SAVE.DAT", "MY SAVE.DAT"], &last), [&b"MY_SAVE.DAT"[..], b"MY SAVE.DAT"]);
+        assert_eq!(given_bytes(&["MY SAVE.DAT"], &[]), [b"MY_SAVE.DAT"]);
+    }
+
+    #[test]
+    fn names_that_a_directory_can_hold() {
+        for name in
+            [&b"A"[..], b"A.B", b"MY SAVE.DAT", b" A", b"a+=.<>", b"\xE5\x40.X", b"\x01", b"NUL", b"12345678.123"]
+        {
+            assert!(is_entry_name(name), "{name:?}");
+        }
+        for name in
+            [&b""[..], b".", b"..", b".A", b"A.", b"A/B", b"A ", b"A.B ", b"A\x01", b"\0A", b"123456789", b"A.1234"]
+        {
+            assert!(!is_entry_name(name), "{name:?}");
+        }
     }
 
     #[test]
@@ -554,8 +618,12 @@ mod tests {
         table.0.insert("a/long name.txt".into(), b"LONG_NAM.TXT".to_vec());
         table.0.insert("ゲーム の 名前".into(), sjis::encode_text("ゲームの", b'_').0);
         table.0.insert(OsString::from_vec(vec![0x83, 0x5C, 0xFF]).into(), b"\xEB\x9F\xEE\xF9.\xFC\x4B".to_vec());
+        for (number, name) in [&b"MY SAVE.DAT"[..], b"<A>\x7F;\\", b"small", b"\x01", b"\xFF\x81"].iter().enumerate() {
+            table.0.insert(number.to_string().into(), name.to_vec());
+        }
         let text = table.write();
         assert!(text.contains("\"<EB9F><EEF9>.<FC4B>\""), "{text}");
+        assert!(text.contains("\"MY SAVE.DAT\"") && text.contains("\"<3C>A<3E><7F>;"), "{text}");
         assert_eq!(Table::read(text.as_bytes()).unwrap(), table);
         assert_eq!(Table::read(Table::default().write().as_bytes()).unwrap(), Table::default());
     }
@@ -572,7 +640,8 @@ mod tests {
             r#"{"format": 1, "names": [{"file": "a"}]}"#,
             r#"{"format": 1, "names": [], "more": 1}"#,
             r#"{"format": 1, "names": [{"file": "a", "dos": "A", "more": 1}]}"#,
-            r#"{"format": 1, "names": [{"file": "a", "dos": "a b"}]}"#,
+            r#"{"format": 1, "names": [{"file": "a", "dos": "A LONG NAME"}]}"#,
+            r#"{"format": 1, "names": [{"file": "a", "dos": ".."}]}"#,
             r#"{"format": 1, "names": [{"file": "a", "dos": "<9>"}]}"#,
             r#"{"format": 1, "names": [{"file": "a", "dos": "<2F>"}]}"#,
             r#"{"format": 1, "names": [{"file": "../a", "dos": "A"}]}"#,

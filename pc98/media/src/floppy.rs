@@ -9,10 +9,10 @@ use pc98_contract::sha256;
 
 use crate::{
     bytes::{put_double, put_word},
-    error::{MediaError, Result},
+    error::{Kind, MediaError, Result},
 };
 
-/// Tracks that an image can hold: 82 cylinders with two sides.
+/// Tracks that a D88 image can hold: 82 cylinders with two sides. Only an FDI image can have more.
 pub const MAX_TRACKS: usize = 164;
 /// Sectors on one track. No real disk has more than 26 of them that can be read normally; protected ones have a few
 /// more.
@@ -217,8 +217,18 @@ impl<'a> Floppy<'a> {
     }
 
     /// The disk as a D88 image, which can hold everything that this type can.
-    pub fn to_d88(&self) -> Vec<u8> {
+    ///
+    /// # Errors
+    ///
+    /// When there are sectors behind the last track that a D88 image has room for ([`MAX_TRACKS`]).
+    pub fn to_d88(&self) -> Result<Vec<u8>> {
         const HEADER: usize = 0x2B0;
+        if self.tracks.iter().skip(MAX_TRACKS).any(|sectors| !sectors.is_empty()) {
+            return Err(MediaError::new(
+                Kind::TooLarge,
+                "this disk has more than 82 cylinders, and a D88 image has no room for them",
+            ));
+        }
         let mut out = vec![0; HEADER];
         let label = &self.label[..self.label.len().min(16)];
         out[..label.len()].copy_from_slice(label);
@@ -248,7 +258,7 @@ impl<'a> Floppy<'a> {
         }
         let size = out.len() as u32;
         put_double(&mut out, 0x1C, size);
-        out
+        Ok(out)
     }
 }
 

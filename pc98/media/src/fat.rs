@@ -237,13 +237,10 @@ impl<'a> Volume<'a> {
 
     fn folder(&self, table: &[u8], path: &[u8], depth: usize, used: &mut [bool], found: &mut Vec<Entry>) -> Result<()> {
         for raw in table.as_chunks::<32>().0 {
-            match raw[0] {
-                0 => break,
-                0xE5 | b'.' => continue,
-                _ => {}
+            if raw[0] == 0 {
+                break;
             }
-            // Nor is it a file when it has control codes in its name. A folder that was never cleared has such entries.
-            if raw[11] & LABEL != 0 || raw[1..11].iter().any(|byte| *byte < b' ') {
+            if raw[11] & LABEL != 0 || !names::is_file_entry(raw) {
                 continue;
             }
             if found.len() == MAX_ENTRIES {

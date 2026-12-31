@@ -3,8 +3,8 @@
 
 //! A hard disk made from a folder, and the way back.
 //!
-//! The changes of a program are imitated: a second folder gets them, and a disk is made from it. `tools/compare.sh`
-//! does the same with mtools, which knows nothing about this crate.
+//! The changes of a program are imitated: a second folder gets them, and a disk is made from it.
+//! `tools/compare_tools.sh` does the same with mtools, which knows nothing about this crate.
 
 mod common;
 
@@ -121,6 +121,40 @@ fn on_disk(image: &[u8]) -> BTreeMap<String, Option<Vec<u8>>> {
         })
         .unwrap();
     found
+}
+
+/// Where the first folder of a disk that we made begins in its HDI image.
+fn first_folder(built: &Built) -> usize {
+    let image = Image::from_bytes(built.image.clone(), "hdi", None).unwrap();
+    let (_, part) = Volume::on_hard_disk(built.shape, image.hard_disk_sectors()).unwrap();
+    let start = 4096 + part.start;
+    let word = |at: usize| usize::from(u16::from_le_bytes([built.image[start + at], built.image[start + at + 1]]));
+    start + (word(14) + 2 * word(22)) * word(11)
+}
+
+/// The names in the first folder as the eleven bytes that DOS writes.
+fn raw_names(built: &Built, image: &[u8]) -> Vec<[u8; 11]> {
+    let entries = image[first_folder(built)..].chunks(32).take_while(|entry| entry[0] != 0);
+    let mut names: Vec<_> = entries.map(|entry| entry[..11].try_into().unwrap()).collect();
+    names.sort();
+    names
+}
+
+/// Puts empty files with these names into the first folder, as a program does it.
+fn put_raw_names(built: &Built, names: &[[u8; 11]]) -> Vec<u8> {
+    let mut image = built.image.clone();
+    let free = first_folder(built) + 32 * raw_names(built, &image).len();
+    for (number, name) in names.iter().enumerate() {
+        image[free + 32 * number..][..11].copy_from_slice(name);
+        image[free + 32 * number + 11] = 0x20;
+    }
+    image
+}
+
+/// The disk of the next start, when only the folder and the file with the table are kept.
+fn next_start(place: &Place, state: &State) -> Built {
+    let table = Table::read(state.table().write().as_bytes()).unwrap();
+    build(&place.drive(), &table, &Options::default()).unwrap()
 }
 
 fn example() -> Place {
@@ -420,16 +454,93 @@ fn random_programs() {
     }
 }
 
+/// A program finds its files again under the names that it gave them, also under those that DOS itself does not allow.
+#[test]
+fn names_that_only_a_program_makes() {
+    let place = example();
+    let mut built = place.build();
+    let made = [
+        *b"MY SAVE DAT",
+        *b"SAVE 1     ",
+        *b"A+B=C;, [1]",
+        *b"small   dat",
+        *b"D\xF0\x40F040 DAT", // characters that the user drew
+        *b"D\xF0\x41F040 DAT",
+        *b"D_F040  DAT",
+        *b"\x83\x5A \x83\x75   DAT",
+        *b"\x05\x40      <> ",
+        *b"NUL        ",
+    ];
+    let image = put_raw_names(&built, &made);
+    let outcome = place.take(&mut built.state, &image);
+    assert_eq!((outcome.written.len(), outcome.faults.len()), (made.len(), 0));
+    for name in ["MY SAVE.DAT", "SAVE 1", "D_F040.DAT", "D_F040 (2).DAT", "D_F040 (3).DAT", "セ ブ.DAT"] {
+        assert!(place.drive().join(name).is_file(), "{name}");
+    }
+    let next = next_start(&place, &built.state);
+    assert_eq!(raw_names(&next, &next.image), raw_names(&built, &image));
+    // So it stays, and each file is still the one it was.
+    assert_eq!(next.state, built.state);
+    assert_eq!(State::of_image(&next.image, &next.state.table()).unwrap(), next.state);
+    let third = next_start(&place, &next.state);
+    assert_eq!(third.image, next.image);
+}
+
+/// The same with names from any bytes.
+#[test]
+fn random_names_of_a_program() {
+    let mut dice = Dice(0x5C);
+    for round in 0..40 {
+        let place = Place::new();
+        place.put("GAME.EXE", b"game");
+        place.put("game data.bin", b"data");
+        let mut built = place.build();
+        let mut made = std::collections::BTreeSet::new();
+        for _ in 0..1 + dice.below(40) {
+            let mut name = [b' '; 11];
+            let (base, ending) = (1 + dice.below(8), dice.below(4));
+            for at in (0..base).chain(8..8 + ending) {
+                name[at] = match dice.below(3) {
+                    0 => b"AB_ ~1"[dice.below(6)],
+                    1 => [0x81, 0x83, 0xEB, 0xF0, 0xFA, 0x9F, 0x40, 0x5C][dice.below(8)],
+                    _ => (0x21 + dice.below(0xDF)) as u8,
+                };
+            }
+            // Not a deleted file or a folder's own entry, no slash, and no point, which would only move.
+            if !matches!(name[0], b' ' | 0xE5) && !name.iter().any(|byte| b"/.".contains(byte)) {
+                made.insert(name);
+            }
+        }
+        let known = raw_names(&built, &built.image);
+        let made: Vec<_> = made.into_iter().filter(|name| !known.contains(name)).collect();
+        let image = put_raw_names(&built, &made);
+        assert_eq!(place.take(&mut built.state, &image).written.len(), made.len(), "round {round}");
+        let next = next_start(&place, &built.state);
+        assert_eq!(raw_names(&next, &next.image), raw_names(&built, &image), "round {round}");
+        assert_eq!(next.state, built.state, "round {round}");
+    }
+}
+
+/// Of two names that differ only in small letters one has a number. It keeps it when the other file is gone, so a
+/// program does not take one file for the other.
+#[test]
+fn a_number_stays_when_the_other_file_is_gone() {
+    let place = Place::new();
+    place.put("SAVE.DAT", b"first");
+    place.put("save.dat", b"second");
+    let mut built = place.build();
+    assert_eq!(on_disk(&built.image)["SAVE~1.DAT"].as_deref(), Some(&b"second"[..]));
+    let image = place.play(&built.state, |disk| fs::remove_file(disk.drive().join("SAVE.DAT")).unwrap());
+    place.take(&mut built.state, &image);
+    let next = next_start(&place, &built.state);
+    assert_eq!(on_disk(&next.image).into_iter().collect::<Vec<_>>(), [("SAVE~1.DAT".into(), Some(b"second".to_vec()))]);
+}
+
 #[test]
 fn a_disk_in_the_middle_of_a_write() {
     let place = example();
     let built = place.build();
-    let data = {
-        let image = Image::from_bytes(built.image.clone(), "hdi", None).unwrap();
-        let (_, part) = Volume::on_hard_disk(built.shape, image.hard_disk_sectors()).unwrap();
-        4096 + part.start
-    };
-    let root = data + 1024 + 2 * u16::from_le_bytes([built.image[data + 22], built.image[data + 23]]) as usize * 1024;
+    let root = first_folder(&built);
     let entry = |name: &[u8]| root + 32 * (0..64).find(|n| built.image[root + 32 * n..].starts_with(name)).unwrap();
     // The size is written before the clusters are linked.
     let mut early = built.image.clone();

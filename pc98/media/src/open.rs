@@ -17,7 +17,7 @@ use crate::{
     bytes::Bytes,
     error::{Kind, MediaError, Result},
     floppy::{Floppy, HDM_SIZE, Media},
-    forms::{self, Anex86},
+    forms::{self, Anex86, MAX_DISKS},
     hard_disk::{HardDisk, HardForm, MAX_HARD_DISK, hdi_header},
 };
 
@@ -29,7 +29,7 @@ const MAX_HARD_FILE: usize = MAX_HARD_DISK + (1 << 20);
 /// The form of an image file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Form {
-    /// One or more floppies with every detail. Also `.88d`, `.d98`, `.98d`, `.d77`.
+    /// One or more floppies with every detail, with the endings `.d88`, `.88d`, `.d98`, `.98d`, `.d77` and `.d68`.
     D88,
     /// The sectors of a floppy and nothing else, with many endings: `.hdm`, `.xdf`, `.tfd`, `.dup`, `.2hd`, `.img`, ...
     Plain,
@@ -79,6 +79,9 @@ impl Form {
 /// file system.
 const PLAIN_ENDINGS: [&str; 12] = ["hdm", "xdf", "tfd", "dup", "2hd", "bin", "img", "ima", "flp", "fdi", "fdd", "dsk"];
 
+/// The word in the names of [`OTHER`] for a file that has to be unpacked by the user.
+const ARCHIVE: &str = "an archive";
+
 /// Things that somebody may drop on the program, and what they are.
 const OTHER: [(&str, &str); 20] = [
     ("iso", "a CD image"),
@@ -95,12 +98,12 @@ const OTHER: [(&str, &str); 20] = [
     ("hdd", "a Virtual98 SCSI hard disk"),
     ("hdn", "a SCSI hard disk"),
     ("hds", "a SCSI hard disk"),
-    ("zip", "an archive; unpack it first"),
-    ("lzh", "an archive; unpack it first"),
-    ("lha", "an archive; unpack it first"),
-    ("rar", "an archive; unpack it first"),
-    ("7z", "an archive; unpack it first"),
-    ("gz", "a packed file; unpack it first"),
+    ("zip", ARCHIVE),
+    ("lzh", ARCHIVE),
+    ("lha", ARCHIVE),
+    ("rar", ARCHIVE),
+    ("7z", ARCHIVE),
+    ("gz", ARCHIVE),
 ];
 
 /// An opened image. It holds the whole file in memory and never writes to it.
@@ -129,15 +132,16 @@ impl Image {
             file.take(limit).read_to_end(into).map_err(|error| MediaError::file("the image cannot be read", &error))
         };
         read(&mut file, 4095, &mut head)?;
-        let limit = match hard_form(&head, &ending, size) {
-            Some(_) => MAX_HARD_FILE,
-            None => MAX_FLOPPY_FILE,
-        };
+        let form = hard_form(&head, &ending, size);
+        let limit = if form.is_some() { MAX_HARD_FILE } else { MAX_FLOPPY_FILE };
         if size > limit {
             return Err(other(&ending).unwrap_or_else(|| match limit {
                 MAX_HARD_FILE => MediaError::new(Kind::TooLarge, "this hard disk is larger than 512 MB"),
                 _ => MediaError::new(Kind::Unknown, "this is no disk image of a PC-98"),
             }));
+        }
+        if let Some(form) = form {
+            HardDisk::claimed(form, &head)?;
         }
         head.reserve_exact(size.saturating_sub(head.len()));
         read(&mut file, limit, &mut head)?;
@@ -169,7 +173,15 @@ impl Image {
         image.disks.push(0..image.file.len());
         image.form = floppy_form(&image.file, &ending)?;
         match image.form {
-            Form::D88 => image.disks = forms::d88_disks(&image.file),
+            Form::D88 => {
+                image.disks = forms::d88_disks(&image.file);
+                if image.disks.len() > MAX_DISKS {
+                    return Err(MediaError::new(
+                        Kind::TooLarge,
+                        format!("this file holds more than {MAX_DISKS} disks"),
+                    ));
+                }
+            }
             Form::TwoHd => {
                 image.companion = companion.ok_or_else(|| {
                     MediaError::new(Kind::File, "this 2HD image needs a second file with the same name and .dat")
@@ -269,7 +281,7 @@ impl Image {
                 let floppy = self.floppy(number)?;
                 match floppy.to_hdm() {
                     Some(plain) => (ImageKind::Hdm, Cow::Owned(plain)),
-                    None => (ImageKind::D88, Cow::Owned(floppy.to_d88())),
+                    None => (ImageKind::D88, Cow::Owned(floppy.to_d88()?)),
                 }
             }
         })
@@ -294,7 +306,7 @@ impl NewFloppy {
             Self::Small => {
                 let empty = vec![0xE5; SMALL];
                 let floppy = Floppy::from_plain(&empty, 512, 8, Media::Dd);
-                (ImageKind::D88, floppy.map(|floppy| floppy.to_d88()).unwrap_or_default())
+                (ImageKind::D88, floppy.and_then(|floppy| floppy.to_d88()).unwrap_or_default())
             }
         }
     }
@@ -332,10 +344,8 @@ fn companion(index: &Path) -> Result<Option<Vec<u8>>> {
 
 fn other(ending: &str) -> Option<MediaError> {
     let (_, what) = OTHER.iter().find(|(known, _)| *known == ending)?;
-    Some(MediaError::new(
-        Kind::Unsupported,
-        format!("this is {what}, and not a floppy or hard disk that can be used here"),
-    ))
+    let advice = if *what == ARCHIVE { "; unpack it first" } else { "" };
+    Some(MediaError::new(Kind::Unsupported, format!("this is {what}, which cannot be used here{advice}")))
 }
 
 /// Finds out whether a file is a hard-disk image. `head` is its beginning, `size` the size of the whole file.

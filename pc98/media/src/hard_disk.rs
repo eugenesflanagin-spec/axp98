@@ -86,6 +86,10 @@ pub(crate) enum HardForm {
     Thd,
 }
 
+fn cut() -> MediaError {
+    MediaError::damaged("this hard-disk image is cut short")
+}
+
 /// Where the sectors of a hard-disk image lie, and the shape of the disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HardDisk {
@@ -98,17 +102,25 @@ pub struct HardDisk {
 impl HardDisk {
     /// Reads the header. `file` is the whole file.
     pub(crate) fn read(form: HardForm, file: &[u8]) -> Result<Self> {
-        let cut = || MediaError::damaged("this hard-disk image is cut short");
-        let word = |at| file.word(at).ok_or_else(cut);
+        let disk = Self::claimed(form, file)?;
+        match disk.place.end > file.len() {
+            true => Err(cut()),
+            false => Ok(disk),
+        }
+    }
+
+    /// What the header says, before anybody looks whether so much is there. `head` is the beginning of the file. A disk
+    /// that is too large is refused here, so nobody has to read it first.
+    pub(crate) fn claimed(form: HardForm, head: &[u8]) -> Result<Self> {
+        let word = |at| head.word(at).ok_or_else(cut);
         let (header, shape) = match form {
             HardForm::Hdi => {
-                let head = Anex86::read(file)
+                let Anex86 { header, sector, sectors, heads, cylinders, .. } = Anex86::read(head)
                     .ok_or_else(|| MediaError::damaged("the header of this HDI image contradicts itself"))?;
-                let Anex86 { header, sector, sectors, heads, cylinders, .. } = head;
                 (header, Shape { sector, sectors, heads, cylinders })
             }
             HardForm::Nhd => {
-                let double = |at| file.double(at).ok_or_else(cut);
+                let double = |at| head.double(at).ok_or_else(cut);
                 let shape = Shape {
                     sector: word(0x11C)?,
                     sectors: word(0x11A)?,
@@ -120,11 +132,7 @@ impl HardDisk {
             HardForm::Thd => (256, Shape { sector: 256, sectors: 33, heads: 8, cylinders: word(0)? }),
         };
         let shape = shape.check()?;
-        let place = header..header + shape.size();
-        if place.end > file.len() {
-            return Err(cut());
-        }
-        Ok(Self { shape, place })
+        Ok(Self { shape, place: header..header + shape.size() })
     }
 
     /// The sectors.

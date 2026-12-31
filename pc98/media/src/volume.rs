@@ -26,7 +26,7 @@ use pc98_contract::sha256;
 
 use crate::{
     bytes::{put_double, put_word},
-    error::{Kind, MediaError, Result},
+    error::{Kind, MediaError, Result, in_words},
     fat::{self, FOLDER, MAX_DEPTH, MAX_ENTRIES, MAX_FAT12, MAX_FAT16, Volume},
     hard_disk::{HardDisk, HardForm, MAX_HARD_DISK, Shape, hdi_header},
     names::{self, DosName, Table},
@@ -148,7 +148,7 @@ impl Scan<'_> {
                 Ok(about) if about.is_dir() || about.is_file() => found.push((entry.file_name(), about)),
                 Ok(about) if about.is_symlink() => self.leave_out(path, "a link; only real files go on the disk"),
                 Ok(_) => self.leave_out(path, "no ordinary file"),
-                Err(error) => self.leave_out(path, format!("it cannot be read: {error}")),
+                Err(error) => self.leave_out(path, format!("it cannot be read: {}", in_words(&error))),
             }
         }
         found.sort_by(|one, two| one.0.cmp(&two.0));
@@ -603,8 +603,11 @@ fn above(path: &[u8]) -> (&[u8], &[u8]) {
 }
 
 impl State {
-    /// Reads what is on a disk that [`build`] made earlier, for a program that kept only the image. `table` is the
-    /// table of names from that time.
+    /// Reads what is on a disk that [`build`] made earlier, for a program that kept only the image.
+    ///
+    /// `table` must be the [`table`](Self::table) of the state from that time. Nothing here can tell that it is another
+    /// one: then `readme.txt` in the folder is not found for README.TXT on the disk, [`Folder::take`] writes a second
+    /// file beside it, and a file that the program deleted stays.
     pub fn of_image(image: &[u8], table: &Table) -> Result<Self> {
         let by_name: BTreeMap<(&Path, &[u8]), &Path> =
             table.iter().map(|(path, name)| ((path.parent().unwrap_or(Path::new("")), name), path)).collect();
@@ -626,12 +629,14 @@ impl State {
         Ok(state)
     }
 
-    /// The table of changed names, to be kept for the next time.
+    /// The table of changed names, to be kept for the next time. It has every name that cannot be told from the other
+    /// one, in either direction.
     pub fn table(&self) -> Table {
         let files = self.files.iter().map(|(dos, known)| (dos, &known.host));
         let changed = self.folders.iter().chain(files).filter_map(|(dos, host)| {
-            let (_, name) = above(dos);
-            (host.file_name() != Some(&names::host_name(name))).then(|| (host.clone(), name.to_vec()))
+            let ((_, name), own) = (above(dos), host.file_name()?);
+            let clear = names::host_name(name) == own && names::dos_name(own) == name;
+            (!clear && names::is_entry_name(name)).then(|| (host.clone(), name.to_vec()))
         });
         Table(changed.collect())
     }

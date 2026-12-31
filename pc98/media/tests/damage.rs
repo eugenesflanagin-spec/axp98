@@ -22,8 +22,9 @@ use std::{
 
 use common::*;
 use pc98_media::{
-    Image,
+    Form, Image, Kind,
     fat::Volume,
+    floppy::MAX_TRACKS,
     names::Table,
     patch,
     volume::{Folder, Options, build},
@@ -116,6 +117,23 @@ fn damage(dice: &mut Dice, file: &mut Vec<u8>, head: usize) {
     }
 }
 
+/// A hard disk that is too large is refused before its sectors are read.
+fn large_disks() {
+    let place = temporary("large");
+    let shape = [512, 17, 8, 7720];
+    let size = 512 * 17 * 8 * 7720;
+    let mut hdi = anex86(0, &[], shape);
+    hdi[12..16].copy_from_slice(&(size as u32).to_le_bytes());
+    for (ending, head, start) in [("hdi", hdi, 4096), ("nhd", nhd(&[], shape), 512)] {
+        let path = place.join("large").with_extension(ending);
+        fs::write(&path, head).unwrap();
+        fs::File::options().write(true).open(&path).unwrap().set_len(start + size).unwrap();
+        let error = measured(ending, 1 << 16, || Image::open(&path).unwrap_err());
+        assert_eq!((error.kind, &*error.reason), (Kind::TooLarge, "this hard disk is larger than 512 MB"));
+    }
+    fs::remove_dir_all(&place).unwrap();
+}
+
 /// Uses everything that an image offers.
 fn use_image(file: Vec<u8>, ending: &str, companion: Option<Vec<u8>>) -> bool {
     let Ok(image) = Image::from_bytes(file, ending, companion) else { return false };
@@ -132,8 +150,14 @@ fn use_image(file: Vec<u8>, ending: &str, companion: Option<Vec<u8>>) -> bool {
         let floppy = image.floppy(number).unwrap();
         let flat = floppy.flat();
         _ = image.for_engine(number).unwrap();
-        let again = Image::from_bytes(floppy.to_d88(), "d88", None).unwrap();
-        assert_eq!(again.floppy(0).unwrap().tracks.concat(), floppy.tracks.concat());
+        // Only an FDI image can have more tracks than a D88 image has room for.
+        match floppy.to_d88() {
+            Ok(d88) => {
+                let again = Image::from_bytes(d88, "d88", None).unwrap();
+                assert_eq!(again.floppy(0).unwrap().tracks.concat(), floppy.tracks.concat());
+            }
+            Err(error) => assert!(image.form() == Form::Fdi && floppy.tracks.len() > MAX_TRACKS, "{error}"),
+        }
         if let Ok(volume) = Volume::on_floppy(&flat) {
             for entry in volume.entries().unwrap_or_default() {
                 _ = volume.read(&entry);
@@ -325,6 +349,7 @@ fn tables(rounds: usize, dice: &mut Dice) {
 fn damaged_files() {
     let rounds = setting("PC98_MEDIA_ROUNDS", 150);
     let mut dice = Dice(setting("PC98_MEDIA_SEED", 98).max(1) as u64);
+    large_disks();
     images(rounds, &mut dice);
     volumes(rounds, &mut dice);
     patches(rounds, &mut dice);
