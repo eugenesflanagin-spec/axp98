@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **pc98run 0.1.1**, which cures two faults with saves:
+  - a save made with one disk open is found when the full set is opened, and the other way round. Before, the private copy got another name;
+  - a title is known by all its disks, not by the first one. The order and the place of the files no longer matter. An original and a translated set that share disks stay two titles;
+  - when two versions of one disk lie in one folder, such as `game_1.hdm` and `game_1_en.hdm`, only one of them is taken into the set. Before, both were, and the two versions shared their saves;
+  - saves of version 0.1.0 are found again. Nothing is deleted or mixed together. When it is not clear which save is right, pc98run asks;
+  - `--choose-saves` asks again which saves belong to the disks, and offers those that were not chosen before;
+  - a number in `speed` now means MHz for every emulator. Numbers in the profiles of titles are moved, so these titles keep their speed. **A number in `settings.ini` is not changed and has a new meaning;**
+  - errors and crashes of an emulator are reported at any time, not only in the first seconds;
+  - Neetan, still untested: gets a computer model that fits the hard disk image, and gets a hard disk image only when it is named. A private copy that another emulator has used is copied once more before that;
+  - long answers in the question window are no longer cut off.
 - **pc98run 0.1.0**, the first version of the PC-98 starter:
   - opens FDI, D88, HDM, NFD, VFDD, DCP, FIM, HDB, HDI, NHD and THD disk images, DOS programs and folders;
   - finds the other disks of a title and puts them in order;

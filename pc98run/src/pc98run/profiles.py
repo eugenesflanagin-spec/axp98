@@ -10,10 +10,11 @@ import tempfile
 import unicodedata
 
 APP = "pc98run"
+FORMAT = 1                  # since then a number in `speed` means MHz
 CHOICES = {
     "platform": ("pc98", "ibmpc"),
     "saves": ("auto", "copy", "overlay", "original"),
-    "speed": ("slow", "normal", "fast"),       # or a number
+    "speed": ("slow", "normal", "fast"),       # or a number of MHz
     "sound": ("26k", "86", "86+26k", "none"),
     "display": ("auto", "x11", "wayland"),
     "drawing": ("auto", "gpu", "software"),
@@ -76,6 +77,11 @@ class Profile:
         self.data.set(section, key, value)
         self.changed = True
 
+    def remove(self, key, section="run"):
+        if self.data.has_section(section) and \
+                self.data.remove_option(section, key):
+            self.changed = True
+
     def extras(self, engine):
         """Raw settings that the user wants in an engine's configuration."""
         if not self.data.has_section(engine):
@@ -83,6 +89,8 @@ class Profile:
         return dict(self.data.items(engine))
 
     def save(self):
+        if not self.get("format", section="title"):
+            self.set("format", FORMAT, "title")
         if not self.changed:
             return
         folder = os.path.dirname(self.path)
@@ -114,9 +122,14 @@ def _parser():
     return parser
 
 
+# Words in [run] that later versions will use: cores, scale, shape, keys, pad,
+# disk, dos, machine, font. Do not give them another meaning.
+
+
 def load(title_id, source):
-    """The profile for a title. When the files were changed in place, their
-    check sum differs, so look for the same location as well."""
+    """The profile for a folder with a program. When its files were changed in
+    place, their check sum differs, so look for the same location as well.
+    Titles on disk images are found by library.py."""
     profile = Profile(title_id)
     if os.path.exists(profile.path):
         return profile

@@ -7,9 +7,13 @@ No emulator is started: small stand-in programs take their place."""
 import contextlib
 import hashlib
 import io
+import itertools
 import os
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -108,6 +112,60 @@ class Siblings(Home):
                                     "Game (Disk 2)[a].fdi"),
                          ["Game (Disk 1).fdi", "Game (Disk 2).fdi"])
 
+    def test_two_versions_of_one_disk(self):
+        """Only one of them belongs to the set: the one that was opened, or
+        the one that fits the opened disk."""
+        numbers = ("game_1.hdm", "game_1_en.hdm", "game_2.hdm")
+        words = ("Game (Disk 1).hdm", "Game (Disk 1) [T-En].hdm",
+                 "Game (Disk 2).hdm")
+        both = tuple("Game (Disk %d of 3)%s.d88" % (number, version)
+                     for number, version in (
+                         (1, ""), (1, " [T-En by A v1.0]"), (2, ""),
+                         (2, " [T-En by A v1.0]"), (3, "")))
+        letters = ("quest1e.fdi", "quest1j.fdi", "quest2.fdi")
+        front = ("valley1.fdi", "valleyen1.fdi", "valley2.fdi")
+        master = ("Disk A.fdi", "Disk A (Master).fdi", "Disk B.fdi")
+        middle = ("game_1.hdm", "game_2.hdm", "game_2_en.hdm", "game_3.hdm")
+        for number, (files, opened, wanted) in enumerate((
+                (numbers, 0, (0, 2)), (numbers, 1, (1, 2)),
+                (numbers, 2, (0, 2)),
+                (words, 0, (0, 2)), (words, 1, (1, 2)), (words, 2, (0, 2)),
+                (both, 0, (0, 2, 4)), (both, 1, (1, 3, 4)),
+                (both, 2, (0, 2, 4)), (both, 3, (1, 3, 4)),
+                (both, 4, (0, 2, 4)),
+                (letters, 0, (0, 2)), (letters, 1, (1, 2)),
+                (front, 0, (0, 2)), (front, 1, (1, 2)), (front, 2, (0, 2)),
+                (master, 0, (0, 2)), (master, 1, (1, 2)), (master, 2, (0, 2)),
+                (middle, 0, (0, 1, 3)), (middle, 2, (0, 2, 3)))):
+            with self.subTest(files[opened]):
+                names = ["%d/%s" % (number, name) for name in files]
+                names.insert(0, names.pop(opened))
+                self.assertEqual(self.names(*names),
+                                 [files[one] for one in wanted])
+        self.assertEqual(self.names("e/2E.hdm", "e/2J.hdm"), ["2E.hdm"])
+
+    def test_another_version_that_starts_is_no_other_title(self):
+        self.assertEqual(
+            self.names("quest_1.fdi", "quest_1_en.fdi", "quest_2.fdi",
+                       boots=lambda path: "_1" in path),
+            ["quest_1.fdi", "quest_2.fdi"])
+
+    def test_names_that_only_look_like_versions(self):
+        for number, files in enumerate((
+                ("DISK_D1.FDI", "DISK_D2.FDI"),
+                ("Disks101.D88", "Disks102.D88", "Disks103.D88"),
+                ("Fair Disk 9 (J) A.FDI", "Fair Disk 9 (J) B.FDI"),
+                ("saga_da.hdm", "saga_en.hdm", "saga_op.hdm", "saga_sy.hdm"),
+                ("Game (Disk 1).hdm", "Game (Disk 1)(User Disk).hdm"),
+                ("game1.hdm", "game1op.hdm", "game2.hdm"),
+                tuple("2%s.hdm" % letter for letter in "ABCDEFGHIJ"),
+                tuple("Quest4_%s.fdi" % letter for letter in "abcdefghij"),
+                tuple("Quest Disk 2%s.fdi" % letter for letter in "ABE"))):
+            with self.subTest(files[0]):
+                self.assertEqual(sorted(self.names(*(
+                    "%d/%s" % (number, name) for name in files))),
+                    sorted(files))
+
 
 class Titles(Home):
     def test_disk_that_starts_goes_first(self):
@@ -199,6 +257,82 @@ class Engines(Home):
         self.assertIn("--fdd1 a --fdd1 c --fdd2 b", command)
         self.assertIn("--hdd1 h", command)
         self.assertFalse(engines.BY_NAME["neetan"].tested)
+
+    def test_a_number_means_megahertz(self):
+        def plan(name, speed):
+            return engines.BY_NAME[name].plan(self.job(speed=speed))
+
+        neko = plan("xnp21kai", "12")
+        self.assertIn("clk_mult=5\n", neko.files["np2rc"])
+        self.assertIn("12 MHz becomes 12.3 MHz", " ".join(neko.notes))
+        self.assertIn("clk_mult=1\n", plan("xnp2", "1.5").files["np2rc"])
+        dosbox = plan("dosbox-x", "20")
+        self.assertIn("cycles = fixed 15000\n",
+                      dosbox.files["dosbox-x.conf"])
+        self.assertIn("estimate", " ".join(dosbox.notes))
+        for speed, model in (("8", "PC9801VX"), ("12.9", "PC9801VX"),
+                             ("17", "PC9801RS"), ("25", "PC9801RA"),
+                             ("40", "PC9821AS"), ("100", "PC9821AP")):
+            self.assertIn(model, plan("neetan", speed).command)
+        for name in ("xnp2", "dosbox-x", "neetan"):
+            for speed in ("20000", "0", "-5", "1e2", "12 MHz"):
+                with self.assertRaisesRegex(engines.EngineError, "MHz"):
+                    plan(name, speed)
+        with self.assertRaisesRegex(engines.EngineError, "cpu.cycles"):
+            plan("dosbox-x", "20000")
+
+    def test_a_wrong_number_is_explained_for_the_emulator_in_use(self):
+        for name, key in (("xnp21kai", "clk_mult = "), ("xnp2", "clk_mult = "),
+                          ("dosbox-x", "cpu.cycles = fixed "),
+                          ("neetan", "machine = PC98")):
+            for speed in ("0", "1001"):
+                with self.subTest(name + " " + speed):
+                    with self.assertRaises(engines.EngineError) as caught:
+                        engines.BY_NAME[name].plan(self.job(speed=speed))
+                    text = str(caught.exception)
+                    self.assertIn("from 1 to 1000", text)
+                    self.assertIn('"' + key, text)
+                    self.assertIn("[%s]" % name, text)
+                    self.assertEqual("dosbox" in text, name == "dosbox-x")
+
+    def neetan(self, *shapes, **settings):
+        """(model, notes) for hard disks of these shapes."""
+        job = self.job(hard_disks=["h"] * len(shapes), shapes=list(shapes),
+                       **settings)
+        plan = engines.BY_NAME["neetan"].plan(job)
+        return plan.command[plan.command.index("--machine") + 1], \
+            " ".join(plan.notes)
+
+    def test_neetan_machine_follows_the_hard_disk(self):
+        large, small, odd = (512, 17, 4, 1000), (256, 33, 8, 310), \
+            (256, 33, 4, 320)
+        for speed, model in (("slow", "PC9801VX"), ("normal", "PC9801RA"),
+                             ("fast", "PC9821AS")):
+            self.assertEqual(self.neetan(speed=speed)[0], model)
+            self.assertEqual(self.neetan(small, speed=speed)[0], model)
+        for speed, model in (("slow", "PC9821AS"), ("normal", "PC9821AS"),
+                             ("fast", "PC9821AP"), ("10", "PC9821AS"),
+                             ("66", "PC9821AP")):
+            found, notes = self.neetan(small, large, speed=speed)
+            self.assertEqual(found, model)
+            self.assertIn("needs the PC-9821 class", notes)
+            self.assertIn("another layout", notes)
+        self.assertIn("refuse", self.neetan(odd)[1])
+        self.assertNotIn("refuse", self.neetan(small)[1])
+        named, notes = self.neetan(large, extras={"machine": "PC9801RA"})
+        self.assertEqual(named, "PC9801RA")
+        self.assertIn("will probably not open it", notes)
+
+    def test_neetan_gets_no_hard_disk_unasked(self):
+        self.install("neetan")
+        self.assertEqual(engines.pick(self.job(
+            floppies=["a"], formats={"D88"})).name, "neetan")
+        disk = self.job(hard_disks=["h"], formats={"HDI"})
+        with self.assertRaisesRegex(engines.EngineError, "layout"):
+            engines.pick(disk)
+        self.assertEqual(engines.pick(disk, "neetan").name, "neetan")
+        self.install("dosbox-x")
+        self.assertEqual(engines.pick(disk).name, "dosbox-x")
 
     def test_free_font_header(self):
         font = b"BM" + bytes(8) + (62).to_bytes(4, "little") + bytes(48) \
@@ -376,10 +510,162 @@ class Running(Home):
         self.assertEqual(code, cli.CANNOT)
         self.assertIn("already running", err)
 
+    def profile(self, text=None):
+        """Read the only profile, or replace it."""
+        folder = self.base + "/config/pc98run/titles/"
+        name, = os.listdir(folder)
+        if text is not None:
+            with open(folder + name, "w", encoding="utf-8") as out:
+                out.write(text)
+        with open(folder + name, encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_number_of_version_010_is_kept_as_it_was(self):
+        disk = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        folder = self.file("g/GAME.EXE", b.exe(b.PC98_CODE))
+        for path, old, moved, shown in (
+                (disk, "12", "[xnp21kai]\nclk_mult = 12", "clk_mult=12\n"),
+                (disk, "999", "[xnp21kai]\nclk_mult = 255",
+                 "clk_mult=255\n"),
+                (folder, "20000", "[dosbox-x]\ncpu.cycles = fixed 20000",
+                 "cycles = fixed 20000\n")):
+            with self.subTest(old):
+                self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+                self.assertIn("format = 1", self.profile())
+                self.profile("[title]\nsource = %s\n\n[run]\nspeed = %s\n"
+                             % (path, old))
+                self.assertIn(shown, self.run_cli("--dry-run", path)[1])
+                self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+                self.assertIn(moved, self.profile())
+                self.assertNotIn("speed", self.profile())
+                self.assertIn(shown, self.run_cli("--dry-run", path)[1])
+                # The option of one start is stronger, and does not stay.
+                _, out, _ = self.run_cli("--dry-run", "--speed", "slow", path)
+                self.assertNotIn(shown, out)
+                self.assertIn(moved, self.profile())
+                self.assertEqual(self.run_cli("--no-ask", "--remember",
+                                              "--speed", "10", path)[0], 0)
+                self.assertNotIn(moved, self.profile())
+                self.assertIn("speed = 10\n", self.profile())
+                self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+                self.assertIn("speed = 10\n", self.profile())
+            subprocess.run(["/bin/rm", "-r", self.base + "/config",
+                            self.base + "/data"], check=True)
+
+    def test_last_emulator_is_noted_but_not_chosen(self):
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.run_cli("--no-ask", "--engine", "dosbox-x", path)
+        self.assertIn("[state]\nlast_engine = dosbox-x", self.profile())
+        self.assertIn("xnp21kai", self.run_cli("--dry-run", path)[1])
+
+    def test_copy_of_a_hard_disk_before_neetan(self):
+        self.install("neetan")
+        path = self.file("a.hdi", b.hdi(b.hard_disk_body(DOS)))
+        self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+
+        def kept():
+            return [name for name in tree(self.base + "/data")
+                    if ".before-neetan-" in name]
+
+        for engine, count in (("neetan", 1), ("neetan", 1)):
+            code, _, err = self.run_cli("--no-ask", "--engine", engine, path)
+            self.assertEqual(code, 0, err)
+            self.assertIn("untested", err)
+            self.assertEqual(len(kept()), count)
+        self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+        self.assertEqual(len(kept()), 1)
+
+    def test_no_copy_of_a_fresh_one_before_neetan(self):
+        """The private copy is made for this start, and later only Neetan
+        used it. Another emulator in between changes that."""
+        self.install("neetan")
+        path = self.file("a.hdi", b.hdi(b.hard_disk_body(DOS)))
+        for engine, count in (("neetan", 0), ("neetan", 0), ("xnp21kai", 0),
+                              ("neetan", 1), ("xnp21kai", 1), ("neetan", 2)):
+            code, _, err = self.run_cli("--no-ask", "--engine", engine, path)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(len([name for name in tree(self.base + "/data")
+                                  if ".before-neetan-" in name]), count)
+
+    def test_every_failure_is_reported(self):
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        clock = itertools.count(step=100)
+        for script, late, words in (
+                ("exit 3", False, ("at once", "code 3", "--engine")),
+                ("exit 3", True, ("code 3", "100 seconds", "--engine")),
+                ("kill -SEGV $$", True, ("crash", "SIGSEGV")),
+                ("kill -KILL $$", True, ("another program", "SIGKILL"))):
+            with self.subTest(script=script, late=late):
+                self.install("xnp21kai", script=script)
+                with mock.patch.object(
+                        cli.time, "monotonic", side_effect=clock) \
+                        if late else contextlib.nullcontext():
+                    code, _, err = self.run_cli("--no-ask", path)
+                self.assertEqual(code, cli.FAILED)
+                for word in words + ("Neko Project",):
+                    self.assertIn(word, err)
+        self.install("xnp21kai")
+        self.assertEqual(self.run_cli("--no-ask", path), (0, "", ""))
+
+    def test_end_of_the_session_is_no_failure(self):
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.install("xnp21kai", script="echo > started; exec /bin/sleep 60")
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            process = subprocess.Popen(
+                [sys.executable, os.path.join(HERE, os.pardir, "bin",
+                                              "pc98run"), "--no-ask", path],
+                stderr=subprocess.PIPE)
+            end = time.monotonic() + 20
+            while time.monotonic() < end and not any(
+                    name.endswith("/started")
+                    for name in tree(self.base + "/data")):
+                time.sleep(0.05)
+            process.send_signal(number)
+            self.assertEqual(process.communicate(timeout=20)[1], b"")
+            self.assertEqual(process.returncode, 0)
+            subprocess.run(["/bin/rm", "-r", self.base + "/data"], check=True)
+
     def test_links_to_folders_are_not_followed(self):
         self.file("g/GAME.EXE", b.exe(b.PC98_CODE))
         os.symlink("..", self.games + "/g/UP")
         self.assertEqual(self.run_cli("--no-ask", self.games + "/g")[0], 0)
+
+
+WINDOW = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from pc98run import ask
+from PySide6.QtWidgets import QApplication
+app = QApplication(["test"])
+window, choices = ask._window("Saga", "Which one? " * 30, sys.argv[2:])
+window.show()
+app.processEvents()
+line = choices.fontMetrics().height()
+print(choices.horizontalScrollBar().maximum(), choices.wordWrap())
+for row in range(choices.count()):
+    place = choices.visualItemRect(choices.item(row))
+    words = choices.fontMetrics().horizontalAdvance(choices.item(row).text())
+    print(place.right() < choices.viewport().width(),
+          place.height() >= line * (1 + words // place.width()))
+"""
+
+
+class Question(Home):
+    def test_long_choices_can_be_read_in_the_window(self):
+        names = [os.path.join(folder, "PySide6") for folder in sys.path]
+        if not any(map(os.path.isdir, names)):
+            self.skipTest("PySide6 is not installed")
+        long = 'Yes: "%s": 12 disks with changes, last written 2026-12-30 ' \
+            "12:00 (folder %s-0123456789ab)" % ("A Long Name " * 5, "a" * 40)
+        environment = dict(os.environ, QT_QPA_PLATFORM="offscreen",
+                           XDG_RUNTIME_DIR=self.base)
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", WINDOW, os.path.join(
+                HERE, os.pardir, "src"), long, "No"], env=environment,
+            capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.split(),
+                         ["0", "True"] + ["True", "True"] * 2, done.stdout)
 
 
 if __name__ == "__main__":

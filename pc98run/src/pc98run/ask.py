@@ -16,6 +16,10 @@ class NoAnswer(Exception):
     """Nobody could be asked, or the question was cancelled."""
 
 
+class Cancelled(NoAnswer):
+    """A person closed the question without an answer."""
+
+
 def _terminal():
     return sys.stdin is not None and sys.stdin.isatty()
 
@@ -45,22 +49,38 @@ def _choose_terminal(text, options):
               flush=True)
         answer = sys.stdin.readline().strip()
         if not answer:
-            raise NoAnswer("cancelled")
+            raise Cancelled("cancelled")
         if answer.isdigit() and 1 <= int(answer) <= len(options):
             return int(answer) - 1
 
 
 def _choose_window(title, text, options):
-    from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox,
-                                   QLabel, QListWidget, QVBoxLayout)
+    from PySide6.QtWidgets import QApplication, QDialog
     app = QApplication.instance() or QApplication([APP_NAME])
     app.setDesktopFileName(APP_NAME)
+    window, choices = _window(title, text, options)
+    if window.exec() != QDialog.DialogCode.Accepted:
+        raise Cancelled("cancelled")
+    return choices.currentRow()
+
+
+def _window(title, text, options):
+    """The window and its list of choices."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel,
+                                   QListWidget, QVBoxLayout)
     window = QDialog()
     window.setWindowTitle(title)
     label = QLabel(text)
     label.setWordWrap(True)
     choices = QListWidget()
     choices.addItems(options)
+    # Long choices are broken into lines and never cut off.
+    choices.setWordWrap(True)
+    choices.setTextElideMode(Qt.TextElideMode.ElideNone)
+    choices.setHorizontalScrollBarPolicy(
+        Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    choices.setResizeMode(QListWidget.ResizeMode.Adjust)
     choices.setCurrentRow(0)
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
                                QDialogButtonBox.StandardButton.Cancel)
@@ -70,10 +90,8 @@ def _choose_window(title, text, options):
     layout = QVBoxLayout(window)
     for widget in (label, choices, buttons):
         layout.addWidget(widget)
-    window.resize(460, 300)
-    if window.exec() != QDialog.DialogCode.Accepted:
-        raise NoAnswer("cancelled")
-    return choices.currentRow()
+    window.resize(620, 340)
+    return window, choices
 
 
 APP_NAME = "pc98run"

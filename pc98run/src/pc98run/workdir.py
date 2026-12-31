@@ -6,11 +6,11 @@ Everything is first planned and only then done, which is what lets
 --dry-run show the plan without touching the disk.
 """
 
+import contextlib
 import errno
 import fcntl
 import json
 import os
-import re
 import shutil
 import stat
 import time
@@ -38,35 +38,25 @@ class Item:
     disk: int = 0                    # which disk inside the file
 
 
-def plan_images(reports, folder, original=False):
-    """Plan the copies. Several disks in one D88 file become several files,
-    and FIM, DIP and DCP images become plain sectors when that is possible."""
-    items, notes, number = [], [], 0
-    many = sum(1 if r.hard_disk else len(r.disks) for r in reports) > 1
-    for report in reports:
-        stem, own = os.path.splitext(os.path.basename(report.path))
-        stem = re.sub(r"[\x00-\x1f/\\\"%]", "_", stem)[:80]
-        ending = images.ENDINGS[report.format]
-        count = 1 if report.hard_disk else len(report.disks)
-        if count > 1 and original:
-            notes.append("%s holds %d disks; only the first can be used "
-                         "with --saves original" % (stem, count))
-            count = 1
-        for index in range(count):
-            number += 1
-            name = stem if count == 1 else "%s (%d)" % (stem, index + 1)
-            if many and not report.hard_disk:
-                name = "Disk %02d - %s" % (number, name)
-            item = Item(report.path, "", disk=index)
-            if report.format == "D88" and count > 1:
-                disk = images.open_image(report.path).disks[index]
-                item.offset, item.length = disk.offset, disk.length
-            elif report.format in ("FIM", "DCP") and not original:
-                disk = images.open_image(report.path).disks[0]
-                if raw_sectors(disk) is not None:
-                    item.convert, ending = "raw", ".hdm"
-            item.target = os.path.join(folder, name + ending)
-            items.append(item)
+def plan_images(opened, folder, original=False):
+    """Plan the copies of the opened disks (manifest.Opened). Several disks
+    in one D88 file become several files, and FIM, DIP and DCP images become
+    plain sectors when that is possible."""
+    items, notes = [], []
+    for disk in opened:
+        name = disk.line["file"]
+        if original:
+            if disk.index:
+                continue
+            if disk.count > 1:
+                notes.append("%s holds %d disks; only the first can be used "
+                             "with --saves original"
+                             % (os.path.basename(disk.path), disk.count))
+            # Only a link gets this name, with the ending of the original.
+            name = os.path.splitext(name)[0] + \
+                images.ENDINGS[disk.report.format]
+        items.append(Item(disk.path, os.path.join(folder, name), disk.offset,
+                          disk.length, disk.convert, disk.index))
     return items, notes
 
 
@@ -90,16 +80,21 @@ def _copy_bytes(item):
         with open(item.target, "wb") as out:
             out.write(data)
         return
+    if item.offset == 0 and item.length < 0:
+        copy_file(item.source, item.target)
+        return
     with open(item.source, "rb") as src, open(item.target, "wb") as out:
-        if item.offset == 0 and item.length < 0:
-            try:
-                fcntl.ioctl(out, _FICLONE, src.fileno())
-                return
-            except OSError:
-                shutil.copyfileobj(src, out, 1 << 20)
-                return
         src.seek(item.offset)
         out.write(src.read(item.length))
+
+
+def copy_file(source, target):
+    """Copy a file, sharing its blocks where the disk can do that."""
+    with open(source, "rb") as src, open(target, "wb") as out:
+        try:
+            fcntl.ioctl(out, _FICLONE, src.fileno())
+        except OSError:
+            shutil.copyfileobj(src, out, 1 << 20)
 
 
 def _sources(paths):
@@ -108,6 +103,20 @@ def _sources(paths):
         info = os.stat(path)
         out[path] = [info.st_size, info.st_mtime_ns]
     return out
+
+
+def dated_name(folder, name, why="old"):
+    """What something is called that is kept but not used. No other file has
+    this name, because renaming would delete that file."""
+    now = time.time()
+    while True:
+        end = time.strftime(".%s-%%Y%%m%%d-%%H%%M%%S" % why,
+                            time.localtime(now))
+        while len(os.fsencode(name + end)) > 255:
+            name = name[:-1]
+        if not os.path.lexists(os.path.join(folder, name + end)):
+            return name + end
+        now += 1
 
 
 class Work:
@@ -121,15 +130,29 @@ class Work:
 
     def lock(self):
         """Two runs of one title would damage each other's saves."""
+        if self._lock:
+            return
         os.makedirs(self.folder, exist_ok=True)
         self._lock = open(os.path.join(self.folder, "lock"), "w",
                           encoding="ascii")
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
+            self._lock.close()
+            self._lock = None
             if error.errno in (errno.EAGAIN, errno.EACCES):
                 raise WorkError("this title is already running") from error
             raise
+
+    def discard(self):
+        """Take a new folder away again when nothing was started. A folder
+        that holds anything else stays."""
+        own = ("manifest.json", "lock")
+        with contextlib.suppress(OSError):
+            if all(name in own for name in os.listdir(self.folder)):
+                for name in own:
+                    os.remove(os.path.join(self.folder, name))
+                os.rmdir(self.folder)
 
     def put_aside(self):
         """Keep the old working copy, saves included, under a dated name."""
@@ -137,7 +160,8 @@ class Work:
         for name in ("media", "drive_c", "overlay"):
             path = os.path.join(self.folder, name)
             if os.path.lexists(path):
-                target = "%s.old-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
+                target = os.path.join(self.folder, dated_name(self.folder,
+                                                              name))
                 os.rename(path, target)
                 moved.append(target)
         if os.path.exists(self.record):

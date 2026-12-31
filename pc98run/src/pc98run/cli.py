@@ -4,6 +4,7 @@
 
 import argparse
 import configparser
+import contextlib
 import os
 import shlex
 import signal
@@ -11,8 +12,8 @@ import subprocess
 import sys
 import time
 
-from . import (__version__, ask, detect, display, engines, profiles, titles,
-               workdir)
+from . import (__version__, ask, detect, display, engines, images, library,
+               manifest, profiles, titles, workdir)
 
 OK, FAILED, USAGE, NO_ANSWER, CANNOT = 0, 1, 2, 3, 4
 
@@ -36,8 +37,7 @@ def parser():
                    help="what the program was written for")
     p.add_argument("--start", metavar="PROGRAM",
                    help="the program to start, relative to the folder or disk")
-    p.add_argument("--speed", help="slow, normal, fast or the engine's own "
-                                   "number")
+    p.add_argument("--speed", help="slow, normal, fast or a number of MHz")
     p.add_argument("--sound", choices=profiles.CHOICES["sound"],
                    help="sound board")
     p.add_argument("--saves", choices=profiles.CHOICES["saves"],
@@ -56,8 +56,12 @@ def parser():
     p.add_argument("--reset-saves", action="store_true",
                    help="start again from the originals; the old copy is kept "
                         "under another name")
+    p.add_argument("--choose-saves", action="store_true",
+                   help="ask which saves belong to these disks, also when "
+                        "that was answered before")
     p.add_argument("--no-ask", action="store_true",
-                   help="stop instead of asking a question")
+                   help="never ask: stop, or give the disks saves of their "
+                        "own when only the title is in question")
     p.add_argument("--dry-run", action="store_true",
                    help="show what would be done and change nothing")
     p.add_argument("--info", action="store_true",
@@ -176,11 +180,63 @@ class Run:
         self.dry = options.dry_run
         self.title = titles.from_paths(options.files,
                                        not options.no_siblings)
-        self.profile = profiles.load(self.title.title_id, self.title.source)
         self.common = profiles.common()
-        self.work = workdir.Work(profiles.title_folder(self.profile.title_id))
         self.notes = list(self.title.notes)
         self.unsettled = []
+        self.is_new = False              # a title that was never started
+        self.opened = []                 # its disks, see manifest.Opened
+        self.manifest = self.profile = self.work = None
+        self.numbers = {}                # private copy -> number of the disk
+        self.links = {}
+
+    # ---- which title is it?
+
+    def open_title(self):
+        """Find the title's profile and folder, and lock the folder."""
+        if self.title.root:
+            self.profile = profiles.load(self.title.title_id,
+                                         self.title.source)
+            self.work = workdir.Work(profiles.title_folder(
+                self.profile.title_id))
+            if not self.dry:
+                self.work.lock()
+            return
+        self.opened, answers = manifest.look(self.title.reports), {}
+        while not self.manifest:
+            try:
+                with contextlib.nullcontext() if self.dry else \
+                        library.short_lock():
+                    self.take_title(library.find(
+                        self.title.name, self.opened, answers,
+                        self.options.choose_saves, self.options.reset_saves,
+                        self.dry))
+            except library.Question as asked:
+                # Nothing is locked while a person thinks.
+                answers[asked.key] = self.answer(asked)
+        self.profile = profiles.Profile(self.manifest.title_id)
+
+    def answer(self, asked):
+        try:
+            return self.question(asked.text, asked.choices)
+        except ask.Cancelled:
+            raise
+        except ask.NoAnswer:
+            if asked.can_wait:
+                return library.NOBODY
+            raise ask.NoAnswer("%s [%s]" % (
+                asked.text, " / ".join(asked.choices))) from None
+
+    def take_title(self, found):
+        self.work = workdir.Work(found.title.folder)
+        if not self.dry:
+            self.work.lock()
+            for source, target in found.asides:
+                if os.path.lexists(target):
+                    raise workdir.WorkError("%s is in the way" % target)
+                os.rename(source, target)
+            found.title.save()
+        self.manifest, self.is_new = found.title, found.is_new
+        self.notes += found.notes
 
     # ---- settings
 
@@ -212,8 +268,31 @@ class Run:
     # ---- the steps
 
     def go(self):
+        if not self.title.root:
+            self.refuse_other_computers()
+        self.open_title()
+        try:
+            job, engine, steps, plan = self.prepare()
+            if self.dry:
+                return self.show(plan, engine, steps, job)
+            if not plan.view.route:
+                raise engines.EngineError("no window can be opened. Display: "
+                                          + plan.view.route_text)
+        except BaseException:
+            if self.is_new and not self.dry:
+                self.work.discard()
+            raise
+        for step in steps:
+            step[1]()
+        plan.write()
+        self.remember_title(engine)
+        for note in self.notes:
+            ask.tell(note)
+        return self.launch(plan, engine)
+
+    def prepare(self):
+        """Settle everything before the first file is written."""
         job = engines.Job(self.title.name, "")
-        job.speed = self.setting("speed", "normal")
         job.sound = self.setting("sound", "86")
         job.display = self.setting("display", "auto")
         job.drawing = self.setting("drawing", "auto")
@@ -223,35 +302,55 @@ class Run:
         else:
             self.look_at_disks(job)
         saves = self.setting("saves", "auto")
-        if not self.dry:
-            self.work.lock()
         if self.options.reset_saves:
             self.reset()
         steps = self.prepare_folder(job, saves) if self.title.root else \
             self.prepare_disks(job, saves)
         engine = engines.pick(job, self.setting("engine"))
         job.folder = os.path.join(self.work.folder, "engine-" + engine.name)
-        job.extras = self.profile.extras(engine.name)
+        self.set_speed(job, engine)
         if not self.title.root and saves == "original":
             self.link_originals(job)
+        elif engine.may_rewrite(job) and self.profile.get(
+                "last_engine", section="state") != engine.name:
+            steps += [self.keep_before(path, engine)
+                      for path in job.hard_disks if os.path.exists(path)]
         plan = engine.plan(job)
-        plan.links.update(getattr(self, "links", {}))
+        plan.links.update(self.links)
         self.notes += plan.notes
         help_text = engine.disk_help(job)
         if help_text:
             self.notes.append("%d disks: %s" % (len(job.floppies), help_text))
-        if self.dry:
-            return self.show(plan, engine, steps, job)
-        if not plan.view.route:
-            raise engines.EngineError("no window can be opened. Display: "
-                                      + plan.view.route_text)
-        for step in steps:
-            step[1]()
-        plan.write()
-        self.remember_title()
-        for note in self.notes:
-            ask.tell(note)
-        return self.launch(plan)
+        return job, engine, steps, plan
+
+    def set_speed(self, job, engine):
+        """The speed, and the user's own entries for this engine."""
+        self.move_old_speed(job, engine)
+        job.speed = self.setting("speed", "normal")
+        job.extras = self.profile.extras(engine.name)
+        if self.options.speed and engine.clock_key in job.extras:
+            self.notes.append("--speed is used instead of %s = %s, which the "
+                              "profile has for %s" % (
+                                  engine.clock_key, job.extras.pop(
+                                      engine.clock_key), engine.label))
+            if self.options.remember:
+                self.profile.remove(engine.clock_key, engine.name)
+
+    def move_old_speed(self, job, engine):
+        """In version 0.1.0 a number in `speed` was the emulator's own, not
+        MHz. It goes into the section of that emulator, once."""
+        old = self.profile.get("speed")
+        if not old.isdecimal() or self.profile.get("format", section="title"):
+            return
+        with contextlib.suppress(engines.EngineError):
+            engine = engines.pick(job, self.profile.get("engine") or
+                                  self.common.get("engine", ""))
+        self.profile.remove("speed")
+        if engine.clock_key and engine.clock_key not in \
+                self.profile.extras(engine.name):
+            self.profile.set(engine.clock_key, engine.own_speed(old),
+                             engine.name)
+        self.profile.set("format", profiles.FORMAT, "title")
 
     def reset(self):
         if self.dry:
@@ -314,12 +413,14 @@ class Run:
             self.profile.set(job.program, known, "programs")
         job.platform = known
 
+    def refuse_other_computers(self):
+        disks = [disk for report in self.title.reports
+                 for disk in report.disks]
+        if all(disk.foreign for disk in disks):
+            raise titles.TitleError("this is " + disks[0].reason)
+
     def look_at_disks(self, job):
         title = self.title
-        disks = [disk for report in title.reports for disk in report.disks]
-        foreign = [disk for disk in disks if disk.foreign]
-        if len(foreign) == len(disks):
-            raise titles.TitleError("this is " + foreign[0].reason)
         job.starts = title.starts
         note = detect.install_note(title.reports)
         if note:
@@ -362,24 +463,32 @@ class Run:
         if saves == "overlay":
             raise engines.EngineError("an overlay is only possible for a "
                                       "folder; use --saves copy")
-        reports = self.title.reports
-        items, notes = workdir.plan_images(reports, self.work.media,
+        opened = [disk for report in self.title.reports  # in today's order
+                  for disk in self.opened if disk.report is report]
+        items, notes = workdir.plan_images(opened, self.work.media,
                                            saves == "original")
         self.notes += notes
         self.items = items
-        endings = {".hdm": "HDM"}
-        by_path = {report.path: report for report in reports}
         for item in items:
-            report = by_path[item.source]
-            ending = os.path.splitext(item.target)[1]
-            job.formats.add(endings.get(ending, report.format))
-            (job.hard_disks if report.hard_disk else job.floppies).append(
-                item.target)
+            disk = next(disk for disk in opened if (disk.path, disk.index) ==
+                        (item.source, item.disk))
+            job.formats.add(images.BY_ENDING.get(
+                os.path.splitext(item.target)[1], disk.report.format))
+            self.numbers[item.target] = disk.line["n"]
+            if disk.shape:
+                job.hard_disks.append(item.target)
+                job.shapes.append(disk.shape)
+            else:
+                job.floppies.append(item.target)
+            # Later starts find a disk that changes itself by its place.
+            disk.line.pop("in_place", None)
+            if saves == "original":
+                disk.line["in_place"] = True
         self.choose_drives(job)
         if saves == "original":
             self.notes.append("changes go into the original disk images")
             return []
-        sources = [report.path for report in reports]
+        sources = [report.path for report in self.title.reports]
         for path in self.work.changed_sources(sources):
             self.notes.append(
                 "%s changed after your working copy was made; the copy is "
@@ -397,24 +506,36 @@ class Run:
         if not wanted:
             return
         try:
-            numbers = [int(part) for part in wanted.split(",")]
-            if not 1 <= len(numbers) <= 2 or min(numbers) < 1:
+            disks = {self.numbers[path]: path for path in job.floppies}
+            job.drives = [disks[int(part)] for part in wanted.split(",")]
+            if len(job.drives) > 2:
                 raise ValueError
-            job.drives = [job.floppies[number - 1] for number in numbers]
-        except (ValueError, IndexError):
+        except (ValueError, KeyError):
             raise engines.EngineError(
-                "drives must be one or two disk numbers from 1 to %d, such "
-                "as 1,2" % len(job.floppies)) from None
+                "drives must be one or two disk numbers, such as 1,2. The "
+                "opened disks have the numbers %s" % ", ".join(
+                    map(str, sorted(disks)))) from None
 
     def link_originals(self, job):
         """Give each original a link with the ending that fits its content."""
-        self.links, moved = {}, {}
+        moved = {}
         for item in self.items:
             name = os.path.join("original", os.path.basename(item.target))
             self.links[name] = item.source
             moved[item.target] = os.path.join(job.folder, name)
         for group in (job.floppies, job.hard_disks, job.drives):
             group[:] = [moved[path] for path in group]
+        self.numbers = {moved[path]: number
+                        for path, number in self.numbers.items()}
+
+    def keep_before(self, path, engine):
+        """An engine that may change the layout of a hard disk image gets it
+        only after a copy was put away."""
+        folder, name = os.path.split(path)
+        target = os.path.join(folder, workdir.dated_name(
+            folder, name, "before-" + engine.name))
+        return ("keep a copy of %s\n  as %s" % (path, target),
+                lambda: workdir.copy_file(path, target))
 
     def prepare_folder(self, job, saves):
         root = self.title.root
@@ -440,9 +561,15 @@ class Run:
                  else "copy the folder\n     %s\n  to %s" % (root, copy),
                  lambda: self.work.copy_folder(root, copy))]
 
-    def remember_title(self):
-        self.profile.set("name", self.title.name, "title")
-        self.profile.set("source", self.title.source, "title")
+    def remember_title(self, engine):
+        if self.manifest:
+            self.manifest.save()
+        # A part of the disks does not give the whole title another name.
+        if not self.manifest or self.is_new or \
+                len(self.opened) >= len(self.manifest.disks):
+            self.profile.set("name", self.title.name, "title")
+            self.profile.set("source", self.title.source, "title")
+        self.profile.set("last_engine", engine.name, "state")
         self.profile.save()
 
     # ---- the end
@@ -453,8 +580,9 @@ class Run:
             self.profile.path) else " (not written yet)"))
         print("engine:  %s%s" % (engine.label, "" if engine.command()
                                  else " (not installed)"))
-        for number, path in enumerate(job.floppies, 1):
-            print("disk %d:  %s" % (number, os.path.basename(path)))
+        for path in job.floppies:
+            print("disk %d:  %s" % (self.numbers[path],
+                                    os.path.basename(path)))
         if job.root:
             print("starts:  %s %s (%s)" % (job.program, job.arguments,
                                            job.platform))
@@ -477,20 +605,42 @@ class Run:
             print("note:    " + note)
         return OK
 
-    def launch(self, plan):
-        started = time.monotonic()
+    def launch(self, plan, engine):
+        started, stopped = time.monotonic(), []
         process = subprocess.Popen(plan.command, cwd=plan.folder,
                                    env=plan.full_environment(),
                                    stdin=subprocess.DEVNULL)
 
-        def stop(_signal, _frame):
+        def stop(number, _frame):
+            stopped.append(number)
             process.terminate()
 
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             signal.signal(number, stop)
         code = process.wait()
-        if code > 0 and time.monotonic() - started < 5:
-            ask.tell("the emulator stopped at once (code %d); try another "
-                     "one with --engine" % code)
-            return FAILED
-        return OK
+        if not code or stopped:
+            return OK
+        ask.tell(end_text(engine.label, code, time.monotonic() - started))
+        return FAILED
+
+
+def end_text(name, code, seconds):
+    """One sentence for every way in which an emulator can fail."""
+    how = "with an error (code %d)" % code
+    if code < 0:
+        crashes = (signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS,
+                   signal.SIGFPE, signal.SIGILL)
+        try:
+            number = signal.Signals(-code).name
+        except ValueError:
+            number = "signal %d" % -code
+        how = "%s (%s)" % ("in a crash" if -code in crashes else
+                           "because another program stopped it", number)
+    if seconds < 5:
+        return "%s stopped at once, %s. Try another emulator with --engine" \
+            % (name, how)
+    after = "%d seconds" % seconds if seconds < 120 else \
+        "%d minutes" % (seconds / 60)
+    return ("%s ended %s after %s. What the title had written to its disks "
+            "by then is kept. If this happens again, try another emulator "
+            "with --engine" % (name, how, after))

@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # axp98 is Copyright (C) 2026 by Eugene Flanagin.
-"""Find the other disks of a title and put them in a sensible order."""
+"""Find the other disks of a title and put them in a sensible order.
+
+Two versions of one disk, such as an original and its translation, can lie in
+one folder. Only one of them belongs to a set."""
 
 import os
 import re
@@ -19,9 +22,23 @@ _BEFORE = re.compile(r"^([0-9]{1,2}|[a-z])[\s_\-]*dis[kc]$", re.IGNORECASE)
 _TAIL = re.compile(r"^(.*?)([\s_\-.(\[]*)([0-9]{1,2}|[a-z])[)\]]?$",
                    re.IGNORECASE)
 _ALTERNATE = re.compile(r"\[(?:a|b|o|h)\d*\]", re.IGNORECASE)
+# What tells two versions of a disk apart: "game_1_en", "Disk 1 [T-En]".
+_VERSION = (r"(?:en|eng|english|jp|jpn|ja|jap|japanese|fr|es|it|pt|ru|ko|kr|cn"
+            r"|zh|org|orig|original|patch|patched|alt)")
+_GAP, _END = r"[\s_\-.(\[]", r"[)\]]*$"
+_VERSION_LAST = re.compile(
+    r"^(?:(.*[0-9])%s*([ej]|%s)|(.*[^\s_\-.(\[])%s+(%s)|"
+    r"(.{4,}?)(en|eng|jp|jpn))%s" % (_GAP, _VERSION, _GAP, _VERSION, _END))
+_LETTER_LAST = re.compile(r"^(.*[0-9])%s*([a-z])%s" % (_GAP, _END))
+_VERSION_WORD = re.compile("[ej]|" + _VERSION)
+_NUMBER_LAST = re.compile(r"^(.*?)%s*([0-9]{1,2}|[a-z])[)\]]?$" % _GAP)
+_OF = re.compile(r"^\s*of\s*[0-9]{1,2}")
 _EARLY = ("system", "sys", "sy", "boot", "start", "起動", "システム", "しすてむ",
           "game", "gm", "main", "master", "program", "prg")
 _LATE = ("user", "usr", "us", "save", "sv", "ユーザ", "data disk")
+# Stricter than _LATE: such a disk does not count when titles are compared.
+_USER = re.compile(r"^(?:user|usr|us|save|sv|ユーザー?|セーブ)[\s_\-]*(?:data)?"
+                   r"[\s_\-]*(?:dis[kc]|dsk|ディスク)?[\s_\-]*\d{0,2}$")
 
 
 def _plain(path):
@@ -58,6 +75,96 @@ def split_name(path):
     return name.lower(), 0, "none"
 
 
+def _lettered(paths):
+    """Beginnings of names after which a letter counts the disks. "2E" and
+    "2J" are the English and the Japanese disk 2, unless there is a "2A"."""
+    matches = [_LETTER_LAST.match(_plain(path).lower()) for path in paths]
+    return {match.group(1) for match in matches
+            if match and match.group(2) not in "ej"}
+
+
+def _without_version(name, lettered=()):
+    """`game_1_en` -> ("game_1", "en"); `game_1` -> ("game_1", "")"""
+    match = _VERSION_LAST.match(name)
+    if not match or match.group(1) in lettered and match.group(2) in "ej":
+        return name, ""
+    return tuple(part for part in match.groups() if part is not None)
+
+
+def _number(text):
+    return str(int(text)) if text.isdecimal() else text
+
+
+def _parts(path, lettered=()):
+    """((which disk of which set), what else the name says about it), for
+    example (("game", "1"), ["en"]). Two files with the same first part and
+    another second part may be two versions of one disk."""
+    name = _plain(path).lower()
+    match = _WORD.search(name)
+    if match:
+        rest = _OF.sub("", name[match.end():])
+        if rest[:1].isalnum() and (
+                name[:match.end()] in lettered or
+                not match.group(1).isdecimal() or
+                not _VERSION_WORD.fullmatch(rest.rstrip(")]"))):
+            return (name,), []           # "DISK_D1", "Disks101"
+        last = re.search(r"[\s_\-]([0-9]{1,2}|[a-z])$", rest)
+        if last and not _VERSION_WORD.fullmatch(last.group(1)):
+            rest = rest[:last.start()]   # "Disk 9 (J) A" and "Disk 9 (J) B"
+        else:
+            last = None
+        return (name[:match.start()].strip(" _-.(["), _number(match.group(1)),
+                last and _number(last.group(1))), re.findall(r"[^\W_]+", rest)
+    name, version = _without_version(name, lettered)
+    match = _NUMBER_LAST.match(name)
+    if not match:
+        return (name, ""), [version] if version else []
+    shared, before = match.group(1), ""
+    if not version:                      # "valleyen1" beside "valley1"
+        shared, before = _without_version(shared)
+    return (shared.strip(" _-.(["), _number(match.group(2))), \
+        [word for word in (before, version) if word]
+
+
+def are_versions(first, second, among=()):
+    """Are these two versions of one disk, by their names? Then only one of
+    them belongs to a set. `among`: all disks that are looked at."""
+    lettered = _lettered([first, second, *among])
+    (one, said), (two, told) = (_parts(path, lettered)
+                                for path in (first, second))
+    if one != two or said == told:
+        return False
+    same = len(os.path.commonprefix([said, told]))
+    rests = said[same:], told[same:]
+    if any(_USER.match(" ".join(rest)) for rest in rests if rest):
+        return False
+    return not all(rests) or all(any(map(_VERSION_WORD.fullmatch, words))
+                                 for words in (said, told))
+
+
+def one_version(chosen, others, left_out=None):
+    """Those of the others that belong to the chosen disks. When there are
+    several versions of a disk, the one whose name says most nearly the same
+    as the chosen ones is taken. `left_out` is a list that gets the rest."""
+    everything = [*chosen, *others]
+    lettered = _lettered(everything)
+    wanted = set(max((_parts(path, lettered)[1] for path in chosen), key=len))
+
+    def distance(path):
+        said = set(_parts(path, lettered)[1])
+        return len(said ^ wanted), len(said), _plain(path).lower()
+
+    kept = []
+    for path in sorted(others, key=distance):
+        if any(are_versions(path, other, everything)
+               for other in [*chosen, *kept]):
+            if left_out is not None and path not in left_out:
+                left_out.append(path)
+        else:
+            kept.append(path)
+    return [path for path in others if path in kept]
+
+
 def _alternate(path):
     return tuple(_ALTERNATE.findall(os.path.basename(path).lower()))
 
@@ -73,11 +180,19 @@ def _shared_start(first, second):
     return 0
 
 
-def find(path, boots=None):
+def _same_set(first, second, lettered):
+    """`game_1_en` and `game_2`"""
+    one, two = _parts(first, lettered)[0], _parts(second, lettered)[0]
+    return len(one) == len(two) == 2 and one[0] == two[0] != "" and \
+        "" not in (one[1], two[1])
+
+
+def find(path, boots=None, left_out=None):
     """All floppies of the title that `path` belongs to, in order.
 
     `boots(path)` tells whether a disk starts by itself with DOS. Two such
-    disks without the word "disk" in the name are two different titles."""
+    disks without the word "disk" in the name are two different titles.
+    `left_out` is a list that gets other versions of these disks."""
     path = os.path.abspath(path)
     folder, ending = os.path.dirname(path), os.path.splitext(path)[1].lower()
     try:
@@ -96,30 +211,57 @@ def find(path, boots=None):
     if how == "word":
         group = [other for other in others
                  if split_name(other)[::2] == (shared, how)]
-        return order([path] + group)
+        return order([path] + one_version([path], group, left_out))
+    lettered = _lettered([path] + others)
     group = [other for other in others if _shared_start(path, other)
-             or (how == "tail" and split_name(other)[::2] == (shared, how))]
+             or (how == "tail" and split_name(other)[::2] == (shared, how))
+             or _same_set(path, other, lettered)]
+    group = one_version([path], group, left_out)
     if group and not (boots and boots(path) and
                       any(boots(other) for other in group)):
         return order([path] + group)
     return [path]
 
 
+def _rests(paths):
+    """What is left of each name behind the part that all names share."""
+    names = {path: _plain(path).lower() for path in paths}
+    prefix = os.path.commonprefix(list(names.values()))
+    return {path: name[len(prefix):].strip(" _-.()[]")
+            for path, name in names.items()}
+
+
+def _numbered_version(rest):
+    """`2_en` or `en2` -> `2`. Other names stay as they are, because "en" can
+    also be the disk with the ending."""
+    match = re.fullmatch(r"([a-z]?[0-9]{1,2})%s*(?:[ej]|%s)[)\]]?|"
+                         r"([a-z])%s+%s[)\]]?|%s%s*([0-9]{1,2})" % (
+                             _GAP, _VERSION, _GAP, _VERSION, _VERSION, _GAP),
+                         rest)
+    return next(filter(None, match.groups())) if match else rest
+
+
 def order(paths):
     """Sort by disk number or letter; system disks first, user disks last."""
-    prefix = os.path.commonprefix([_plain(path).lower() for path in paths])
+    rests = _rests(paths)
 
     def key(path):
         _, place, how = split_name(path)
-        name = _plain(path).lower()
-        if how != "word":
-            rest = name[len(prefix):].strip(" _-.()[]")
-            if rest:
-                digits = re.match(r"^[a-z]?(\d{1,2})$", rest)
-                place = int(digits.group(1)) if digits else _place(rest)
-        return place, name
+        rest = rests[path]
+        if how != "word" and rest:
+            rest = _numbered_version(rest)
+            digits = re.match(r"^[a-z]?(\d{1,2})$", rest)
+            place = int(digits.group(1)) if digits else _place(rest)
+        return place, _plain(path).lower()
 
     return sorted(paths, key=key)
+
+
+def user_disks(paths):
+    """Those that are for saves only, by their names: "saga_us" beside
+    "saga_d1", or "Saga (User Disk)" beside "Saga (Disk 1)". A disk that is
+    alone has nothing to compare its name with."""
+    return {path for path, rest in _rests(paths).items() if _USER.match(rest)}
 
 
 def common_name(paths):
