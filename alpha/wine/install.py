@@ -29,6 +29,7 @@ command launcher/bin/axp98. Your settings and the Windows folder of your Alpha p
 delete this folder. axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """
 PARTS = ("wine", "launcher", "tools")
+PLACE = "/axp98-place-of-wine"                  # stands for the target folder in what make prints
 CPU = "dlls/wow64axp/x86_64-windows"
 # Without one of these no Alpha program can start.
 NEEDED = ("server/wineserver", "tools/install", "tools/winebuild/winebuild", "loader/wine.inf",
@@ -90,9 +91,10 @@ def processor_module(build):
 
 
 def install_commands(build, target):
-    """The commands of `make install`, each as a list of words."""
-    text = run(["make", "-n", "-i", "--no-print-directory", "-C", build, "install-lib", "prefix=" + target])
-    found = [shlex.split(line) for line in text.replace("\\\n", " ").splitlines()
+    """The commands of `make install`, each as a list of words. The name of the target is put in after the lines were divided
+    into words, because it can have a blank or another sign in it that has a meaning there."""
+    text = run(["make", "-n", "-i", "--no-print-directory", "-C", build, "install-lib", "prefix=" + PLACE])
+    found = [[word.replace(PLACE, target) for word in shlex.split(line)] for line in text.replace("\\\n", " ").splitlines()
              if line.strip().startswith("tools/install ")]
     if not found:
         raise Problem("make named no install commands")

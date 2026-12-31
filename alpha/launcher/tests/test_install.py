@@ -9,6 +9,7 @@ import importlib.util
 import io
 import contextlib
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -151,6 +152,26 @@ class Install(unittest.TestCase):
             env={"PATH": os.environ["PATH"], "HOME": self.base},
             capture_output=True, text=True)
         self.assertIn("(%s/wine)" % self.out, done.stdout)
+
+    def test_folder_with_a_blank_in_its_name(self):
+        for name in ("my axp98", "a'b \"c\" $HOME #1 \\x;y"):
+            self.out = self.base + "/" + name
+            said = self.do()
+            self.assertIn("wine/bin/wineserver", self.files())
+            self.assertIn("wine/share/man/man1/notepad.1", self.files())
+            self.assertIn("%s PROGRAM.EXE" % shlex.quote(
+                self.out + "/launcher/bin/axp98"), said)
+        self.assertEqual(sorted(os.listdir(self.base)), sorted(
+            ["build", "my axp98", name]))
+
+    def test_showing_something_writes_nothing(self):
+        self.do()
+        before = self.files()
+        for words in (["--version"], ["--help"], ["--info"]):
+            subprocess.run([self.out + "/launcher/bin/axp98", *words],
+                           check=False, capture_output=True, env={
+                               "PATH": os.environ["PATH"], "HOME": self.base})
+        self.assertEqual(self.files(), before)
 
     def test_again_over_an_older_one(self):
         self.do()
