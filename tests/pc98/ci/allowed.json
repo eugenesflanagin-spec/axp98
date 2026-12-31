@@ -5,6 +5,10 @@
   {"rule": "binary", "path": "pc98/contract/examples/piece.bin",
    "why": "16 made-up bytes, the example of a ROM piece in the contract"},
   {"rule": "rom-list", "path": "tests/pc98/ci/known.json",
-   "why": "the list of this check; the program never sees it"}
+   "why": "the list of this check; the program never sees it"},
+  {"rule": "binary", "path": "pc98/present/crates/present/shaders/layer.frag.spv",
+   "why": "made from layer.frag.glsl beside it; build.sh --check gives the same bytes"},
+  {"rule": "binary", "path": "pc98/present/crates/present/shaders/layer.vert.spv",
+   "why": "made from layer.vert.glsl beside it; build.sh --check gives the same bytes"}
  ]
 }

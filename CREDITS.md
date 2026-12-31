@@ -33,6 +33,34 @@ These are separate programs. None of them is included here, and no code was take
 - **[QEMU](https://www.qemu.org/)** (`qemu-alpha`), by Fabrice Bellard and the QEMU contributors, GPL-2.0: the results of our engine are compared with it.
 - **[nt31toolchain](https://github.com/nt31toolchain)**, a version of [LLVM, Clang and LLD](https://llvm.org/) that can build Windows programs for Alpha: used to compile the C test programs. LLVM is under the Apache-2.0 licence with LLVM exceptions; nt31toolchain's own parts are under the MIT licence.
 
+## PC-98 player, still without an engine (`pc98/`, `tests/pc98/`)
+
+Code from other projects that is in this repository:
+
+- **[Neetan](https://github.com/neetandev/neetan)**, by Nils Hasenbanck and the Neetan developer team, BSD-3-Clause ([licence text](pc98/present/LICENSE)), commit `fe9cca4736f3090c93dc55ef7bda036915142ae6`: `pc98/present/crates/sdl3` is its crate `sdl3` with our changes, `pc98/present/crates/present` was made after its crate `sdl3_backend`, and the shader for sharp pixels follows its `filter.slang`. Its lists of ROM checksums are data in `tests/pc98/ci/known.json`. Facts from it are used in the contract, the disk images and the key tables.
+- **[sdl3-sys](https://codeberg.org/maia/sdl3-sys-rs)** 0.7.4, by Maia S Ravn, with comments from the SDL documentation by Sam Lantinga and others, Zlib licence ([licence text](pc98/vendor/sdl3-sys/LICENSE.md)): the whole crate, unchanged, in `pc98/vendor/sdl3-sys`.
+
+Used as a library of the system, not included:
+
+- **[SDL 3](https://libsdl.org/)**, by Sam Lantinga and others, zlib licence: windows, drawing, sound, keyboard and controllers. Its small letters (font8x8 by Daniel Hepper, public domain) appear when no other font is there. The names of keys and controller buttons follow it.
+- Xlib and libwayland-client: used to notice that the desktop has gone away.
+
+Facts, tables and methods, no code:
+
+- **[Neko Project II kai](https://github.com/AZO234/NP2kai)**, by AZO and the contributors: layouts of D88, NFD, Virtual98 FDD, DCP and Anex86 images, learned through pc98run. The unnamed authors of the D88, Anex86, T98-Next and Virtual98 formats made these forms.
+- **[PC98_Open_BIOS](https://github.com/Elrinth/PC98_Open_BIOS)**, by Elrinth, 0BSD: the order of the font file and of the half-width characters, and the fixed addresses of the ROM pieces.
+- **[ymfm](https://github.com/aaronsgiles/ymfm)**, by Aaron Giles, BSD-3-Clause: addresses and speed of the drum sounds, read in the version that Neetan contains.
+- **[Python](https://www.python.org/)**, Python Software Foundation, PSF licence: the character table of code page 932, which Python makes from the [mapping tables](https://www.unicode.org/Public/MAPPINGS/) of the Unicode Consortium (Unicode License).
+- **[BLAKE3](https://github.com/BLAKE3-team/BLAKE3-specs)**, by Jack O'Connor, Jean-Philippe Aumasson, Samuel Neves and Zooko Wilcox-O'Hearn: `tests/pc98/ci/blake3_plain.py` was written from the published specification.
+- "Pixel Art AA" by t3ssel8r: the idea behind the sharp scaling, reached through Neetan's shader.
+- NEC's *PC-9800 series Technical Data Books* and *UNDOCUMENTED 9801/9821* volume 2: scan codes, ports, the text screen, the work area and disk calls.
+- The [Wayland protocol](https://gitlab.freedesktop.org/wayland/wayland) (MIT licence), the USB HID Usage Tables, FIPS 180-4 (SHA-256), RFC 8259 (JSON), PEP 383, and the [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/) of the W3C (contrast of text).
+- The BPS patch format by Near (byuu), and the IPS format, whose author is not known.
+- Random numbers in tests: George Marsaglia, [*Xorshift RNGs*](https://www.jstatsoft.org/article/view/v008i14) (2003), and Sebastiano Vigna (xorshift64*). Calculation of dates: Howard Hinnant.
+- The log format of [dm-log-writes](https://docs.kernel.org/admin-guide/device-mapper/log-writes.html) in the Linux kernel, as written by QEMU: read by the test that imitates power failures.
+
+Programs that only tests or optional tools start: QEMU, BusyBox, strace, cpio, zstd, e2fsprogs, btrfs-progs, xfsprogs, dosfstools, exfatprogs, mtools, 7-Zip, [Flips](https://github.com/Alcaro/Flips), [NASM](https://www.nasm.us), Neetan and Neko Project II kai, and the Python packages Pillow, fontTools, numpy and jsonschema. [GNU Unifont JP](https://unifoundry.com/unifont/), by Paul Hardy, Roman Czyborra and others, can serve as a stand-in font for looking at the panel.
+
 ## Projects pc98run learned from
 
 | Project | Made by | Licence | What was used |
