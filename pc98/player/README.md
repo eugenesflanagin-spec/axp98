@@ -11,16 +11,20 @@ ready, a test pattern runs in its place: a moving picture, a tone, and drives th
 window can be used and tested, but no title runs yet. The panel, the saves and the reading of disk images have small
 stand-ins too; see [below](#stand-ins-for-parts-that-come-later).
 
+**What was never tried yet.** The window was tested on private X11 and Wayland screens, and all drawing there was done by
+the processor: Vulkan and OpenGL ran with the drivers llvmpipe and lavapipe. They were never tested on a real graphics card
+yet. A real sound device, real controllers and the desktops KDE Plasma and GNOME were not tried either.
+
     pc98play --job FILE      run the title of a job file
     pc98play --ask FILE      show a question and print the number of the answer
     pc98play --message FILE  show a message
     pc98play --version, --help
 
-| End code | Meaning |
+| Exit code | Meaning |
 |---|---|
 | 0 | good |
-| 1 | failed: a disk cannot be read or saved, there is no window |
-| 2 | wrong command line, or a wrong job file |
+| 1 | failed: a disk cannot be read or saved, or there is no window |
+| 2 | wrong command line, or a wrong job file; also when a job gives one file to two disks |
 | 3 | a question was closed without an answer |
 | 4 | this title or this computer cannot do it |
 
@@ -57,9 +61,11 @@ input method of your desktop works.
 to PipeWire, PulseAudio or ALSA. Nothing in it asks for one desktop, one maker of graphics cards or one distribution.
 The picture is drawn in the first way that works:
 
-1. Vulkan, on a real graphics card
-2. OpenGL, on a real graphics card
+1. Vulkan, if there is a driver for a graphics card
+2. OpenGL, if there is a driver for a graphics card
 3. the processor, for a PC without a working driver; a note in the window says so
+
+The first two were tested only with drivers that draw with the processor, not yet on a real card.
 
 The points stay sharp in every size. With a whole multiple of the size, all three ways show exactly the same points.
 
@@ -74,15 +80,22 @@ another one wait:
 | sound | SDL's own thread for the sound device |
 | control | the control socket, if the job names one; three small threads |
 | helpers | read disk images at the start, several at a time; write screenshots |
+| desktop | waits for the moment when the desktop goes away |
+| bell | wakes the main thread for the others |
 
 The machine gives a finished picture away and goes on. The window shows the newest one. When the window is slow or
 hidden, pictures are left out, but the title and its sound go on at their speed.
 
 **Saves.** A disk is saved one second after the last write, at least every ten seconds while a program goes on writing,
 and at every pause, change of disks and end. If a save fails, the window says so, tries again, and does not close until
-you decide. Images above 64 MB are saved only at a pause, because reading them out would interrupt the sound.
+you decide. A signal that asks the program to end, as at a logout, is no decision: it only makes the program try again.
+Only when the machine has not answered for a minute does a further signal end the program without saving. Images above 64 MB are saved only at a pause, because reading them out would interrupt the sound.
 An image that had to be converted, or a file with several floppies in it, is never written over: each floppy gets a
 private copy of its own.
+
+**When the desktop goes away.** It can crash, or end before its programs when you log out. The window is lost then, but
+what the title has written is saved first, and `pc98play` ends with code 0. If that save fails, nobody can be asked any
+more: the reason goes to the terminal, and the code is 1. The file on the drive then still has the state before.
 
 ## Stand-ins for parts that come later
 
