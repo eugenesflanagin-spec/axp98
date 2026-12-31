@@ -128,18 +128,13 @@ impl HardDisk {
     }
 
     /// The sectors.
-    pub fn sectors<'a>(&self, file: &'a [u8]) -> &'a [u8] {
+    pub(crate) fn sectors<'a>(&self, file: &'a [u8]) -> &'a [u8] {
         &file[self.place.clone()]
     }
 
     /// SHA-256 over all sectors, the `sectors_sha256` of a manifest.
-    pub fn sector_sum(&self, file: &[u8]) -> String {
+    pub(crate) fn sector_sum(&self, file: &[u8]) -> String {
         sha256::hex(self.sectors(file))
-    }
-
-    /// The parts of the disk that its table names.
-    pub fn partitions(&self, file: &[u8]) -> Vec<Partition> {
-        partitions(self.shape, self.sectors(file))
     }
 }
 
@@ -168,11 +163,11 @@ pub struct Partition {
     pub place: Range<usize>,
 }
 
-/// Reads the table in the second sector. Entries that lead out of the disk are left out.
+/// Reads the table in the second sector of `disk`, the sectors of a hard disk. Entries that lead out of the disk are left out.
 pub fn partitions(shape: Shape, disk: &[u8]) -> Vec<Partition> {
     let table = disk.part(shape.sector, shape.sector.max(512)).unwrap_or_default();
     let mut found = Vec::new();
-    for entry in table[..table.len().min(512)].chunks_exact(32) {
+    for entry in table[..table.len().min(512)].as_chunks::<32>().0 {
         if entry[0] & 0x7F == 0 && entry[1] & 0x7F == 0 {
             continue;
         }

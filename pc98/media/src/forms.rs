@@ -165,7 +165,9 @@ pub(crate) fn nfd(file: &[u8]) -> Result<Floppy<'_>> {
                 let counts = table(start, 16)?;
                 let (sectors, reads) = (counts.word(0).unwrap_or(0), counts.word(2).unwrap_or(0));
                 if sectors > 256 || reads > 256 {
-                    return Err(MediaError::damaged(format!("the table of track {track} in this NFD image is damaged")));
+                    return Err(MediaError::damaged(format!(
+                        "the table of track {track} in this NFD image is damaged"
+                    )));
                 }
                 for entry in table(start + 16, sectors * 16)?.chunks(16) {
                     kind.get_or_insert(entry[11]);
@@ -204,9 +206,7 @@ pub(crate) fn vfdd(file: &[u8]) -> Result<Floppy<'_>> {
         }
         let size = sector_size(entry[3])?;
         let data = match entry.double(8) {
-            Some(start) if start != 0xFFFF_FFFF => {
-                Cow::Borrowed(file.part(start, size).ok_or_else(|| cut("FDD"))?)
-            }
+            Some(start) if start != 0xFFFF_FFFF => Cow::Borrowed(file.part(start, size).ok_or_else(|| cut("FDD"))?),
             _ => Cow::Owned(vec![entry[4]; size]),
         };
         if entry[7] != 0 {
@@ -417,7 +417,8 @@ impl Anex86 {
         // Neetan writes the number of sectors where Anex86 writes the number of bytes.
         let sectors = head.sectors.checked_mul(head.heads)?.checked_mul(head.cylinders)?;
         let size = sectors.checked_mul(head.sector)?;
-        let good = field(0)? == 0 && shape && (32..=65536).contains(&head.header) && [size, sectors].contains(&head.size);
+        let good =
+            field(0)? == 0 && shape && (32..=65536).contains(&head.header) && [size, sectors].contains(&head.size);
         good.then_some(Self { size, ..head })
     }
 

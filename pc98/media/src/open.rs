@@ -77,8 +77,7 @@ impl Form {
 
 /// Endings of files that hold plain sectors. Without one of these names, such a file is only taken when it has a DOS
 /// file system.
-const PLAIN_ENDINGS: [&str; 12] =
-    ["hdm", "xdf", "tfd", "dup", "2hd", "bin", "img", "ima", "flp", "fdi", "fdd", "dsk"];
+const PLAIN_ENDINGS: [&str; 12] = ["hdm", "xdf", "tfd", "dup", "2hd", "bin", "img", "ima", "flp", "fdi", "fdd", "dsk"];
 
 /// Things that somebody may drop on the program, and what they are.
 const OTHER: [(&str, &str); 20] = [
@@ -153,8 +152,7 @@ impl Image {
     /// other mark. `companion` is the `.dat` that belongs to a 2HD index.
     pub fn from_bytes(file: Vec<u8>, ending: &str, companion: Option<Vec<u8>>) -> Result<Self> {
         let ending = ending.to_ascii_lowercase();
-        let mut image =
-            Self { form: Form::Plain, file, companion: Vec::new(), disks: Vec::new(), hard_disk: None };
+        let mut image = Self { form: Form::Plain, file, companion: Vec::new(), disks: Vec::new(), hard_disk: None };
         if let Some(form) = hard_form(&image.file, &ending, image.file.len()) {
             image.form = match form {
                 HardForm::Hdi => Form::Hdi,
@@ -168,7 +166,7 @@ impl Image {
             return Err(other(&ending)
                 .unwrap_or_else(|| MediaError::new(Kind::TooLarge, "this file is too large for a floppy image")));
         }
-        image.disks = vec![0..image.file.len()];
+        image.disks.push(0..image.file.len());
         image.form = floppy_form(&image.file, &ending)?;
         match image.form {
             Form::D88 => image.disks = forms::d88_disks(&image.file),
@@ -334,7 +332,10 @@ fn companion(index: &Path) -> Result<Option<Vec<u8>>> {
 
 fn other(ending: &str) -> Option<MediaError> {
     let (_, what) = OTHER.iter().find(|(known, _)| *known == ending)?;
-    Some(MediaError::new(Kind::Unsupported, format!("this is {what}, and not a floppy or hard disk that can be used here")))
+    Some(MediaError::new(
+        Kind::Unsupported,
+        format!("this is {what}, and not a floppy or hard disk that can be used here"),
+    ))
 }
 
 /// Finds out whether a file is a hard-disk image. `head` is its beginning, `size` the size of the whole file.
@@ -400,8 +401,8 @@ fn floppy_form(file: &[u8], ending: &str) -> Result<Form> {
 /// of disk.
 fn has_fat(file: &[u8]) -> bool {
     let jump = matches!(file.first(), Some(0xEB | 0xE9));
-    let table = [512, 1024].iter().any(|at| {
-        file.part(*at, 3).is_some_and(|three| three[0] >= 0xF0 && three[1] == 0xFF && three[2] == 0xFF)
-    });
+    let table = [512, 1024]
+        .iter()
+        .any(|at| file.part(*at, 3).is_some_and(|three| three[0] >= 0xF0 && three[1] == 0xFF && three[2] == 0xFF));
     jump && table
 }

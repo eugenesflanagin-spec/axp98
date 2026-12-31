@@ -241,7 +241,7 @@ fn dos_time(time: SystemTime, utc_offset: i32) -> (u16, u16) {
         2108.. => (127 << 9 | 12 << 5 | 31, 23 << 11 | 59 << 5 | 29),
         _ => (
             ((year - 1980) << 9 | month << 5 | day) as u16,
-            (rest / 3600 << 11 | rest / 60 % 60 << 5 | rest % 60 / 2) as u16,
+            ((rest / 3600) << 11 | (rest / 60 % 60) << 5 | (rest % 60 / 2)) as u16,
         ),
     }
 }
@@ -451,7 +451,7 @@ impl Fill<'_> {
             }
             let at = table + cluster * 3 / 2;
             let (low, high) = ((to & 0xFF) as u8, (to >> 8 & 0xF) as u8);
-            if cluster % 2 == 0 {
+            if cluster.is_multiple_of(2) {
                 self.disk[at] = low;
                 self.disk[at + 1] = self.disk[at + 1] & 0xF0 | high;
             } else {
@@ -606,10 +606,8 @@ impl State {
     /// Reads what is on a disk that [`build`] made earlier, for a program that kept only the image. `table` is the
     /// table of names from that time.
     pub fn of_image(image: &[u8], table: &Table) -> Result<Self> {
-        let by_name: BTreeMap<(&Path, &[u8]), &Path> = table
-            .iter()
-            .map(|(path, name)| ((path.parent().unwrap_or(Path::new("")), name), path))
-            .collect();
+        let by_name: BTreeMap<(&Path, &[u8]), &Path> =
+            table.iter().map(|(path, name)| ((path.parent().unwrap_or(Path::new("")), name), path)).collect();
         let mut state = Self::default();
         read_image(image, |entry, data| {
             let (parent, name) = above(&entry.path);

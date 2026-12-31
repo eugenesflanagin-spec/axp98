@@ -178,11 +178,7 @@ fn bps(original: &[u8], patch: &[u8]) -> Result<Vec<u8>> {
     // Where the next copy begins: a distance from the end of the last one, with its sign in the lowest bit.
     let step = |rest: &mut Front<'_>, place: usize| {
         let distance = rest.packed()?;
-        let moved = if distance & 1 == 1 {
-            place.checked_sub(distance >> 1)
-        } else {
-            place.checked_add(distance >> 1)
-        };
+        let moved = if distance & 1 == 1 { place.checked_sub(distance >> 1) } else { place.checked_add(distance >> 1) };
         moved.ok_or_else(damaged)
     };
     while !rest.0.is_empty() {
@@ -278,7 +274,8 @@ mod tests {
 
     #[test]
     fn damaged_ips() {
-        for records in [&b""[..], b"\0\0", b"\0\0\x01\0\x05ab", b"\0\0\x01\0\x01b", b"\0\0\x01\0\0\0", b"EO", b"EOFab"] {
+        for records in [&b""[..], b"\0\0", b"\0\0\x01\0\x05ab", b"\0\0\x01\0\x01b", b"\0\0\x01\0\0\0", b"EO", b"EOFab"]
+        {
             assert_eq!(apply(b"abc", &ips_file(records)).unwrap_err().kind, Kind::Damaged, "{records:?}");
         }
         // Writes 64 KB again and again.
@@ -292,13 +289,13 @@ mod tests {
         let target = b"hello, world world!!!!!";
         let mut actions = Vec::new();
         actions.extend(packed((5 - 1) << 2)); // "hello" from the same place
-        actions.extend(packed((1 - 1) << 2 | 1));
+        actions.extend(packed(1));
         actions.push(b',');
         actions.extend(packed((6 - 1) << 2 | 2)); // " world" from the source
         actions.extend(packed(5 << 1));
         actions.extend(packed((6 - 1) << 2 | 3)); // " world" from what was written
         actions.extend(packed(6 << 1));
-        actions.extend(packed((1 - 1) << 2 | 1));
+        actions.extend(packed(1));
         actions.push(b'!');
         actions.extend(packed((4 - 1) << 2 | 3)); // it reads its own signs
         actions.extend(packed(6 << 1));

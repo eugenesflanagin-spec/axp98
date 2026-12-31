@@ -300,7 +300,8 @@ fn files_that_are_something_else() {
 
 #[test]
 fn new_floppies() {
-    for (floppy, kind, sectors) in [(NewFloppy::Large, ImageKind::Hdm, 1232), (NewFloppy::Small, ImageKind::D88, 1280)] {
+    for (floppy, kind, sectors) in [(NewFloppy::Large, ImageKind::Hdm, 1232), (NewFloppy::Small, ImageKind::D88, 1280)]
+    {
         let (made, file) = floppy.image();
         assert_eq!(made, kind);
         let image = open(&file, "hdm");

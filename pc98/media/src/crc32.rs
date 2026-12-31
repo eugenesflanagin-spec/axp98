@@ -34,9 +34,11 @@ pub(crate) fn crc32(data: &[u8]) -> u32 {
     let (chunks, rest) = data.as_chunks::<8>();
     for chunk in chunks {
         let mixed = u64::from_le_bytes(*chunk) ^ u64::from(sum);
-        sum = mixed.to_le_bytes().iter().zip(TABLES.iter().rev()).fold(0, |sum, (byte, table)| {
-            sum ^ table[usize::from(*byte)]
-        });
+        sum = mixed
+            .to_le_bytes()
+            .iter()
+            .zip(TABLES.iter().rev())
+            .fold(0, |sum, (byte, table)| sum ^ table[usize::from(*byte)]);
     }
     for byte in rest {
         sum = sum >> 8 ^ TABLES[0][(sum as u8 ^ byte) as usize];

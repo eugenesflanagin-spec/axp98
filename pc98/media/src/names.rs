@@ -26,9 +26,8 @@ const INSTEAD: u8 = b'_';
 /// The version of the table.
 const FORMAT: f64 = 1.0;
 /// Names that DOS takes for a device, whatever their ending is.
-const DEVICES: [&str; 13] = [
-    "CON", "PRN", "AUX", "NUL", "CLOCK$", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3", "EMMXXXX0",
-];
+const DEVICES: [&str; 13] =
+    ["CON", "PRN", "AUX", "NUL", "CLOCK$", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3", "EMMXXXX0"];
 
 /// A name of DOS: `NAME.EXT` in Shift-JIS, or `NAME` without an ending.
 pub type DosName = Vec<u8>;
@@ -82,9 +81,10 @@ pub(crate) fn to_entry(name: &[u8]) -> [u8; 11] {
     out
 }
 
-/// The name in a directory.
-pub(crate) fn from_entry(raw: &[u8; 11]) -> DosName {
-    let mut raw = *raw;
+/// The name in an entry of a directory.
+pub(crate) fn from_entry(entry: &[u8; 32]) -> DosName {
+    let mut raw = [0; 11];
+    raw.copy_from_slice(&entry[..11]);
     if raw[0] == 0x05 {
         raw[0] = 0xE5;
     }
@@ -307,23 +307,21 @@ impl Table {
     pub fn read(text: &[u8]) -> Result<Self> {
         let fault = |what: &str| MediaError::damaged(format!("the table of file names cannot be used: {what}"));
         let value = json::parse(text).map_err(|error| fault(&error.to_string()))?;
-        let Value::Object(fields) = &value else { return Err(fault("it is no object")) };
-        let field = |name: &str| fields.iter().find(|(known, _)| known.as_str() == name).map(|(_, value)| value);
-        if field("format") != Some(&Value::Number(FORMAT)) {
+        let [format, names] = fields(&value, ["format", "names"]).map_err(|what| fault(&what))?;
+        if *format != Value::Number(FORMAT) {
             return Err(MediaError::new(Kind::Unsupported, "the table of file names is from another version"));
         }
-        let Some(Value::List(items)) = field("names") else { return Err(fault("the list is missing")) };
+        let Value::List(items) = names else { return Err(fault("the names are no list")) };
         let mut table = BTreeMap::new();
         for item in items {
-            let Value::Object(fields) = item else { return Err(fault("an entry is no object")) };
-            let field = |name: &str| fields.iter().find(|(known, _)| known.as_str() == name).map(|(_, value)| value);
-            let path = match field("file") {
-                Some(Value::Text(text)) => OsString::from(text),
-                Some(Value::Bytes(bytes)) => OsString::from_vec(bytes.clone()),
+            let [file, dos] = fields(item, ["file", "dos"]).map_err(|what| fault(&what))?;
+            let path = match file {
+                Value::Text(text) => OsString::from(text),
+                Value::Bytes(bytes) => OsString::from_vec(bytes.clone()),
                 _ => return Err(fault("an entry has no file")),
             };
-            let name = match field("dos") {
-                Some(Value::Text(text)) => from_text(text).filter(|name| is_dos_name(name)),
+            let name = match dos {
+                Value::Text(text) => from_text(text).filter(|name| is_dos_name(name)),
                 _ => None,
             };
             let name = name.ok_or_else(|| fault("an entry has no DOS name"))?;
@@ -347,6 +345,20 @@ impl Table {
             .collect();
         Value::Object(vec![("format".into(), Value::Number(FORMAT)), ("names".into(), Value::List(names))]).pretty()
     }
+}
+
+/// The values with these names, when the object has exactly these.
+fn fields<'a, const N: usize>(value: &'a Value, names: [&str; N]) -> std::result::Result<[&'a Value; N], String> {
+    let Value::Object(fields) = value else { return Err("an object is missing".into()) };
+    if let Some((name, _)) = fields.iter().find(|(name, _)| !names.contains(&name.as_str())) {
+        return Err(format!("\"{name}\" is not known here"));
+    }
+    let mut found = [&Value::Null; N];
+    for (place, name) in found.iter_mut().zip(names) {
+        let field = fields.iter().find(|(known, _)| known.as_str() == name);
+        *place = field.map(|(_, value)| value).ok_or_else(|| format!("\"{name}\" is missing"))?;
+    }
+    Ok(found)
 }
 
 /// A DOS name as text. A character that would not come back the same is written as its bytes, `<EB9F>`; these two
@@ -409,6 +421,12 @@ fn from_text(text: &str) -> Option<DosName> {
 mod tests {
     use super::*;
 
+    fn read_entry(name: &[u8; 11]) -> DosName {
+        let mut entry = [0; 32];
+        entry[..11].copy_from_slice(name);
+        from_entry(&entry)
+    }
+
     fn given(names: &[&str]) -> Vec<String> {
         given_with(names, &[])
     }
@@ -423,7 +441,7 @@ mod tests {
         assert_eq!(all.iter().collect::<HashSet<_>>().len(), names.len(), "{all:?}");
         for name in &all {
             assert!(is_dos_name(name), "{name:?}");
-            assert_eq!(from_entry(&to_entry(name)), *name);
+            assert_eq!(read_entry(&to_entry(name)), *name);
         }
         all.iter().map(|name| sjis::decode(name)).collect()
     }
@@ -526,8 +544,8 @@ mod tests {
     fn directory_entries() {
         assert_eq!(to_entry(b"A.B"), *b"A       B  ");
         assert_eq!(to_entry(b"\xE5\x40.B")[0], 0x05);
-        assert_eq!(from_entry(b"\x05\x40      B  "), b"\xE5\x40.B");
-        assert_eq!(from_entry(b"A B/    C  "), b"A B_.C");
+        assert_eq!(read_entry(b"\x05\x40      B  "), b"\xE5\x40.B");
+        assert_eq!(read_entry(b"A B/    C  "), b"A B_.C");
     }
 
     #[test]
@@ -552,6 +570,8 @@ mod tests {
             r#"{"format": 1}"#,
             r#"{"format": 1, "names": [1]}"#,
             r#"{"format": 1, "names": [{"file": "a"}]}"#,
+            r#"{"format": 1, "names": [], "more": 1}"#,
+            r#"{"format": 1, "names": [{"file": "a", "dos": "A", "more": 1}]}"#,
             r#"{"format": 1, "names": [{"file": "a", "dos": "a b"}]}"#,
             r#"{"format": 1, "names": [{"file": "a", "dos": "<9>"}]}"#,
             r#"{"format": 1, "names": [{"file": "a", "dos": "<2F>"}]}"#,

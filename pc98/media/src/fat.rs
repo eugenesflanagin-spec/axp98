@@ -13,8 +13,7 @@ use crate::{
     error::{Kind, MediaError, Result},
     floppy::Flat,
     hard_disk::{self, Shape},
-    names,
-    sjis,
+    names, sjis,
 };
 
 /// Files and folders on one disk.
@@ -96,30 +95,38 @@ impl Layout {
         good.then_some(layout)
     }
 
-    /// The layout of a floppy without such a table. `mark` is the first byte of its FAT.
-    fn of_floppy(flat: &Flat, mark: u8) -> Option<Self> {
-        let sectors = flat.data.len().checked_div(flat.sector)?;
-        let (cluster, fat, root_entries) = match (mark, flat.sector, flat.sectors) {
-            (0xFE, 1024, 8) => (1, 2, 192),
-            (0xF9, 512, 15) => (1, 7, 224),
-            (0xF0, 512, 18) => (1, 9, 224),
-            (0xF9, 512, 9) => (2, 3, 112),
-            (0xFB, 512, 8) => (2, 2, 112),
-            _ => return None,
-        };
-        Some(Self { sector: flat.sector, cluster, reserved: 1, fats: 2, root_entries, sectors, fat })
+    /// The layout of a floppy without such a table, by the first byte of its FAT and the size of the disk.
+    fn of_floppy(disk: &[u8]) -> Option<Self> {
+        // Bytes in a sector, sectors in a cluster, sectors of a FAT, files in the first folder, sectors, first byte.
+        const KNOWN: [(usize, usize, usize, usize, usize, u8); 7] = [
+            (1024, 1, 2, 192, 1232, 0xFE),
+            (512, 1, 7, 224, 2400, 0xF9),
+            (512, 1, 9, 224, 2880, 0xF0),
+            (512, 2, 3, 112, 1440, 0xF9),
+            (512, 2, 2, 112, 1280, 0xFB),
+            (512, 2, 1, 112, 1280, 0xFE),
+            (256, 4, 6, 192, 4004, 0xFE),
+        ];
+        KNOWN.into_iter().find_map(|(sector, cluster, fat, root_entries, sectors, mark)| {
+            let size = sector * sectors;
+            let near = (size - size / 5..=size + size / 5).contains(&disk.len());
+            let good = near && disk.part(sector, 3)? == [mark, 0xFF, 0xFF];
+            good.then_some(Self { sector, cluster, reserved: 1, fats: 2, root_entries, sectors, fat })
+        })
     }
 }
 
 impl<'a> Volume<'a> {
-    fn open(disk: &'a [u8], layout: &Layout) -> Result<Self> {
+    /// `whole` demands that the disk is as large as its file system says. Some floppies are smaller: they were copied
+    /// to another kind of disk with everything on it.
+    fn open(disk: &'a [u8], layout: &Layout, whole: bool) -> Result<Self> {
         let fault = || MediaError::damaged("the DOS file system on this disk is damaged");
         let sector = layout.sector;
         let table = layout.reserved * sector;
         let root = table + layout.fats * layout.fat * sector;
         let data = root + (layout.root_entries * 32).next_multiple_of(sector);
         let end = layout.sectors * sector;
-        if data >= end || end > disk.len() {
+        if data >= end || data > disk.len() || (whole && end > disk.len()) {
             return Err(fault());
         }
         let cluster = layout.cluster * sector;
@@ -133,7 +140,7 @@ impl<'a> Volume<'a> {
         Ok(Self {
             fat,
             root: &disk[root..root + layout.root_entries * 32],
-            clusters: &disk[data..data + count * cluster],
+            clusters: &disk[data..disk.len().min(data + count * cluster)],
             cluster,
             count,
             wide,
@@ -145,12 +152,11 @@ impl<'a> Volume<'a> {
         let none = || MediaError::new(Kind::Unknown, "this disk has no DOS file system");
         let jump = matches!(flat.data.first(), Some(0xEB | 0xE9 | 0x60));
         if let Some(layout) = Layout::read(&flat.data).filter(|_| jump)
-            && let Ok(volume) = Self::open(&flat.data, &layout)
+            && let Ok(volume) = Self::open(&flat.data, &layout, false)
         {
             return Ok(volume);
         }
-        let mark = flat.data.part(flat.sector, 3).filter(|mark| mark[1..] == [0xFF, 0xFF]).ok_or_else(none)?;
-        Self::open(&flat.data, &Layout::of_floppy(flat, mark[0]).ok_or_else(none)?)
+        Self::open(&flat.data, &Layout::of_floppy(&flat.data).ok_or_else(none)?, false)
     }
 
     /// The first DOS part of a hard disk that is switched on, and its place on the disk.
@@ -162,7 +168,7 @@ impl<'a> Volume<'a> {
         let volume = &disk[part.place.clone()];
         let layout =
             Layout::read(volume).ok_or_else(|| MediaError::new(Kind::Unknown, "this hard disk is not formatted"))?;
-        Ok((Self::open(volume, &layout)?, part.place))
+        Ok((Self::open(volume, &layout, true)?, part.place))
     }
 
     /// Bytes in a cluster.
@@ -213,9 +219,9 @@ impl<'a> Volume<'a> {
         }
     }
 
-    fn cluster_bytes(&self, cluster: usize) -> &'a [u8] {
-        let start = (cluster - FIRST) * self.cluster;
-        &self.clusters[start..start + self.cluster]
+    fn cluster_bytes(&self, cluster: usize) -> Result<&'a [u8]> {
+        let missing = || MediaError::damaged("a file lies behind the end of this disk");
+        self.clusters.part((cluster - FIRST) * self.cluster, self.cluster).ok_or_else(missing)
     }
 
     /// Every file and folder; a folder comes before what is in it.
@@ -229,21 +235,15 @@ impl<'a> Volume<'a> {
         Ok(found)
     }
 
-    fn folder(
-        &self,
-        table: &[u8],
-        path: &[u8],
-        depth: usize,
-        used: &mut [bool],
-        found: &mut Vec<Entry>,
-    ) -> Result<()> {
-        for raw in table.chunks_exact(32) {
+    fn folder(&self, table: &[u8], path: &[u8], depth: usize, used: &mut [bool], found: &mut Vec<Entry>) -> Result<()> {
+        for raw in table.as_chunks::<32>().0 {
             match raw[0] {
                 0 => break,
                 0xE5 | b'.' => continue,
                 _ => {}
             }
-            if raw[11] & LABEL != 0 {
+            // Nor is it a file when it has control codes in its name. A folder that was never cleared has such entries.
+            if raw[11] & LABEL != 0 || raw[1..11].iter().any(|byte| *byte < b' ') {
                 continue;
             }
             if found.len() == MAX_ENTRIES {
@@ -253,7 +253,7 @@ impl<'a> Volume<'a> {
             if !path.is_empty() {
                 full.push(b'/');
             }
-            full.extend(names::from_entry(raw[..11].as_array().unwrap_or(&[b' '; 11])));
+            full.extend(names::from_entry(raw));
             let entry = Entry {
                 path: full,
                 folder: raw[11] & FOLDER != 0,
@@ -268,7 +268,7 @@ impl<'a> Volume<'a> {
             }
             let mut table = Vec::new();
             for cluster in self.chain(first, used, &|| sjis::decode(&path))? {
-                table.extend_from_slice(self.cluster_bytes(cluster));
+                table.extend_from_slice(self.cluster_bytes(cluster)?);
             }
             self.folder(&table, &path, depth + 1, used, found)?;
         }
@@ -282,14 +282,11 @@ impl<'a> Volume<'a> {
         }
         let chain = self.chain(entry.first, used, &|| entry.text())?;
         if entry.size > chain.len() * self.cluster {
-            return Err(MediaError::damaged(format!(
-                "\"{}\" is longer than its place on this disk",
-                entry.text()
-            )));
+            return Err(MediaError::damaged(format!("\"{}\" is longer than its place on this disk", entry.text())));
         }
         let mut data = Vec::with_capacity(chain.len() * self.cluster);
         for cluster in chain {
-            data.extend_from_slice(self.cluster_bytes(cluster));
+            data.extend_from_slice(self.cluster_bytes(cluster)?);
         }
         data.truncate(entry.size);
         Ok(data)
