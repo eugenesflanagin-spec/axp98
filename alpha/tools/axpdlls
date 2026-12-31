@@ -239,6 +239,16 @@ class Prefix:
         self.own.add(name)
 
 
+def say(text, file=None):
+    """One line of plain text. Names come out of programs and discs, and could hold signs that steer the terminal."""
+    print(''.join(sign if sign.isprintable() else '\N{REPLACEMENT CHARACTER}' for sign in text), file=file)
+
+
+def possible(name):
+    """Can a library have this name? A program file can name anything, also a path that leads somewhere else."""
+    return name.isprintable() and not set('\\/:*?"<>|[]') & set(name) and bool(name.strip('. '))
+
+
 def missing_for(prefix, program):
     """Names of the libraries that a program needs, with those that libraries in its own folder need."""
     folder = os.path.dirname(os.path.abspath(program))
@@ -266,17 +276,19 @@ def copy(prefix, source, names):
             continue
         done.add(name)
         if name in prefix.wine:
-            print(f'{name}: Wine has this library itself, not copied')
+            say(f'{name}: Wine has this library itself, not copied')
             continue
         note = f' (needed by {parent})' if parent else ''
         try:
+            if not possible(name):
+                raise Problem('no library can have this name')
             place, data = source.find(name)
         except Problem as problem:
-            print(f'{name}{note}: NOT FOUND: {problem}')
+            say(f'{name}{note}: NOT FOUND: {problem}')
             good = False
             continue
         prefix.save(name, data)
-        print(f'{name}{note}: copied from {place}')
+        say(f'{name}{note}: copied from {place}')
         todo += [(item, name) for item in prefix.missing(Image(data))]
     return good
 
@@ -316,7 +328,7 @@ def main():
             for program in programs:
                 names = missing_for(prefix, program)
                 complete = complete and not names
-                print(f'{program}: ' + ('missing: ' + ', '.join(names) if names else 'nothing is missing'))
+                say(f'{program}: ' + ('missing: ' + ', '.join(names) if names else 'nothing is missing'))
             return 0 if complete else 1
         names = []
         for name in args.names:
@@ -327,12 +339,12 @@ def main():
         for program in args.programs:
             names += [name for name in missing_for(prefix, program) if name not in names]
             if not names:
-                print(f'{program}: nothing is missing')
+                say(f'{program}: nothing is missing')
         if not args.source or not (args.names or args.programs):
             raise Problem('name the disc or folder, and the libraries or a program; see --help')
         return 0 if copy(prefix, Source(args.source), names) else 1
     except (Problem, OSError) as problem:
-        print(f'axpdlls: {problem}', file=sys.stderr)
+        say(f'axpdlls: {problem}', file=sys.stderr)
         return 2
 
 
