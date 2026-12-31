@@ -30,6 +30,7 @@ for tool in fmt clippy; do
 done
 programs=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)
 AXP98_PROGRAMS=$programs TMPDIR=$scratch python3 -B store/tests/launcher.py
+python3 -B store/tests/test_power_cut.py
 sh store/tests/full_disk.sh "$programs"
 if [ "$long" = --long ]; then
     python3 -B store/tests/every_call.py "$programs" "$scratch"

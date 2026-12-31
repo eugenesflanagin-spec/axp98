@@ -43,6 +43,7 @@ MODULES = {"xfs": ["xfs/xfs"], "vfat": ["fat/fat", "fat/vfat"], "exfat": ["exfat
 DISKS, SIZE = 3, 300_000
 TOGETHER = 10                                                                    # disks in one start
 FLUSH, DISCARD = 1, 4
+KERNEL = re.compile(r"\[ *\d+\.\d+\] ")                                          # "[    4.288988] reboot: Power down"
 
 INIT = r"""#!/bin/busybox sh
 /bin/busybox --install -s /bin
@@ -272,7 +273,10 @@ def look_at(machine, kind, images, about, story):
         if line.startswith("disk /dev/"):
             lines = []
             found.append(lines)
-        elif line and line != "the end" and lines is not None:
+        elif line == "the end":
+            # What comes now is about the end of the virtual machine and not about the last disk.
+            lines = None
+        elif line and lines is not None and not KERNEL.match(line):
             lines.append(line)
     if len(found) != len(images):
         raise Broken("%s: %d disks of %d were looked at" % (kind, len(found), len(images)))
