@@ -279,22 +279,31 @@ def run_part(part):
 
 
 # ------------------------------------------- the checks of every milestone
+def looked(code, said):
+    """The result of a scan. One that read no file has not looked, so it
+    cannot have passed."""
+    state, reason = result(code, said)
+    counts = re.findall(r"(\d+) (?:commits|files)\b", said)
+    if state == PASSED and (not counts or "0" in counts):
+        return NOT_JUDGED, "nothing was read: " + reason
+    return state, reason
+
+
 def clean():
+    """The files here, and every version of them in all commits."""
     script = os.path.join(HERE, "ci", "clean.py")
-    states = [result(*start([sys.executable, "-B", script]))]
-    if start(["git", "rev-parse", "--verify", "-q", "origin/main"])[0] == 0:
-        states.append(result(*start([sys.executable, "-B", script,
-                                     "--commits", "origin/main..HEAD"])))
-    else:
-        states.append((NOT_JUDGED, "there is no origin/main, so older "
-                       "commits were not read"))
+    states = [looked(*start([sys.executable, "-B", script, *more]))
+              for more in ((), ("--commits", "HEAD"))]
     state = together([state for state, _ in states])
     return state, "; ".join(reason for one, reason in states
                             if one == state or state == PASSED)
 
 
 def privacy():
-    """The scan of the Alpha half, which was made for both halves."""
+    """The scan of the Alpha half, which was made for both halves. It leaves
+    out what is on a server already, and says CLEAN when that is everything.
+    With --all it reads the whole branch, so the answer is the same
+    everywhere."""
     script = os.environ.get("AXP98_PRIVACY_SCAN") or os.path.join(TOP, SCAN)
     if not os.path.isfile(script):
         return NOT_JUDGED, "there is no privacy scan: %s is not in this " \
@@ -302,12 +311,11 @@ def privacy():
     code, branch = start(["git", "branch", "--show-current"])
     if code or not branch.strip():
         return NOT_JUDGED, "no branch is checked out"
-    state, reason = result(*start([
-        sys.executable, "-B", os.path.abspath(script), "--repo", TOP,
+    return looked(*start([
+        sys.executable, "-B", os.path.abspath(script), "--repo", TOP, "--all",
         "--titles-allowed", os.path.join(TOP, "pc98run", "README.md"),
         *shlex.split(os.environ.get("AXP98_PRIVACY_OPTIONS", "")),
         branch.strip()]))
-    return state, reason
 
 
 ALWAYS = {"text": "Nothing original, nothing private, no licence that does "
@@ -325,7 +333,8 @@ def check(name, number, line, out=None):
             state, reason = part["run"]() if "run" in part else run_part(part)
         except ImportError as error:
             state, reason = NOT_JUDGED, "%s (needs numpy and Pillow)" % error
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError) as error:
             state, reason = FAILED, "%s: %s" % (type(error).__name__, error)
         states.append(state)
         print("      %-10s  %s: %s" % (state, part["what"], reason), file=out,

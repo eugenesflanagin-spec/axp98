@@ -134,32 +134,80 @@ class Parts(Case):
             {"what": "y", "private": "M9.1"}]}, out), F)
         self.assertIn("private.json", out.getvalue())
 
+    def test_a_private_file_of_the_wrong_form(self):
+        for value in ([1], "x", {"format": 1, "commands": [1]},
+                      {"format": 1, "commands": {"M9.1": 5}}):
+            self.write("private/private.json", json.dumps(value))
+            out = io.StringIO()
+            self.assertEqual(run.check("M9", 1, {"text": "x", "parts": [
+                {"what": "y", "private": "M9.1"}]}, out), F, value)
+
 
 class Always(Case):
     def test_privacy(self):
         self.assertEqual(run.privacy()[0], N)           # there is no scan
         os.environ["AXP98_PRIVACY_SCAN"] = self.write("scan.py", """
 import sys
-print(*sys.argv[1:]); sys.exit(int(open(%r).read()))
+print(*sys.argv[1:]); print("CLEAN: 3 commits, 12 files, 0 findings")
+sys.exit(int(open(%r).read()))
 """ % os.path.join(self.top, "code"))
         self.assertEqual(run.privacy(), (N, "no branch is checked out"))
         run.start(["git", "init", "-q", "-b", "work", self.top])
         for code, wanted in ((0, P), (1, F), (2, F), (77, N)):
             self.write("code", str(code))
-            state, reason = run.privacy()
-            self.assertEqual(state, wanted)
-            self.assertTrue(reason.endswith(" work"), reason)
+            self.assertEqual(run.privacy(), (
+                wanted, "CLEAN: 3 commits, 12 files, 0 findings"))
 
-    def test_the_scan_in_the_tree_is_used(self):
-        self.write(run.SCAN, "print('clean')")
+    def test_a_scan_that_read_nothing_is_not_passed(self):
         run.start(["git", "init", "-q", "-b", "work", self.top])
-        self.assertEqual(run.privacy(), (P, "clean"))
+        for said in ("CLEAN: 0 commits, 0 files, 0 findings",
+                     "CLEAN: 2 commits, 0 files", "clean", ""):
+            self.write(run.SCAN, "print(%r)" % said)
+            self.assertEqual(run.privacy()[0], N, said)
+        self.write(run.SCAN, "print('FOUND: 0 commits, 0 files'); exit(1)")
+        self.assertEqual(run.privacy()[0], F)
+
+    def test_the_scan_in_the_tree_reads_the_whole_branch(self):
+        """Without --all it leaves out what is on a server already."""
+        self.write(run.SCAN, "import sys\n"
+                   "print([word for word in sys.argv if '/' not in word], "
+                   "'1 commits, 1 files')")
+        run.start(["git", "init", "-q", "-b", "work", self.top])
+        os.environ["AXP98_PRIVACY_OPTIONS"] = "--titles 'my list'"
+        state, said = run.privacy()
+        self.assertEqual(state, P)
+        for word in ("'--all'", "'--titles', 'my list'", "'work'"):
+            self.assertIn(word, said)
+
+    def clone(self):
+        """A copy of a repository whose only branch is on the server."""
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        old, new = (os.path.join(self.top, name) for name in ("old", "new"))
+        run.start([*git, "init", "-q", "-b", "main", old])
+        for name, text in (("a", "x"), ("b", "y")):
+            self.write("old/" + name, text)
+            run.start([*git, "-C", old, "add", name])
+            run.start([*git, "-C", old, "commit", "-qm", name])
+        self.assertEqual(run.start([*git, "clone", "-q", old, new])[0], 0)
+        return new
+
+    def test_the_clean_check_reads_every_commit(self):
+        """Also when all of them are on the server, and when there is none."""
+        with mock.patch.object(run, "TOP", self.clone()), \
+                mock.patch.object(run, "HERE", self.write(
+                    "here/ci/clean.py", "import os, sys\n"
+                    "print(os.popen('git rev-list --count ' + sys.argv[2])"
+                    ".read().strip() if sys.argv[1:] else 9, 'files')\n")
+                                  .rpartition("/ci/")[0]):
+            self.assertEqual(run.clean(), (P, "9 files; 2 files"))
 
     def test_clean_reads_this_tree(self):
         with mock.patch.object(run, "TOP", os.path.normpath(
                 os.path.join(HERE, "..", "..", ".."))):
             state, reason = run.clean()
-        self.assertIn(state, (P, N), reason)
+        self.assertEqual(state, P, reason)
+        for count in re.findall(r"(\d+) files", reason):
+            self.assertGreater(int(count), 100)
 
 
 class Gates(Case):
