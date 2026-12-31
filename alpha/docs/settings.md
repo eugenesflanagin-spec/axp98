@@ -1,8 +1,8 @@
 # Settings, folders and exit codes
 
-This page is for people who want to change how an Alpha program runs, and for those who build the parts of axp98 that have
-to agree on these names. Nobody has to read it to start a program: a double-click is enough, and every setting has a value
-that fits most programs.
+This page explains the command `axp98`, which starts Windows programs for DEC Alpha. You need the Wine of axp98 for it. How to
+build and install that is in [../wine/README.md](../wine/README.md). Every setting has a value that fits most programs, so
+`axp98 PROGRAM.EXE` is enough to begin with. Opening a program with a double-click is not set up by anything yet.
 
 ## In short
 
@@ -20,6 +20,36 @@ that fits most programs.
 Options of axp98 stand before the program and are written in full. Everything after the program is given to the program. If
 the name of a program begins with `-`, put `--` before it: `axp98 --cores 1 -- -GAME.EXE`.
 
+Messages appear in the terminal. Without a terminal, for example in a script that runs in the background, they appear in a
+window of `kdialog` or `zenity`, and axp98 waits until you close it.
+
+If a file is not for Alpha, axp98 says what it is and opens it with the program that your desktop has for such files, for
+example your own Wine. If there is none, nothing is started.
+
+To end all Alpha programs at once, also those that no longer answer, type this. Work that is not saved is lost:
+
+    WINEPREFIX=~/.local/share/axp98/alpha/prefix ~/.local/lib/axp98/wine/bin/wineserver -k
+
+## All options
+
+| Option | What it does | When you would use it |
+| --- | --- | --- |
+| `--cores N` | the program sees and uses only N processor cores. `all` takes back a smaller number | an old program stops or behaves strangely on a PC with many cores |
+| `--windows VERSION` | the Windows version that the program is told, see [Settings](#settings) | a program says that it needs another Windows |
+| `--display SYSTEM` | `wayland` or `x11` instead of the desktop's own system | a window looks or behaves wrongly |
+| `--share FOLDER` | the program also sees this folder; can be used more than once | you want to open a file that is not in the folder of the program |
+| `--own-library FILE` | the program uses this library of yours; it is copied and remembered | see [Your own libraries](#your-own-libraries) |
+| `--remember` | keeps the options of this start for this program | an option helps, and you do not want to type it again |
+| `--console WHERE` | `terminal`: a text program writes into the terminal; `window`: it gets a window of its own; `auto`: axp98 chooses | the choice of axp98 does not fit |
+| `--info` | shows what a file is; without a file, which Wine, display system and folders axp98 uses. Starts nothing | before the first start, or for a report |
+| `--dry-run` | shows what would be done and changes nothing | to see all settings of a program and the folders it can see |
+| `--prepare` | only makes the Windows folder, or brings it up to date | you want to wait now, and not at the first start |
+| `--reset-alpha` | begins with a new Windows folder. The old one is kept under another name | something in the Windows folder is broken |
+| `--save-report [FILE]` | saves the report about the last error, see [Reports](#reports) | you want to tell us about it |
+| `--debug CHANNELS` | shows messages of Wine, as in its variable `WINEDEBUG` | a developer asks for it |
+| `--jit MODE` | **has no effect yet**: there is no translator, and nothing reads this value | - |
+| `--version`, `--help` | show the version, or a short help, and stop | |
+
 ## What a program can see
 
 - **Drive C:** is a folder that belongs to axp98 alone.
@@ -29,8 +59,9 @@ the name of a program begins with `-`, put `--` before it: `axp98 --cores 1 -- -
 There is no drive for the whole disk and no link to your documents. If a program lies directly in your home folder, axp98
 asks first, because the program would see everything there.
 
-**This is no protection against harmful programs.** It keeps old programs away from your files by accident. A program that
-knows Wine can still reach every file that you can reach. Start only programs that you trust. Two more limits:
+**This is no protection against harmful programs.** It only prevents that an old program changes your other files by
+accident. A program that knows Wine can still reach every file that you can reach, and every program can use the network.
+Start only programs that you trust. Two more limits:
 
 - Alpha programs that run at the same time share drive C: and can see each other's folders.
 - A letter stays in the list of drives until all Alpha programs are closed. Its folder can no longer be opened.
@@ -59,7 +90,7 @@ share = /home/me/letters
 | Name | Values | Meaning |
 | --- | --- | --- |
 | `cores` | `all` (default) or a number | processor cores that the program sees and uses |
-| `jit` | `on`, `off`, `verify`, `guard` | how Alpha code is translated, for finding errors. Not set: the engine decides |
+| `jit` | `on`, `off`, `verify`, `guard` | how Alpha code is translated. **Without effect today**: the engine has no translator yet |
 | `windows` | `win2000` (default), `nt40`, `nt351`, `wine` | the Windows version that the program is told. `wine` leaves it to Wine |
 | `display` | `auto` (default), `wayland`, `x11` | `auto` is the desktop's own system |
 | `share` | folders, one on each line | folders that the program may see |
@@ -67,6 +98,9 @@ share = /home/me/letters
 | `without` | names, one on each line | libraries beside the program that are for another processor; the one of axp98 is used |
 
 `display` is one value for all programs that run at the same time. It changes when the first one starts.
+
+`cores` can be larger than the number that your PC has. Then it changes nothing. How many processors a program is told is
+decided when the first one starts, and cannot change until all have ended. How many it may use counts for each program.
 
 ### Your own libraries
 
@@ -79,6 +113,20 @@ old disc has such a file beside the program, it is ignored. If you name one your
 `libraries`, axp98 tells you so and does not start the program. The full list is `ALWAYS_OURS` in
 `launcher/src/axp98/libs.py`. The name of your own library must not have a blank in it, nor one of `; , = * \ / : ? " < > |`.
 
+## Missing libraries
+
+Many programs need a library that is neither beside them nor in Wine, such as `mfc42u.dll`. axp98 finds that out before the
+start and names all of them. In a terminal it asks whether to start the program all the same.
+
+If the library came with the program, put it into the program's folder. Libraries of Windows are on your own disc of Windows
+NT or Windows 2000 for Alpha. `axpdlls` takes them from there; `install.py` has put it beside the launcher. The message shows
+the command, which looks like this. `DISC` is a folder, a disc or an image file of it:
+
+    ~/.local/lib/axp98/tools/axpdlls DISC --for PROGRAM.EXE
+
+The copies go to `C:\windows\alphadlls`, where all Alpha programs find them. A library that Wine has itself is never replaced.
+`axpdlls` needs `bsdtar` for an image file and `cabextract` for most compressed files.
+
 ## Folders
 
 | Folder | Content |
@@ -89,9 +137,13 @@ old disc has such a file beside the program, it is ignored. If you name one your
 | `~/.local/share/axp98/alpha/own/` | your own libraries, one folder for each program |
 | `~/.local/share/axp98/alpha/drives/` | which folder has which letter |
 | `~/.local/share/axp98/alpha/logs/` | the last messages of Wine, eight files at most |
+| `~/.local/share/axp98/alpha/last-error.txt` | the report about the last error, until you save it or the next one comes |
 | `~/.local/share/axp98/alpha/reports/` | saved error reports |
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are respected. axp98 never uses `~/.wine`, your Wine, your Proton or their settings.
+
+You can delete all of these folders when no Alpha program is running. What your programs have saved on drive C: is in
+`prefix/drive_c`; copy it first if you want to keep it.
 
 ## Reports
 
@@ -127,7 +179,7 @@ The launcher removes every variable that begins with `WINE`, `AXP98_` or `AXP_`,
 | `WINEDEBUG` | `-all,err+axp`, or the value of `--debug` | Wine |
 | `AXP98_CPUS` | `cores`; not set for `all` | `ntdll`, number of processors |
 | `AXP98_OWN_DLLS` | `C:\windows\axp98\own-` and 16 digits of the checksum; only with own libraries | `ntdll` of the Alpha side |
-| `AXP_JIT` | `jit`; not set by default | `wow64axp.dll` |
+| `AXP_JIT` | `jit`; not set by default | nothing yet; meant for `wow64axp.dll` |
 
 `cores` also sets the affinity of the program. Wine writes one field, `ActiveProcessorCount` in the memory page that all
 programs share, when the first program starts. It cannot differ between programs.
@@ -139,8 +191,8 @@ and is meant for tests.
 
 | Code | Meaning |
 | --- | --- |
-| `E0A80001` | the engine found an error of its own and ended the process |
-| `C00000E5` | the same, from `wow64axp.dll` as long as it does not use the new code |
+| `E0A80001` | the engine found an error of its own and ended the process. Planned; `wow64axp.dll` does not use it yet |
+| `C00000E5` | the same. This is what `wow64axp.dll` uses today |
 
 `wow64axp.dll` also writes a line with `defect in the CPU engine` and `at pc ADDRESS`. The launcher takes the address from it.
 

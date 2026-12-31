@@ -13,7 +13,7 @@
     "system": "{name} is part of Windows NT itself and cannot run alone.",
     "library": "{name} is a library, which means a part of other programs. Open the program that it belongs to.",
     "damaged": "{name} is damaged or not complete. Copy it again from its disc or archive.",
-    "missing-libraries": "{name} needs libraries that are missing: {libraries}.\n\nIf they came with the program, put them into its folder. If you have a disc of Windows NT or Windows 2000 for Alpha, the tool axpdlls can take them from there.",
+    "missing-libraries": "{name} needs libraries that are missing: {libraries}.\n\nIf they came with the program, put them into its folder. If you have a disc of Windows NT or Windows 2000 for Alpha, the tool axpdlls can take them from there. Type this in a terminal, with the disc or its image file in the place of DISC:\n{command}",
     "foreign-library": "{libraries} beside {name} is for another processor and cannot be used.\n\naxp98 has a library of its own with this name. The program can be tried with that.",
     "foreign-libraries": "{libraries} beside {name} are for another processor and cannot be used.\n\naxp98 has libraries of its own with these names. The program can be tried with them.",
 

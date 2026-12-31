@@ -8,9 +8,9 @@ usage: [PRIVATE_WORDS="WORD,WORD"] python3 docs/check_guide.py [--pc98run PATH]
 1. Every link inside the project leads somewhere, a chapter number in a link text is that of its target, and the
    list of contents matches the headings.
 2. Every glossary word in bold is in the glossary, which is in alphabetical order and has no unused words.
-3. Every command and option shown for pc98run is accepted by its --help, and every option of --help is in the
-   guide. This runs `pc98run --help` and nothing else. It is left out while pc98run/bin/pc98run is not in the tree;
-   --pc98run names a copy in another place.
+3. Every command and option shown for pc98run and axp98 is accepted by its --help, and every option of --help is in
+   the chapter about this command. This runs `pc98run --help` and `axp98 --help` and nothing else. --pc98run names a
+   copy of pc98run in another place.
 4. No private details: home folders, network addresses, serial numbers, other people's e-mail, and the names of this
    PC and its user. This also looks at CHANGELOG.md, CREDITS.md, the scripts, the drawings and the properties of the
    PDF (needs pdfinfo). A name that is an everyday word or shorter than 3 letters cannot be looked for, and the
@@ -40,6 +40,7 @@ CREDITS = os.path.join(ROOT, "CREDITS.md")
 CHANGELOG = os.path.join(ROOT, "CHANGELOG.md")
 MAIL = "eflanagin@pm.me"
 FENCE = re.compile(r"^```.*?^```\n", re.MULTILINE | re.DOTALL)
+OTHER_TOOLS = re.compile(r"^.*\b(?:axpdlls|desktop-run\.sh|install\.py)\b.*$", re.MULTILINE)  # not options of pc98run or axp98
 LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
 problems = []
 
@@ -120,7 +121,7 @@ def check_glossary(text):
     return len(words)
 
 
-# --------------------------------------------------------------- 3 pc98run
+# ------------------------------------------------------ 3 pc98run and axp98
 
 def options_of(program):
     """Read --help: every option, with its fixed choices, or True when it takes any value, or False when none."""
@@ -138,49 +139,49 @@ def options_of(program):
     return found
 
 
-def commands(text):
-    """Every pc98run command in the text, as a list of words."""
+def commands(text, tool, folder):
+    """Every command with this tool in the text, as a list of words."""
     lines = [line for block in FENCE.findall(text) for line in block.splitlines()[1:-1]]
     lines += re.findall(r"`([^`\n]+)`", FENCE.sub("", text))
     for line in lines:
-        match = re.match(r"(?:\$ )?(?:python3 )?(?:pc98run/bin/)?pc98run (.+)$", line)
+        match = re.match(r"(?:\$ )?(?:python3 )?(?:%s/)?%s (.+)$" % (re.escape(folder), tool), line)
         if match:
             try:
                 words = shlex.split(match.group(1))
             except ValueError:
                 problem(GUIDE, "cannot read the command '%s'" % line)
                 continue
-            if words[0].startswith("-") or line.startswith(("$ ", "pc98run/bin/")):
+            if words[0].startswith("-") or line.startswith(("$ ", folder + "/")):
                 yield line, words
 
 
-def check_pc98run(text, program):
+def check_command(text, program, tool, folder, number):
+    """The commands of one tool, and its options in the one chapter that describes only this tool."""
     known, count = options_of(program), 0
-    for line, words in commands(text):
+    for line, words in commands(text, tool, folder):
         count += 1
         for position, word in enumerate(words):
-            if not word.startswith("-"):
+            if word == "--" or not word.startswith("-"):
                 continue
             name, equals, value = word.partition("=")
             if name not in known:
-                problem(GUIDE, "pc98run has no option %s: %s" % (name, line))
+                problem(GUIDE, "%s has no option %s: %s" % (tool, name, line))
             elif known[name]:
                 value = value if equals else (words[position + 1:] or [""])[0]
                 if not value or (known[name] is not True and value not in known[name]):
-                    problem(GUIDE, "pc98run %s does not take '%s': %s" % (name, value, line))
-    # Chapter 6 describes only pc98run, so every option there has to be one of its options, with its choices
-    chapter = text[text.index("\n## 6. "):text.index("\n## 7. ")]
-    shown = set(re.findall(r"(?<![\w-])--[a-z][\w-]*", chapter))
+                    problem(GUIDE, "%s %s does not take '%s': %s" % (tool, name, value, line))
+    chapter = text[text.index("\n## %d. " % number):text.index("\n## %d. " % (number + 1))]
+    shown = set(re.findall(r"(?<![\w-])--[a-z][\w-]*", OTHER_TOOLS.sub("", chapter)))
     for name in sorted(shown - set(known)):
-        problem(GUIDE, "chapter 6 shows %s, which pc98run does not have" % name)
+        problem(GUIDE, "chapter %d shows %s, which %s does not have" % (number, name, tool))
     for name in sorted(option for option in known if option.startswith("--") and option not in shown):
-        problem(GUIDE, "chapter 6 does not explain the option %s of pc98run" % name)
+        problem(GUIDE, "chapter %d does not explain the option %s of %s" % (number, name, tool))
     for name, choices in known.items():
-        row = re.search(r"^\| `%s`.*$" % re.escape(name), chapter, re.MULTILINE)
+        row = re.search(r"^\| `%s[` ].*$" % re.escape(name), chapter, re.MULTILINE)
         if isinstance(choices, list) and row:
             for choice in choices:
                 if "`%s`" % choice not in row.group():
-                    problem(GUIDE, "chapter 6 does not name the choice '%s' of %s" % (choice, name))
+                    problem(GUIDE, "chapter %d does not name the choice '%s' of %s" % (number, choice, name))
     return count
 
 
@@ -261,12 +262,11 @@ def main():
         check_links(path)
     check_contents(guide)
     print("glossary: %d words" % check_glossary(guide))
-    if os.path.exists(program):
-        print("pc98run: %d commands checked" % check_pc98run(guide, program))
-    elif arguments:
+    if not os.path.exists(program):
         sys.exit("%s does not exist" % program)
-    else:
-        print("pc98run is not in the tree: its commands were not checked")
+    print("pc98run: %d commands checked" % check_command(guide, program, "pc98run", "pc98run/bin", 6))
+    launcher = os.path.join(ROOT, "alpha", "launcher", "bin", "axp98")
+    print("axp98: %d commands checked" % check_command(guide, launcher, "axp98", "$FOLDER/launcher/bin", 7))
     names, images = private_names(), os.path.join(HERE, "images")
     paths = [GUIDE, README, CREDITS, CHANGELOG] + [
         os.path.join(folder, name) for folder in (HERE, images) for name in sorted(os.listdir(folder))

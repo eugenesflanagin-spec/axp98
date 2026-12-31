@@ -2,7 +2,8 @@
 # desktop-run.sh [options] PROGRAM.EXE [arguments]: opens an Alpha program in the desktop session that is running now.
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 #
-# WITHOUT --yes IT ONLY SHOWS WHAT IT WOULD DO. It is meant for the first tries on a real desktop, before axp98 has a launcher.
+# WITHOUT --yes IT ONLY SHOWS WHAT IT WOULD DO. It is for tests of a build that is not installed, and closes the program in more
+# tightly than the launcher does. To use a program, take the command axp98 (alpha/docs/settings.md).
 #   --yes          really start the program; its window opens on your screen
 #   --write        let the program change its own folder. Without it the program can only read there
 #   --x11          use the X11 driver (through Xwayland in a Wayland session). Without it: Wayland if there is one

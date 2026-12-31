@@ -108,6 +108,19 @@ with tempfile.TemporaryDirectory(prefix='test-axpdlls-') as top:
     check('then nothing is missing', tool('--check', os.path.join(program, 'test.exe')).returncode == 0)
     check('no temporary files stay', not [name for name in os.listdir(target) if name.startswith('.')])
 
+    # without --prefix: WINEPREFIX, or else the Windows folder of the launcher
+    def bare(**variables):
+        return subprocess.run([sys.executable, TOOL, '--check', os.path.join(program, 'test.exe')], capture_output=True, text=True,
+                              env={'PATH': os.environ['PATH'], 'HOME': top, **variables})
+    result = bare()
+    check('no prefix at all: says how to make one', result.returncode == 2 and 'axp98 --prepare' in result.stderr)
+    data = os.path.join(top, '.local', 'share')
+    os.makedirs(os.path.join(data, 'axp98', 'alpha'))
+    os.symlink(prefix, os.path.join(data, 'axp98', 'alpha', 'prefix'))
+    check('the Windows folder of the launcher is found', bare().returncode == 0)
+    check('also at another place', bare(HOME='/nonexistent', XDG_DATA_HOME=data).returncode == 0)
+    check('WINEPREFIX counts more', 'not a Wine prefix' in bare(WINEPREFIX=disc).stderr)
+
     maker = shutil.which('gcab') or shutil.which('lcab')
     if maker and shutil.which('cabextract'):
         put('CABBED.DLL', image(version=(7, 0)), top)

@@ -10,6 +10,8 @@
 SOURCE is a folder, a mounted disc or an ISO image. Files that the disc stores in compressed form (.DL_, .CAB) are
 unpacked. The libraries go to drive_c/windows/alphadlls in the Wine prefix, where only Alpha programs look for them, and
 only after all other places. A library that Wine has itself is never replaced.
+
+The prefix is the Windows folder of the launcher axp98, unless --prefix or the variable WINEPREFIX names another one.
 """
 import argparse, os, re, shutil, struct, subprocess, sys, tempfile
 
@@ -279,11 +281,21 @@ def copy(prefix, source, names):
     return good
 
 
+def launcher_prefix():
+    """The Windows folder of the launcher, if it was made already (see alpha/docs/settings.md)."""
+    data = os.environ.get('XDG_DATA_HOME', '')
+    if not os.path.isabs(data):
+        data = os.path.join(os.path.expanduser('~'), '.local/share')
+    path = os.path.join(data, 'axp98', 'alpha', 'prefix')
+    return path if os.path.isdir(path) else None
+
+
 def main():
     parser = argparse.ArgumentParser(prog='axpdlls', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--prefix', default=os.environ.get('WINEPREFIX'), metavar='FOLDER',
-                        help='the Wine prefix (default: the variable WINEPREFIX)')
+    parser.add_argument('--prefix', metavar='FOLDER',
+                        default=os.environ.get('WINEPREFIX') or launcher_prefix(),
+                        help='the Wine prefix (default: the variable WINEPREFIX, or else that of the launcher axp98)')
     parser.add_argument('--for', dest='programs', action='append', default=[], metavar='PROGRAM',
                         help='copy what is missing for this program')
     parser.add_argument('--check', action='store_true', help='copy nothing, show what is missing for the programs')
@@ -293,7 +305,8 @@ def main():
 
     try:
         if not args.prefix:
-            raise Problem('name the Wine prefix with --prefix or the variable WINEPREFIX')
+            raise Problem('there is no Windows folder of axp98 yet. Make it with axp98 --prepare, or name another Wine '
+                          'prefix with --prefix')
         prefix = Prefix(args.prefix)
         if args.check:
             programs = args.programs + ([args.source] if args.source else []) + args.names

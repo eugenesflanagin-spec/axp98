@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 
 from . import __version__
+from .libs import disc_command
 from .ui import Stop, offer, tell
 
 # Exit codes of axp98 itself. A program can use them too.
@@ -204,7 +205,8 @@ def explain(info, end, reports, guest_told):
         if guest_told:                  # Wine showed a window of its own
             return
         if end.libraries:
-            tell("missing-libraries", name=info.name, libraries=end.libraries)
+            tell("missing-libraries", name=info.name, libraries=end.libraries,
+                 command=disc_command(info))
         else:
             tell("library-start", **values)
         return

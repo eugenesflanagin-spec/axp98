@@ -10,3 +10,5 @@ axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later
 - your home folder, and every folder that has it inside, such as `/home` or `/`, is refused.
 
 `./test_box.sh` checks these promises. The options are explained at the top of `box.sh`.
+
+The box is used by the [milestone checks](../accept/README.md). The [test sessions](../sessions/README.md) and the [tests of Wine](../wine/README.md) have boxes of their own, with private screens.

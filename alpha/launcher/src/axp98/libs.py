@@ -3,6 +3,7 @@
 """Which library comes from where, and which one is missing."""
 
 import os
+import shlex
 import shutil
 
 from . import peinfo
@@ -109,6 +110,14 @@ class Search:
             return peinfo.read(path)
         except OSError:
             return peinfo.File(path, peinfo.OTHER, "a file without access")
+
+
+def disc_command(program):
+    """What the user types to take missing libraries from a disc."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    tool = os.path.normpath(os.path.join(here, *[os.pardir] * 3, "tools",
+                                         "axpdlls"))
+    return "%s DISC --for %s" % (shlex.quote(tool), shlex.quote(program.path))
 
 
 def add_own(path, folder):

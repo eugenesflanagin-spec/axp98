@@ -36,7 +36,7 @@ def parser():
     p.add_argument("--cores", metavar="N", help="let the program see and use "
                    "only N processor cores (default: all)")
     p.add_argument("--jit", choices=settings.CHOICES["jit"],
-                   help="how Alpha code is translated")
+                   help="how Alpha code is translated; has no effect yet")
     p.add_argument("--windows", choices=settings.CHOICES["windows"],
                    help="the Windows version that the program is told")
     p.add_argument("--display", choices=settings.CHOICES["display"],
@@ -294,7 +294,8 @@ class Start:
         if found.missing:
             if not ui.offer("button-start", "missing-libraries",
                             name=self.info.name,
-                            libraries=", ".join(found.missing)):
+                            libraries=", ".join(found.missing),
+                            command=libs.disc_command(self.info)):
                 raise SystemExit(result.REFUSED)
         new = [name for name in found.foreign
                if name not in self.chosen.without]

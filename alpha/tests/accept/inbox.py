@@ -418,7 +418,7 @@ def m00():
     if os.path.exists('/work/axp98/alpha/include/axp_abi.h'):
         skip('m00.abi', 'the four tables of offsets are equal', 'axp_abi.h exists now, but this script has no check for it yet')
     else:
-        skip('m00.abi', 'axp_abi.h compiles for four targets with equal offsets', 'axp_abi.h is not in the judged commit (package WP3)')
+        skip('m00.abi', 'axp_abi.h compiles for four targets with equal offsets', 'axp_abi.h is not in the judged commit')
 
 
 def m03():
@@ -447,7 +447,7 @@ def m03():
               'exit code %s, output %r, imports %s, machine 0x%x' % (rc, out, dlls, machine(nt1)), ms)
     if PLANT == 'break-off':
         sys.exit(0)
-    skip('m03.registers', 'gp, FPCR, Psr, stack limits and TEB fields as fixed in I2', 'needs axp_abi.h and the program of package WP3')
+    skip('m03.registers', 'registers, stack limits and TEB fields at the start of a program', 'needs axp_abi.h, which does not exist yet, and a program for it')
     base = OWN + '/alpha/base.exe'
     if have('m03.moved', 'a DLL works at a changed address', base):
         used(base)
@@ -582,7 +582,7 @@ def m04():
         m = re.search(rb'architecture (\d+) level (\d+) processors (\d+) page size (\d+)', out)
         got = tuple(map(int, m.groups())) if m else None
         check('m04.sysinfo', 'GetSystemInfo: Alpha (2), level 21164, all processors of the PC, pages of 8 KB or 4 KB', bool(got) and got[:3] == (2, 21164, os.cpu_count()) and got[3] in (4096, 8192), got)
-    skip('m04.msvcrt', "Wine's msvcrt tests at -O0, -O2 and for i386 agree", 'the build has no tests of Wine (packages WP4 and WP7)')
+    skip('m04.msvcrt', "Wine's msvcrt tests at -O0, -O2 and for i386 agree", 'this build has no tests of Wine')
 
     # 6. times
     if os.path.exists(hello):
@@ -636,11 +636,11 @@ def m05():
         middle = lambda im: im.crop(((im.width - 132) // 2, 70, (im.width - 132) // 2 + 132, im.height))
         compare('m05.buttons', 'the buttons, in the middle of the window: equal to the i386 build', middle(a), middle(i), limit=0)
         check('m05.height', 'the same height as the i386 build', a.height == i.height, '%d and %d' % (a.height, i.height))
-    for part, why in (('own window with title, class and icon, both sessions', 'program of package WP8'),
-                      ('colour at five points, timer, key, mouse, resize, clipboard', 'program of package WP8'),
-                      ('German and Japanese keyboard layout', 'program of package WP8'),
-                      ('Wayland session', 'this build has no Wayland driver (package WP7)'),
-                      ("Wine's ntdll, kernel32 and user32 tests (gate G3)", 'this build has no tests of Wine')):
+    for part, why in (('own window with title, class and icon, both sessions', 'the test program for it does not exist yet'),
+                      ('colour at five points, timer, key, mouse, resize, clipboard', 'the test program for it does not exist yet'),
+                      ('German and Japanese keyboard layout', 'the test program for it does not exist yet'),
+                      ('Wayland session', 'this build has no Wayland driver; see alpha/tests/sessions'),
+                      ("Wine's ntdll, kernel32 and user32 tests", 'this build has no tests of Wine')):
         skip('m05.' + re.sub(r'\W+', '-', part.lower())[:24], part, why)
     w.close()
 
@@ -844,7 +844,7 @@ def m07():
         if p.end() is None:
             p.kill()
     w2k_winver(w)
-    skip('m07.wayland', 'the same in a Wayland session', 'this build has no Wayland driver (package WP7)')
+    skip('m07.wayland', 'the same in a Wayland session', 'this build has no Wayland driver; see alpha/tests/sessions')
     skip('m07.x11', 'the same in an X11 session of a desktop', 'only a private screen (Xvfb) with the window manager metacity')
     w.close()
 
@@ -961,9 +961,9 @@ def m08():
             check('m08.cmd.%s' % arch, 'original cmd with a script, %s: calculation, loop, condition, files, subroutine' % arch,
                   rc == 0 and text.split('\n') == ['n is 42', 'item one', 'item two', 'item three', 'right', 'to a file', 'copied', 'part hello', ''] and machine(exe) == (0x184 if arch == 'alpha' else 0x14c),
                   'exit code %s, output %r, %s' % (rc, text, w.err.strip()[:150]), ms)
-    for part, why in (('double-click, launcher, messages', 'packages WP9 and WP10'), ('printing, 200 % scaling, second monitor, sound, Japanese input', 'package WP7'),
+    for part, why in (('double-click, launcher, messages', 'not in this build; alpha/launcher/tests/real.sh tests the launcher, and nothing sets up a double-click yet'), ('printing, 200 % scaling, second monitor, sound, Japanese input', 'not in this build; for a part of it see alpha/tests/sessions'),
                       ("two Alpha programs at once, one beside the user's own Wine, update of a prefix", 'no check yet'),
-                      ("separation in the user's session", 'separation.py exists; the launcher that it has to watch does not (package WP9)')):
+                      ("separation in the user's session", 'separation.py can watch it, but nobody has run it with the launcher in a real session')):
         skip('m08.' + re.sub(r'\W+', '-', part.lower())[:20], part, why)
     w.close()
 
@@ -999,7 +999,7 @@ def m09():
         gain = {a: max(x[0] * x[1] / max(1, x[2]) for x in r) for a, r in runs.items()}
         value('speed-up by 8 threads, Alpha', round(gain['alpha'], 1))
         value('speed-up by 8 threads, i386', round(gain['i386'], 1))
-        skip('m09.cores', 'one thread per core reaches 80 % of the speed-up of i386', 'the program uses at most 8 threads; a longer test is needed (package WP3)')
+        skip('m09.cores', 'one thread per core reaches 80 % of the speed-up of i386', 'the program uses at most 8 threads; a longer test is needed')
     # the builder's tests for faults, C++ exceptions and the C runtime
     def counted(name, text, exe, want, *args, env=None, cwd=None):
         if not have('m09.' + name, text, exe):
@@ -1031,7 +1031,7 @@ def m09():
         w.stop()
         shutil.copy(CORE + '/msvcrt.dll', '/tmp/origcrt.dll')
         counted('crtcmp', "C runtime functions against the user's msvcrt, the builder's 2593 comparisons", T + 'crtcmp.exe', 2593, 'Z:\\tmp\\origcrt.dll')
-    skip('m09.rest', 'T3, T4, T7, T8, T10, T12, an original C++ program, T1 and T2 over all files', 'packages WP2, WP3 and WP5')
+    skip('m09.rest', 'an original C++ program, and more kinds of faults and threads', 'the test programs for it do not exist yet')
     w.close()
 
 

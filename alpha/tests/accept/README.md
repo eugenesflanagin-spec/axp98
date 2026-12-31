@@ -7,14 +7,19 @@ axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later
 ## Running it
 
 ```
+cd alpha/tests/accept
 export AXP98_JUDGE=/a/folder/with/10/GB       # sources, builds, results, pictures
-export AXP98_WINE_GIT=/path/to/patched/wine   # git tree; AXP98_WINE_REF names the commit
+export AXP98_WINE_GIT=/path/to/wine           # a git clone of Wine that has the version wine-12.0-rc3
 export AXP98_TOOLCHAIN=/path/to/alpha/compiler
 export AXP98_PROGRAMS=/path/to/unpacked/discs # your own Alpha programs, only read
-./prepare.sh                                  # exports the commits and builds, 15 to 60 minutes
+./prepare.sh                                  # exports the commits, applies the patches and builds, 15 to 60 minutes
 ./originals.sh DISC_IMAGE $AXP98_JUDGE/originals   # M7 and M8: programs from your own NT 4.0 disc, both processors
-./m03.sh                                      # any milestone; the result is $AXP98_JUDGE/results/m03.json
+./m03.sh                                      # first; then any other. The result is $AXP98_JUDGE/results/m03.json
 ```
+
+`AXP98_WINE_GIT` is the clone from step 3 of [the build](../../wine/README.md#3-get-wine-and-apply-the-patches), or a fresh one. It makes no difference whether the patches are applied in its files: `prepare.sh` takes the unchanged version out of its history and applies the patches of the axp98 commit that is judged. The compiler is that of step 2. `AXP98_REF` names another axp98 commit than the newest one. If you develop the patches in a git tree of Wine, `AXP98_WINE_REF` names the commit there that is judged instead.
+
+`DISC_IMAGE` is an image file of a Windows NT 4.0 disc with the folders `ALPHA` and `I386`.
 
 **Your own programs.** `AXP98_PROGRAMS` is a folder with the unpacked files of your discs for Alpha. The folders in it may have any name; the scripts find the programs themselves. Files that the disc has in compressed form (`.EX_`) must be expanded. What is not there is reported as skipped:
 

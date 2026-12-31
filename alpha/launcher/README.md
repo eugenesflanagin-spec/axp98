@@ -1,7 +1,8 @@
 # The launcher
 
 `axp98 PROGRAM.EXE` checks what the file is, prepares a Windows folder of its own, and starts the program in it. How to use
-it is in [../docs/settings.md](../docs/settings.md). This page is about the code.
+it is in [../docs/settings.md](../docs/settings.md). How to build and install it, together with its Wine, is in
+[../wine/README.md](../wine/README.md). This page is about the code.
 
 | Part | Task |
 | --- | --- |
@@ -18,14 +19,18 @@ it is in [../docs/settings.md](../docs/settings.md). This page is about the code
 | `axpcon/` | helper inside Wine: all 32 bits of the exit code, console window, new drive letters |
 
 It needs only Python 3 and its standard library (tested with 3.14). The helper is built with MinGW-w64: `axpcon/build.sh`.
+`alpha/wine/install.py` does that for you.
 
 ## Where it looks for its parts
 
-`bin/axp98` may be reached through a link. Beside the folder `launcher/` it expects `wine/`, or else `/usr/lib/axp98/wine`:
+`bin/axp98` may be reached through a link. Beside the folder `launcher/` it expects `wine/`, or else `/usr/lib/axp98/wine`.
+`alpha/wine/install.py BUILD FOLDER` makes such a folder from a finished build of Wine:
 
-    /usr/bin/axp98 -> /usr/lib/axp98/launcher/bin/axp98
-    /usr/lib/axp98/launcher/{bin,src,axpcon,messages.json}
-    /usr/lib/axp98/wine/{bin,lib,share}
+    FOLDER/launcher/{bin,src,axpcon,messages.json}
+    FOLDER/wine/{bin,lib,share}
+    FOLDER/tools/axpdlls
+
+The launcher in this folder of the repository finds no Wine, unless the variable `AXP98_WINE` names one.
 
 ## Messages in other languages
 
@@ -34,10 +39,21 @@ shown in English. Words in `{}` are filled in and must stay. The line `copyright
 
 ## Tests
 
-    python3 -m unittest discover alpha/launcher/tests
+    python3 -B -m unittest discover alpha/launcher/tests
 
 They use a stand-in for Wine and for the dialog programs and a home folder of their own. Nothing of the user is read or
-changed. `tests/guest/` has a small program for the Alpha side that tells what it can see. It is for tests with the real
-Wine and is built with `tests/guest/build.sh`.
+changed. `test_install.py` tests the two scripts in `alpha/wine` that patch and install Wine, also with stand-ins.
+
+`tests/real.sh` tests the launcher with the real Wine in a private session that nobody sees. It checks the first start,
+exit codes, messages, settings, what a program can see, windows, and `--own-library`. It uses `tests/guest/`, a small
+program for the Alpha side that tells what it can see. If you have the programs, it also opens `winmine.exe`, `notepad.exe`
+and `calc.exe` of your own Windows NT 4 for Alpha. The commands, with the names from [the Wine page](../wine/README.md):
+
+    export AXP98_DESKTOP=$WORK AXP98_TOOLS=$COMPILER AXP98_PROGRAMS=/path/to/your/programs
+    box=alpha/tests/sessions/box.sh s=/axp98/alpha/tests/sessions
+    alpha/wine/install.py $WORK/build $WORK/axp98
+    $box /axp98/alpha/launcher/tests/guest/build.sh src build run/probes
+    $box $s/session.sh x11 /axp98/alpha/launcher/tests/real.sh axp98 run/probes /orig
+    $box $s/session.sh wayland /axp98/alpha/launcher/tests/real.sh axp98 run/probes /orig
 
 axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.

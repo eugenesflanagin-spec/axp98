@@ -102,6 +102,77 @@ class AcceptTest(unittest.TestCase):
                 self.assertIn('with changes', json.load(f)['versions']['judge_commit'])
             subprocess.run(['git', '-C', repo, 'checkout', '-q', '--', '.'], env=env, check=True)
 
+    # --- prepare.sh: Wine from its own history, with the patches of the judged commit
+    def test_patches_are_applied_to_the_unchanged_wine(self):
+        env = dict(GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null', GIT_AUTHOR_NAME='x', GIT_AUTHOR_EMAIL='x@example.com',
+                   GIT_COMMITTER_NAME='x', GIT_COMMITTER_EMAIL='x@example.com', PATH=os.environ['PATH'])
+        wine, axp98, patches = self.tmp + '/wine', self.tmp + '/axp98', 'alpha/wine/patches/'
+
+        def write(repo, name, text):
+            os.makedirs(os.path.dirname(repo + '/' + name), exist_ok=True)
+            with open(repo + '/' + name, 'w') as f:
+                f.write(text)
+
+        def git(repo, *args):
+            return subprocess.run(['git', '-C', repo, *args], env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+        def commit(repo):
+            git(repo, 'add', '-A')
+            git(repo, 'commit', '-q', '-m', 'x')
+            return git(repo, 'rev-parse', 'HEAD')
+
+        def prepare(**more):
+            p = subprocess.run(['bash', HERE + '/prepare.sh', 'export'], capture_output=True, text=True,
+                               env=dict(self.env, AXP98_WINE_GIT=wine, AXP98_GIT=axp98, AXP98_TOOLCHAIN=self.tmp, **more))
+            return p.returncode, p.stdout + p.stderr
+
+        def source():
+            with open(self.judge + '/src/file') as f:
+                return f.read()
+
+        for name, text in (('VERSION', 'Wine version 1.0-rc1\n'), ('file', 'a\n'), ('configure.ac', 'AC_INIT([x], [1])\nAC_OUTPUT\n'),
+                           ('tools/make_requests', '1;\n')):
+            write(wine, name, text)
+        os.makedirs(axp98)
+        for repo in (wine, axp98):
+            git(repo, 'init', '-q')
+        first = commit(wine)
+        write(wine, 'file', 'b\n')                    # what the user did to his copy since then does not matter
+        changed = commit(wine)
+        shutil.copytree(HERE + '/../../wine', axp98 + '/alpha/wine', ignore=shutil.ignore_patterns('patches', '__pycache__'))
+        write(axp98, 'alpha/wine/WINE_VERSION', 'wine-1.0-rc1 %s\n' % first)
+        write(axp98, 'alpha/wine/series', 'one.patch\n')
+        write(axp98, patches + 'one.patch', '--- a/file\n+++ b/file\n@@ -1 +1 @@\n-a\n+patched\n')
+        commit(axp98)
+        code, text = prepare()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(source(), 'patched\n')
+        self.assertTrue(os.path.exists(self.judge + '/src/configure'))
+        # an old build is kept only as long as the patches are the same
+        os.makedirs(self.judge + '/build-wine')
+        self.assertEqual(prepare()[0], 0)
+        self.assertTrue(os.path.exists(self.judge + '/build-wine'))
+        write(axp98, patches + 'one.patch', '--- a/file\n+++ b/file\n@@ -1 +1 @@\n-a\n+better\n')
+        commit(axp98)
+        self.assertEqual(prepare()[0], 0)
+        self.assertEqual(source(), 'better\n')
+        self.assertFalse(os.path.exists(self.judge + '/build-wine'))
+        # a commit of a developer's own tree is taken as it is
+        self.assertEqual(prepare(AXP98_WINE_REF=changed)[0], 0)
+        self.assertEqual(source(), 'b\n')
+        # a patch that does not fit, and a Wine without this version
+        write(axp98, patches + 'one.patch', '--- a/file\n+++ b/file\n@@ -1 +1 @@\n-c\n+d\n')
+        commit(axp98)
+        code, text = prepare()
+        self.assertEqual(code, 1)
+        self.assertIn('log-patches', text)
+        self.assertFalse(os.path.exists(self.judge + '/WINE_COMMIT'))
+        write(axp98, 'alpha/wine/WINE_VERSION', 'wine-1.0-rc1 %s\n' % ('0' * 40))
+        commit(axp98)
+        code, text = prepare()
+        self.assertEqual(code, 1)
+        self.assertIn('does not have wine-1.0-rc1', text)
+
     # --- the user's discs: folders with any name
     def test_resource_kit_in_any_folder(self):
         self.disc('my discs/one/alpha/filebat/cat.exe', program(ALPHA))

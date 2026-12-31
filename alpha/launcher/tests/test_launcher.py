@@ -132,6 +132,20 @@ class Texts(unittest.TestCase):
         for code in (result.ENGINE_DEFECT, result.ENGINE_DEFECT_OLD):
             self.assertIn("| `%08X` |" % code, page)
 
+    def test_document_names_every_option_and_folder(self):
+        with open(os.path.join(SOURCE, "../docs/settings.md"),
+                  encoding="utf-8") as file:
+            page = file.read()
+        table = page.split("## All options")[1].split("\n## ")[0]
+        for action in cli.parser()._actions:
+            for option in action.option_strings:
+                if option != "-h":
+                    self.assertRegex(table, r"`%s[ `\[]" % option)
+        for name in ("alpha.ini", "programs/SHA256.ini", "alpha/prefix/",
+                     "alpha/own/", "alpha/drives/", "alpha/logs/",
+                     "alpha/reports/", "alpha/last-error.txt"):
+            self.assertIn(name, page)
+
     def test_every_file_names_its_owner_and_licence(self):
         found = []
         for folder, _, names in os.walk(SOURCE):
@@ -936,7 +950,9 @@ class Libraries(Scratch):
         self.assertEqual(done.returncode, 120)
         text = self.shown()[-1][4]
         self.assertIn("mfc42.dll, a.ocx, deep.dll", text)
-        self.assertIn("axpdlls", text)
+        # the whole command, ready to be copied
+        self.assertIn("%s/lib/axp98/tools/axpdlls DISC --for %s" % (
+            self.base, path), text)
         self.assertNotIn("kernel32", text)
         self.assertEqual(self.calls(".exe"), [])
         self.answer(0)              # "Start anyway"

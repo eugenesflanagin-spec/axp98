@@ -5,7 +5,9 @@
 # Steps, in this order when none is named: export configure make cpu tests engine
 # Settings (environment):
 #   AXP98_JUDGE       folder for sources and builds, about 4 GB (needed)
-#   AXP98_WINE_GIT    git tree of the patched Wine, AXP98_WINE_REF the commit (default axp98-alpha)
+#   AXP98_WINE_GIT    git tree of Wine, for example a clone of the version that alpha/wine/WINE_VERSION names (needed). The
+#                     patches in alpha/wine of the judged axp98 commit are applied to a copy of that version.
+#   AXP98_WINE_REF    only for people who develop the patches in a git tree of Wine: judge this commit as it is
 #   AXP98_GIT         git tree of axp98 (default: this one), AXP98_REF the commit (default HEAD)
 #   AXP98_TOOLCHAIN   the Alpha compiler
 #   AXP98_CAPPED      program that limits memory and time; AXP98_LOCK a lock file for heavy commands
@@ -21,19 +23,31 @@ heavy() { if [ -n "${AXP98_LOCK:-}" ]; then flock "$AXP98_LOCK" "$@"; else "$@";
 inbox() { "$box" --work "$J" "$@"; }
 
 step_export() {
-  : "${AXP98_WINE_GIT:?git tree of the patched Wine}"
-  local w a
-  w=$(git -C "$AXP98_WINE_GIT" rev-parse "${AXP98_WINE_REF:-axp98-alpha}^{commit}") || die "no such Wine commit"
+  : "${AXP98_WINE_GIT:?git tree of Wine}"
+  local w a tag number want
   a=$(git -C "$GIT" rev-parse "${AXP98_REF:-HEAD}^{commit}") || die "no such axp98 commit"
-  if [ "$(cat "$J/WINE_COMMIT" 2>/dev/null)" != "$w" ]; then
-    rm -rf "$J/src"; mkdir -p "$J/src"; git -C "$AXP98_WINE_GIT" archive "$w" | tar -x -C "$J/src" || die "export of Wine failed"
-    echo "$w" >| "$J/WINE_COMMIT"
-  fi
   if [ "$(cat "$J/AXP_COMMIT" 2>/dev/null)" != "$a" ]; then
     rm -rf "$J/axp98"; mkdir -p "$J/axp98"; git -C "$(git -C "$GIT" rev-parse --show-toplevel)" archive "$a" | tar -x -C "$J/axp98" || die "export of axp98 failed"
     echo "$a" >| "$J/AXP_COMMIT"
   fi
-  say "Wine $w, axp98 $a"
+  if [ -n "${AXP98_WINE_REF:-}" ]; then
+    w=$(git -C "$AXP98_WINE_GIT" rev-parse "$AXP98_WINE_REF^{commit}") || die "no such Wine commit"
+    want=$w
+  else
+    read -r tag number < "$J/axp98/alpha/wine/WINE_VERSION"
+    w=$(git -C "$AXP98_WINE_GIT" rev-parse "$number^{commit}") || die "$AXP98_WINE_GIT does not have $tag, commit $number"
+    # the second number stands for the contents of alpha/wine/patches in the judged commit
+    want="$w with the patches $(git -C "$GIT" rev-parse "$a:alpha/wine/patches")"
+  fi
+  if [ "$(cat "$J/WINE_COMMIT" 2>/dev/null)" != "$want" ]; then
+    # the build goes too: files from git carry old dates, so make would not see what has changed
+    rm -rf "$J/src" "$J/build-wine" "$J/WINE_COMMIT"; mkdir -p "$J/src"; git -C "$AXP98_WINE_GIT" archive "$w" | tar -x -C "$J/src" || die "export of Wine failed"
+    if [ "$want" != "$w" ]; then
+      inbox bash axp98/alpha/wine/apply.sh src >| "$J/log-patches" 2>&1 || die "the patches do not fit, see log-patches"
+    fi
+    echo "$want" >| "$J/WINE_COMMIT"
+  fi
+  say "Wine $want, axp98 $a"
 }
 
 step_configure() {
