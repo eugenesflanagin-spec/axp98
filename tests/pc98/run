@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
+"""Check one milestone of the PC-98 half: passed, failed or not judged for
+every line.
+
+    tests/pc98/run M0             all lines of M0
+    tests/pc98/run M0 --line 4    only line 4 (0: the checks of every milestone)
+    tests/pc98/run --list         all milestones
+
+Exit code: 0 every line passed, 1 a line failed, 77 no line failed but some
+are not judged, 2 wrong use.
+
+A line is made of parts, named in milestones.json. A test that was left out
+is never called passed. Parts with real titles are your own commands, in
+private.json in your private folder; README.md tells how. Every part is a
+separate program, one at a time. Name a program that limits the memory in
+AXP98_CAPPED, and it is put in front of each of them.
+"""
+
+import argparse
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.normpath(os.path.join(HERE, "..", ".."))
+PASSED, FAILED, NOT_JUDGED = "passed", "failed", "not judged"
+OPEN = 77                       # exit code for "not judged"
+SECONDS = 900                   # for one part
+SCAN = "alpha/tests/accept/privacy_scan.py"
+GATE, STOP0, STOP1 = 14, 8, 11
+SAMPLE, SAMPLE_SHARE = 100, 0.6
+
+
+def together(states):
+    if FAILED in states:
+        return FAILED
+    return PASSED if states and set(states) == {PASSED} else NOT_JUDGED
+
+
+def last_line(text):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1][:200] if lines else "it said nothing"
+
+
+def start(command, folder=None, seconds=SECONDS):
+    """(exit code or None after the time limit, all that it said)"""
+    command = shlex.split(os.environ.get("AXP98_CAPPED", "")) + command
+    with subprocess.Popen(
+            command, cwd=folder or TOP, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            start_new_session=True) as process:
+        try:
+            said = process.communicate(timeout=seconds)[0]
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            return None, ""
+        except BaseException:               # Ctrl+C: end it, too
+            os.killpg(process.pid, signal.SIGKILL)
+            raise
+    return process.returncode, said.decode("utf-8", "replace")
+
+
+def result(code, said):
+    """What an exit code means: 0, 77 or anything else."""
+    if code is None:
+        return FAILED, "stopped after %d seconds" % SECONDS
+    return {0: PASSED, OPEN: NOT_JUDGED}.get(code, FAILED), last_line(said)
+
+
+# ------------------------------------------------------------------- parts
+def python_tests(folder, names):
+    where = os.path.join(TOP, folder)
+    missing = [name for name in names if not os.path.isfile(
+        os.path.join(where, name.partition(".")[0] + ".py"))]
+    if missing:
+        return NOT_JUDGED, "%s is not there yet" % ", ".join(
+            "%s/%s.py" % (folder, name.partition(".")[0]) for name in missing)
+    code, said = start([sys.executable, "-B", "-m", "unittest", *names],
+                       where)
+    if code is None:
+        return result(code, said)
+    ran = re.search(r"^Ran (\d+) tests?", said, re.M)
+    count = int(ran.group(1)) if ran else 0
+    if code and count:
+        return FAILED, "%d tests: %s" % (count, last_line(
+            said[said.rfind("\nFAILED"):]))
+    if not count:
+        return FAILED, "no test ran: " + last_line(said)
+    left_out = re.search(r"^OK \(.*?skipped=(\d+)", said, re.M)
+    if left_out:
+        return NOT_JUDGED, "%d tests, %s of them left out" % (
+            count, left_out.group(1))
+    return PASSED, "%d tests" % count
+
+
+def rust_tests(folder, packages):
+    where = os.path.join(TOP, folder)
+    rust = os.path.join(TOP, "pc98", "tools", "private-rust.sh")
+    if not os.path.isfile(os.path.join(where, "Cargo.toml")):
+        return NOT_JUDGED, "%s/Cargo.toml is not there yet" % folder
+    if start([rust, "run", "cargo", "--version"])[0] != 0:
+        return NOT_JUDGED, "the private Rust is not installed " \
+            "(pc98/tools/private-rust.sh install)"
+    chosen = [word for name in packages for word in ("-p", name)]
+    code, said = start([rust, "run", "cargo", "test", "--offline", "--locked",
+                        *(chosen or ["--workspace"])], where)
+    if code is None:
+        return result(code, said)
+    found = re.findall(
+        r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored",
+        said, re.M)
+    good, bad, ignored = (sum(int(row[n]) for row in found)
+                          for n in range(3))
+    if code:
+        return FAILED, "%d passed, %d failed: %s" % (good, bad,
+                                                     last_line(said))
+    if not good:
+        return FAILED, "no test ran"
+    if ignored:
+        return NOT_JUDGED, "%d tests, %d more left out" % (good, ignored)
+    return PASSED, "%d tests" % good
+
+
+def _judge():
+    """The judge needs numpy and Pillow; other parts do not."""
+    sys.path.insert(0, os.path.join(HERE, "judge"))
+    sys.path.insert(0, os.path.join(HERE, "yardstick"))
+    sys.dont_write_bytecode = True
+    import judge
+    return judge
+
+
+def private(store):
+    """private.json: which titles, which results, which commands."""
+    found = store.read(os.path.join(store.folder(), "private.json"), {})
+    if found and found.get("format") != 1:
+        raise store.StoreError("private.json has no \"format\": 1")
+    return found
+
+
+def private_command(name):
+    judge = _judge()
+    command = private(judge.store).get("commands", {}).get(name)
+    if not command:
+        return NOT_JUDGED, "needs your own titles: no command %s in " \
+            "private.json" % name
+    return result(*start(command, judge.store.folder()))
+
+
+def _lines(judge, word="results"):
+    """The yardstick's lines, judged now with the pictures that are approved.
+    Judging again means that a line can never claim more than that."""
+    known = private(judge.store)
+    areas = {name: tuple(area) for name, area in
+             known.get("areas", {}).items()}
+    approved = judge.store.approved()
+    lines = []
+    for path in known.get(word, ()):
+        path = os.path.join(judge.store.folder(), path)
+        lines += judge.judge_lines(judge.read_lines(path),
+                                   os.path.dirname(path), areas, "L3",
+                                   approved)
+    return known, lines
+
+
+def _gate(judge):
+    known, lines = _lines(judge)
+    gate = known.get("gate", [])
+    if len(set(gate)) != GATE:
+        return None, None, "private.json has to name the %d gate titles " \
+            "(it names %d)" % (GATE, len(set(gate)))
+    return gate, [line for line in lines if line["title"] in gate], ""
+
+
+def own_sixty(judge):
+    found = judge.store.sixty()
+    return found["state"], found["reason"]
+
+
+def own_gate_v1(judge):
+    gate, lines, problem = _gate(judge)
+    if problem:
+        return NOT_JUDGED, problem
+    have = {line["title"] for line in lines if line["side"] == "v1"}
+    missing = sorted(set(gate) - have)
+    if missing:
+        return FAILED, "no line for %d titles: %s" % (len(missing),
+                                                      ", ".join(missing))
+    return PASSED, "%d titles" % len(gate)
+
+
+def own_stop0(judge):
+    gate, lines, problem = _gate(judge)
+    if problem:
+        return NOT_JUDGED, problem
+    # The judge itself comes first. Before that no number counts.
+    if judge.store.sixty()["state"] != PASSED:
+        return NOT_JUDGED, "the judge has not passed its own test (M0 line 4)"
+    states = {title: set() for title in gate}
+    for line in lines:
+        if line["side"] == "neetan":
+            states[line["title"]].add(line["levels"]["L3"])
+    reached = sum(PASSED in found for found in states.values())
+    open_ = sum(not found or PASSED not in found and NOT_JUDGED in found
+                for found in states.values())
+    text = "%d of %d titles, %d not judged" % (reached, GATE, open_)
+    if reached >= STOP0:
+        return PASSED, text
+    return (FAILED if reached + open_ < STOP0 else NOT_JUDGED), text
+
+
+def own_stop1(judge):
+    gate, lines, problem = _gate(judge)
+    if problem:
+        return NOT_JUDGED, problem
+    if judge.store.sixty()["state"] != PASSED:
+        return NOT_JUDGED, "the judge has not passed its own test (M0 line 4)"
+    found = judge.levels.compare_engines(lines, "own", "v1")
+    states = [found.get(title, (NOT_JUDGED, ""))[0] for title in gate]
+    good, open_ = states.count(PASSED), states.count(NOT_JUDGED)
+    text = "%d of %d titles not below version 1, %d not judged" % (
+        good, GATE, open_)
+    if good >= STOP1:
+        return PASSED, text
+    return (FAILED if good + open_ < STOP1 else NOT_JUDGED), text
+
+
+def own_sample(judge):
+    if judge.store.sixty()["state"] != PASSED:
+        return NOT_JUDGED, "the judge has not passed its own test (M0 line 4)"
+    _, lines = _lines(judge, "sample")
+    titles = {line["title"] for line in lines}
+    if len(titles) != SAMPLE:
+        return NOT_JUDGED, "the sample needs %d titles, private.json leads " \
+            "to %d" % (SAMPLE, len(titles))
+    best = {}
+    for line in lines:
+        best.setdefault((line["title"], line["side"]), set()).add(
+            line["levels"]["L3"])
+    unclear = sum(PASSED not in best.get((title, side), {NOT_JUDGED}) and
+                  NOT_JUDGED in best.get((title, side), {NOT_JUDGED})
+                  for title in titles for side in ("v1", "own"))
+    reached = [t for t in titles if PASSED in best.get((t, "v1"), ())]
+    both = sum(PASSED in best.get((title, "own"), ()) for title in reached)
+    if unclear or not reached:
+        return NOT_JUDGED, "%d runs are not judged" % unclear
+    return (PASSED if both >= SAMPLE_SHARE * len(reached) else FAILED,
+            "%d of the %d title screens of version 1" % (both, len(reached)))
+
+
+OWN = {"sixty": own_sixty, "gate_v1": own_gate_v1, "stop0": own_stop0,
+       "stop1": own_stop1, "sample": own_sample}
+
+
+def run_part(part):
+    if "later" in part:
+        return NOT_JUDGED, part["later"]
+    if "needs" in part and not os.path.exists(os.path.join(TOP,
+                                                           part["needs"])):
+        return NOT_JUDGED, "%s is not there yet" % part["needs"]
+    if "tests" in part:
+        return python_tests(part["tests"], part["names"])
+    if "cargo" in part:
+        return rust_tests(part["cargo"], part["packages"])
+    if "command" in part:
+        return result(*start([word.replace("{python}", sys.executable)
+                              for word in part["command"]]))
+    if "private" in part:
+        return private_command(part["private"])
+    judge = _judge()
+    return OWN[part["own"]](judge)
+
+
+# ------------------------------------------- the checks of every milestone
+def clean():
+    script = os.path.join(HERE, "ci", "clean.py")
+    states = [result(*start([sys.executable, "-B", script]))]
+    if start(["git", "rev-parse", "--verify", "-q", "origin/main"])[0] == 0:
+        states.append(result(*start([sys.executable, "-B", script,
+                                     "--commits", "origin/main..HEAD"])))
+    else:
+        states.append((NOT_JUDGED, "there is no origin/main, so older "
+                       "commits were not read"))
+    state = together([state for state, _ in states])
+    return state, "; ".join(reason for one, reason in states
+                            if one == state or state == PASSED)
+
+
+def privacy():
+    """The scan of the Alpha half, which was made for both halves."""
+    script = os.environ.get("AXP98_PRIVACY_SCAN") or os.path.join(TOP, SCAN)
+    if not os.path.isfile(script):
+        return NOT_JUDGED, "there is no privacy scan: %s is not in this " \
+            "tree and AXP98_PRIVACY_SCAN names none" % SCAN
+    code, branch = start(["git", "branch", "--show-current"])
+    if code or not branch.strip():
+        return NOT_JUDGED, "no branch is checked out"
+    state, reason = result(*start([
+        sys.executable, "-B", os.path.abspath(script), "--repo", TOP,
+        "--titles-allowed", os.path.join(TOP, "pc98run", "README.md"),
+        *shlex.split(os.environ.get("AXP98_PRIVACY_OPTIONS", "")),
+        branch.strip()]))
+    return state, reason
+
+
+ALWAYS = {"text": "Nothing original, nothing private, no licence that does "
+          "not belong here", "parts": [
+              {"what": "original ROMs, NEC texts, licences", "run": clean},
+              {"what": "private things", "run": privacy}]}
+
+
+# ----------------------------------------------------------------- command
+def check(name, number, line, out=None):
+    states = []
+    print("%s.%d  %s" % (name, number, line["text"]), file=out, flush=True)
+    for part in line["parts"]:
+        try:
+            state, reason = part["run"]() if "run" in part else run_part(part)
+        except ImportError as error:
+            state, reason = NOT_JUDGED, "%s (needs numpy and Pillow)" % error
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            state, reason = FAILED, "%s: %s" % (type(error).__name__, error)
+        states.append(state)
+        print("      %-10s  %s: %s" % (state, part["what"], reason), file=out,
+              flush=True)
+    state = together(states)
+    print("  %s" % state.upper(), file=out, flush=True)
+    return state
+
+
+def main(arguments=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("milestone", nargs="?", metavar="Mn")
+    parser.add_argument("--line", type=int, action="append", metavar="N")
+    parser.add_argument("--list", action="store_true")
+    args = parser.parse_args(arguments)
+    with open(os.path.join(HERE, "milestones.json"),
+              encoding="utf-8") as source:
+        table = {name: entry for name, entry in json.load(source).items()
+                 if re.fullmatch(r"M\d+", name)}
+    if args.list:
+        for name, entry in table.items():
+            print("%s  %s" % (name, entry["name"]))
+            for number, line in enumerate(entry["lines"], 1):
+                print("    %d  %s" % (number, line["text"]))
+        return 0
+    if args.milestone not in table:
+        parser.error("name a milestone: " + ", ".join(table))
+    entry = table[args.milestone]
+    lines = dict(enumerate([ALWAYS, *entry["lines"]]))
+    chosen = args.line if args.line is not None else [*lines][1:] + [0]
+    if set(chosen) - set(lines):
+        parser.error("%s has the lines 0 to %d" % (args.milestone,
+                                                   max(lines)))
+    print("%s: %s" % (args.milestone, entry["name"]))
+    states = [check(args.milestone, number, lines[number])
+              for number in chosen]
+    print("%s: %d passed, %d failed, %d not judged" % (
+        args.milestone, *(states.count(state) for state in (
+            PASSED, FAILED, NOT_JUDGED))))
+    return {PASSED: 0, FAILED: 1, NOT_JUDGED: OPEN}[together(states)]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

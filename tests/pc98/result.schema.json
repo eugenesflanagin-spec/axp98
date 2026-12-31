@@ -1,0 +1,423 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eugenesflanagin-spec/axp98/raw/main/tests/pc98/result.schema.json",
+  "$comment": "axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.",
+  "title": "Result line, format 1 (interface I6)",
+  "description": "One run of one title in one engine: one line of JSON. The yardstick writes it, the judge fills in level, state, goal, levels, second and reasons. Unlike the files of pc98/contract, a value that nobody could find out is null here, so that every line has the same basic fields. Lines name programs and disks of a person: they are private, see tests/pc98/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "side",
+    "title",
+    "engine",
+    "version",
+    "program",
+    "settings",
+    "disks",
+    "emulated_seconds",
+    "seconds",
+    "ended",
+    "cause",
+    "pictures",
+    "last",
+    "checksum",
+    "level",
+    "state"
+  ],
+  "if": {
+    "properties": {
+      "side": {
+        "const": "v1"
+      }
+    },
+    "required": [
+      "side"
+    ]
+  },
+  "then": {
+    "required": [
+      "launcher"
+    ]
+  },
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "side": {
+      "description": "v1: pc98run with an installed emulator. neetan: the unchanged test runner of Neetan. own: our engine, pc98play.",
+      "enum": [
+        "v1",
+        "neetan",
+        "own"
+      ]
+    },
+    "title": {
+      "description": "The id of the title in the plan. Not its name.",
+      "type": "string",
+      "minLength": 1
+    },
+    "engine": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "version": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "program": {
+      "description": "SHA-256 of the engine's program file.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "launcher": {
+      "description": "Version of pc98run. Only for the side v1.",
+      "type": "string"
+    },
+    "settings": {
+      "description": "Side v1: the options of pc98run. The others: speed and machine.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "speed": {
+          "enum": [
+            "slow",
+            "normal",
+            "fast"
+          ]
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "disks": {
+      "description": "The disks in the machine, in order. The sum was taken before the run.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "sha256"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "emulated_seconds": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "ended": {
+      "description": "Exit code when the program ended by itself. null: it ran to the last event and was stopped by the test.",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "cause": {
+      "description": "Why a run ended early, or an empty text.",
+      "type": "string"
+    },
+    "pictures": {
+      "description": "Relative to the folder of this file, in the order of time.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "not": {
+          "pattern": "^/|(^|/)\\.\\.(/|$)"
+        }
+      }
+    },
+    "last": {
+      "anyOf": [
+        {
+          "description": "The last picture: colours, share of the points that differ from the background, and whether that counts as a picture.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "colours",
+            "share",
+            "draws"
+          ],
+          "properties": {
+            "colours": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "share": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "draws": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "checksum": {
+      "description": "SHA-256 of the points of the last picture.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "level": {
+      "description": "The highest passed level without a failed one below it. null: none, or not judged yet.",
+      "anyOf": [
+        {
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "L4",
+            "L5",
+            "L6",
+            "L7"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "state": {
+      "description": "Against the goal. Without a goal: not judged.",
+      "enum": [
+        "passed",
+        "failed",
+        "not judged"
+      ]
+    },
+    "goal": {
+      "description": "The level that this title should reach.",
+      "enum": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7"
+      ]
+    },
+    "levels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "properties": {
+        "L0": {
+          "$ref": "#/$defs/state"
+        },
+        "L1": {
+          "$ref": "#/$defs/state"
+        },
+        "L2": {
+          "$ref": "#/$defs/state"
+        },
+        "L3": {
+          "$ref": "#/$defs/state"
+        },
+        "L4": {
+          "$ref": "#/$defs/state"
+        },
+        "L5": {
+          "$ref": "#/$defs/state"
+        },
+        "L6": {
+          "$ref": "#/$defs/state"
+        },
+        "L7": {
+          "$ref": "#/$defs/state"
+        }
+      }
+    },
+    "second": {
+      "description": "Did the second approved picture appear? Used to compare two engines.",
+      "$ref": "#/$defs/state"
+    },
+    "reasons": {
+      "description": "One sentence for each level.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "L0": {
+          "type": "string"
+        },
+        "L1": {
+          "type": "string"
+        },
+        "L2": {
+          "type": "string"
+        },
+        "L3": {
+          "type": "string"
+        },
+        "L4": {
+          "type": "string"
+        },
+        "L5": {
+          "type": "string"
+        },
+        "L6": {
+          "type": "string"
+        },
+        "L7": {
+          "type": "string"
+        }
+      }
+    },
+    "proposed": {
+      "description": "What a program or an AI thinks. It never counts as a result.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "by",
+        "approved"
+      ],
+      "properties": {
+        "level": {
+          "anyOf": [
+            {
+              "enum": [
+                "L0",
+                "L1",
+                "L2",
+                "L3",
+                "L4",
+                "L5",
+                "L6",
+                "L7"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "by": {
+          "type": "string"
+        },
+        "approved": {
+          "const": false
+        }
+      }
+    }
+  },
+  "dependentRequired": {
+    "goal": [
+      "levels",
+      "reasons"
+    ],
+    "levels": [
+      "goal"
+    ]
+  },
+  "allOf": [
+    {
+      "$comment": "passed needs a goal that was judged",
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "passed",
+              "failed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "goal",
+          "levels"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "state": {
+      "enum": [
+        "passed",
+        "failed",
+        "not judged"
+      ]
+    }
+  }
+}
