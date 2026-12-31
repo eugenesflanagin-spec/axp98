@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "title": "example-adventure-0123456789ab",
+  "disks": [
+    {
+      "n": 1,
+      "file": "Disk 01 - Example (Disk A).d88",
+      "label": "Example (Disk A)",
+      "role": "system",
+      "source": "/path/of/games/Example (Disk A).d88",
+      "index": 0,
+      "container_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+      "sectors_sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+      "also": [{"source": "/path/of/other/Example (Disk A).d88", "index": 0}]
+    },
+    {
+      "n": 2,
+      "file": "Disk 02 - Example (Disk B).d88",
+      "label": "Example (Disk B)",
+      "role": "data",
+      "source": "/path/of/games/Example (Disk B).d88",
+      "index": 0,
+      "container_sha256": "",
+      "sectors_sha256": "",
+      "unsure_sha256": ["4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"]
+    },
+    {
+      "n": 3,
+      "file": "Disk 03 - User.hdm",
+      "label": "User",
+      "role": "blank",
+      "source": "/path/of/games/User.hdm",
+      "index": 0,
+      "container_sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+      "sectors_sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+      "in_place": true
+    }
+  ]
+}

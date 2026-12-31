@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "title": {"id": "example-puzzle-00112233aabb", "name": "Example Puzzle"},
+  "title_folder": "/path/of/titles/example-puzzle-00112233aabb",
+  "machine": {"model": "pc9801vx", "dos": "3.10", "boot": "dos"},
+  "folder": "/path/of/titles/example-puzzle-00112233aabb/drive_c",
+  "program": {"on": "folder", "path": "PUZZLE/Start.exe", "arguments": "/S -2"},
+  "input": {"keys": "character", "panel_key": "F12"}
+}

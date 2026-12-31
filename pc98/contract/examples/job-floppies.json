@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "title": {"id": "example-adventure-0123456789ab", "name": "Example Adventure"},
+  "title_folder": "/path/of/titles/example-adventure-0123456789ab",
+  "machine": {"model": "pc9801ra", "mhz": 20, "boot": "fdd1", "disk": "real", "date": "1993-04-01T12:00:00"},
+  "sound": {"board": "86+26k", "adpcm_ram": true, "volume": 80},
+  "floppies": [
+    {
+      "number": 1,
+      "file": "/path/of/titles/example-adventure-0123456789ab/media/Disk 01 - Example (Disk A).d88",
+      "label": "Example (Disk A)",
+      "drive": "fdd1"
+    },
+    {
+      "number": 2,
+      "file": "/path/of/titles/example-adventure-0123456789ab/media/Disk 02 - Example (Disk B).d88",
+      "label": "Example (Disk B)",
+      "protect": true,
+      "drive": "fdd2"
+    },
+    {
+      "number": 3,
+      "file": "/path/of/titles/example-adventure-0123456789ab/media/Disk 03 - \udc83\udc86\udc81[\udc83U.hdm",
+      "label": "ユーザーディスク"
+    }
+  ],
+  "window": {"scale": 2, "shape": "4:3", "smooth": true, "display": "x11", "drawing": "software", "language": "ja"},
+  "input": {"pad": "keys", "pad_keys": {"a": "space", "b": "esc", "dpup": "kp-8", "dpdown": "kp-2"}},
+  "cores": 1,
+  "roms": {
+    "font": "/path/of/font.bin",
+    "drums": "/path/of/drums.bin",
+    "pieces": ["/path/of/lio.json", "/path/of/sound.json"]
+  },
+  "control": {"socket": "/path/of/runtime/pc98play-1234/control", "pace": "steps"}
+}
