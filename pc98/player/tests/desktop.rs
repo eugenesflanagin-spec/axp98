@@ -172,8 +172,10 @@ fn what_is_on_the_screen() {
         assert_eq!(sha256::hex(&seen), machine.2, "{path}");
         // Every point is two points large.
         let large = part(&screen, corner, (1280, 800), 1);
-        assert!(large.chunks_exact(1280 * 4).enumerate().all(|(row, line)| {
-            line.chunks_exact(4)
+        assert!(large.as_chunks::<{ 1280 * 4 }>().0.iter().enumerate().all(|(row, line)| {
+            line.as_chunks::<4>()
+                .0
+                .iter()
                 .enumerate()
                 .all(|(column, point)| point == &seen[(row / 2 * 640 + column / 2) * 4..][..4])
         }));
