@@ -3,7 +3,8 @@
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 #
 # In the box: no home folder, no network, no graphics card, no sound, no session bus, no sight of other processes. The
-# computer is called axp98-test and the user axp98. Only the folders named here can be seen.
+# computer is called axp98-test and the user axp98. Only the folders named here can be seen. The home folder itself, or a
+# folder above it, is refused.
 #
 #   --work DIR        this folder is /work, writable (needed; or AXP98_WORK)
 #   --ro DIR:NAME     DIR of the PC is NAME in the box, read only (may be repeated)
@@ -20,10 +21,17 @@ self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=${AXP98_WORK:-} toolchain=${AXP98_TOOLCHAIN:-} programs=${AXP98_PROGRAMS:-} print=0
 binds=() envs=()
 die() { echo "box.sh: $*" >&2; exit 2; }
+homes=("$(realpath -m "${HOME:-/}")")
+h=$(getent passwd "$(id -u)" | cut -d: -f6); [ -n "$h" ] && homes+=("$(realpath -m "$h")")
+own() { # DIR: ends the script when a home folder is DIR or lies in it. HOME can be changed, so the user list counts, too
+  local d h; d=$(realpath "$1"); [ "$d" = / ] || d+=/
+  for h in "${homes[@]}"; do [[ $h/ != "$d"* ]] || die "'$1' has the home folder in it; name a folder of its own"; done
+}
 pair() { # DIR:NAME
   [[ $1 == *:/* ]] || die "'$1' is not DIR:NAME"
   local dir=${1%%:/*} name=/${1#*:/}
   [ -e "$dir" ] || die "there is no '$dir'"
+  own "$dir"
   binds+=("$2" "$(realpath "$dir")" "$name")
 }
 while [ $# -gt 0 ]; do
@@ -43,8 +51,7 @@ done
 [ $# -gt 0 ] || die "no command"
 [ -n "$work" ] && [ -d "$work" ] || die "--work must name a folder"
 command -v bwrap >/dev/null || die "bubblewrap (bwrap) is not installed"
-work=$(realpath "$work")
-[ "$work" != / ] && [ "$work" != "$(realpath "$HOME")" ] || die "--work must be a folder of its own, not the home folder"
+own "$work"; work=$(realpath "$work")
 
 box=(bwrap --unshare-all --die-with-parent --new-session --hostname axp98-test --uid 1000 --gid 1000
   --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/bin /sbin --symlink usr/lib /lib)
@@ -55,8 +62,8 @@ box+=(--ro-bind "$self/passwd" /etc/passwd --ro-bind "$self/group" /etc/group
   --proc /proc --dev /dev --tmpfs /tmp --tmpfs /var --tmpfs /home --dir /home/axp98 --dir /run
   --clearenv --setenv PATH /inst/bin:/usr/bin --setenv HOME /home/axp98 --setenv USER axp98 --setenv LOGNAME axp98
   --setenv LC_ALL C.UTF-8 --setenv TERM dumb --setenv TZ UTC)
-[ -n "$toolchain" ] && { [ -d "$toolchain" ] || die "there is no '$toolchain'"; box+=(--ro-bind "$(realpath "$toolchain")" /inst); }
-[ -n "$programs" ] && { [ -d "$programs" ] || die "there is no '$programs'"; box+=(--ro-bind "$(realpath "$programs")" /orig); }
+[ -n "$toolchain" ] && { [ -d "$toolchain" ] || die "there is no '$toolchain'"; own "$toolchain"; box+=(--ro-bind "$(realpath "$toolchain")" /inst); }
+[ -n "$programs" ] && { [ -d "$programs" ] || die "there is no '$programs'"; own "$programs"; box+=(--ro-bind "$(realpath "$programs")" /orig); }
 box+=(--bind "$work" /work ${binds[@]+"${binds[@]}"} ${envs[@]+"${envs[@]}"} --chdir /work)
 
 if [ $print = 1 ]; then printf '%q ' "${box[@]}" "$@"; echo; exit 0; fi
