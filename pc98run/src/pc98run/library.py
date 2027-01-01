@@ -100,7 +100,7 @@ def _pair(title, opened):
         return manifest.is_same(item, line) and not (
             item.counts and not manifest.is_at(item, line) and
             not os.path.isfile(title.path_of(line)) and
-            manifest.is_other_copy(item, line))
+            manifest.is_own(item, line) is False)
 
     def match(test):
         for number, item in enumerate(opened):
@@ -164,9 +164,9 @@ def compare(title, opened):
     if shared and not (left and new):
         if not left and not new:
             return Fit(title, SAME, pairs, is_own=any(
-                line.get("in_place") and manifest.is_at(item, line) and
-                not manifest.is_other_copy(item, line)
-                for item, line in shared))
+                line.get("in_place") and manifest.is_at(item, line)
+                for item, line in shared) and title.are_own(
+                    (opened[n], line) for n, line in pairs.items()))
         if any(siblings.are_versions(item.path, other.path, [
                 one.path for one in opened]) for item in new
                 for other in opened):
@@ -213,10 +213,14 @@ def _titles(notes, dry):
         folder = profiles.title_folder(title_id)
         try:
             found = manifest.load(title_id)
-            if not found and not any(
-                    os.path.lexists(os.path.join(folder, name))
-                    for name in ("drive_c", "overlay", "folder.json")):
-                found = manifest.from_old_folder(title_id, _profile(title_id))
+            if found:
+                found.settle_places(_profile(title_id))
+            elif not any(os.path.lexists(os.path.join(folder, name))
+                         for name in ("drive_c", "overlay", "folder.json")):
+                profile = _profile(title_id)
+                found = manifest.from_old_folder(title_id, profile)
+                if found:
+                    found.settle_places(profile)
                 if found and not dry and manifest.is_clear(found) and \
                         not os.path.lexists(os.path.join(folder,
                                                          manifest.NAME)):
@@ -463,22 +467,25 @@ def _take(fit, opened, notes):
                     line["same_place"] = True      # do not ask every time
                 pairs[number] = line
                 left = [other for other in left if other is not line]
+    are_own = title.are_own((opened[n], line) for n, line in pairs.items())
+    has_own = any(map(manifest.own_place, title.disks))
     for number, item in enumerate(opened):
         item.line = line = pairs.get(number)
         if line is None:
             _tell_about_user_disk(title, item, left, notes)
             continue
-        is_other = manifest.is_other_copy(item, line)
-        if is_other:
-            line["last"] = manifest.own_place(line)
         if not manifest.is_at(item, line):
             line.setdefault("also", []).append(
                 {"source": item.path, "index": item.index})
-        if line.get("also") and not is_other:
+        # The disks that a title saves into get a new place when it starts
+        # with them there, all of them together: see Run.prepare_disks().
+        if manifest.own_place(line):
+            line["last"] = manifest.own_place(line)
+        elif line.get("also") and (are_own or not has_own):
             line["last"] = item.path
         if item.counts and not manifest.is_same(item, line):
             if line.get("in_place"):      # it was changed after the last run
-                if not is_other:
+                if are_own:
                     line["in_place_sha256"] = item.sectors
                 continue
             line["sectors_sha256"] = item.sectors

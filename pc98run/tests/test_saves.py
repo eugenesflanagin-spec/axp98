@@ -10,6 +10,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -390,25 +391,37 @@ class SameTitle(Lists):
         self.assertEqual(self.folders(), [])
 
 
-class SecondCopies(Lists):
-    """A title saves into its own disks (--saves original), and there is a
-    second copy of them, such as an archive. Nothing is written into that."""
+class Played(Lists):
+    """Titles that save into the last disk that they get."""
 
     def setUp(self):
         super().setUp()
         self.number = 0
 
     def play(self, *arguments):
-        """Start; the title saves into the last disk that it got. Returns
-        (that disk, what it saved)."""
+        """Start. Returns (the last disk, what was saved in it)."""
         self.number += 1
         saved = b"SAVE %d" % self.number
-        self.install("xnp21kai", script='for f in "$@"; do :; done; '
-                     "/usr/bin/realpath \"$f\" > %s/last; printf '%s' | "
+        self.install("xnp21kai", script='for f in "$@"; do case "$f" in '
+                     '*.hdm|*.d88) /usr/bin/realpath "$f";; esac; done > '
+                     "%s/disks; printf '%s' | "
                      '/bin/dd conv=notrunc bs=1 seek=%d of="$f" 2>/dev/null'
                      % (self.base, saved.decode(), PLACE + 8 * self.number))
         self.said = self.unasked(*arguments)
-        return read(self.base + "/last").decode().strip(), saved
+        self.disks = read(self.base + "/disks").decode().splitlines()
+        return self.disks[-1], saved
+
+    def game(self, folder, second=None, name="us"):
+        """A game disk, and a second disk with this content: a user disk,
+        unless it has another name."""
+        return [self.file("%s/quest_%s.hdm" % (folder, name), data)
+                for name, data in (("d1", floppy("quest", True)),
+                                   (name, second)) if data]
+
+    def forget(self, *folders):
+        """Remove every title, and these folders of the user."""
+        for name in ("data", "config") + folders:
+            shutil.rmtree(os.path.join(self.base, name))
 
     def saves(self, path):
         """The numbers of the saves in a disk."""
@@ -417,6 +430,21 @@ class SecondCopies(Lists):
 
     def entry_of(self, title):
         return "axp98-pc98-" + title
+
+    def assertInPlace(self, disks, *arguments):
+        """This start uses exactly these disks of the user."""
+        self.play(*arguments)
+        self.assertEqual(self.disks, disks, self.said)
+
+    def assertPrivate(self, *arguments):
+        self.play(*arguments)
+        for path in self.disks:
+            self.assertIn("/media/", path, self.said)
+
+
+class SecondCopies(Played):
+    """A title saves into its own disks (--saves original), and there is a
+    second copy of them, such as an archive. Nothing is written into that."""
 
     def test_an_archive_stays_as_it_is(self):
         for number, (names, ending, starts) in enumerate((
@@ -521,27 +549,192 @@ class SecondCopies(Lists):
         self.assertEqual(self.title(own[0]), title)
         self.assertEqual(self.play(own[0])[0], own[0])
 
-    def test_lists_of_version_011(self):
-        """They do not say into which of two places the title saves."""
-        archive, own = (self.set(name, "1") for name in ("archive", "play"))
-        self.install("xnp21kai")
-        self.start("--saves", "original", "--remember", own[0])
-        title = self.title(own[0])
-        path = os.path.join(self.titles, title, "manifest.json")
+    def test_the_drive_is_away_and_one_disk_holds_the_saves(self):
+        """The others are like those in the archive. So all of them are
+        looked at together, and the title stays with its own disks."""
+        user = b.fat_floppy({"A": b"s" * 3000})
+        for number, (name, second, private) in enumerate((
+                ("d2", floppy("data"), True), ("d2", floppy("data"), False),
+                ("us", user, True), ("us", user, False),
+                ("us", bytes(1261568), False))):
+            with self.subTest(number):
+                place = str(number)
+                archive, own = (self.game(place + folder, second, name)
+                                for folder in ("/archive", "/play"))
+                before = [read(path) for path in archive]
+                if private:
+                    self.assertPrivate(own[0])
+                self.assertInPlace(own, "--saves", "original", "--remember",
+                                   own[0])
+                entry = self.entry_of(self.title(own[0]))
+                away, home = self.base + "/away" + place, \
+                    os.path.dirname(own[0])
+                os.rename(home, away)
+                for _ in range(2):
+                    self.assertPrivate(archive[0])
+                    self.assertEqual("another copy of" in self.said,
+                                     private or number != 1, self.said)
+                os.rename(away, home)
+                for words in ("--entry", entry), own[:1], ("--entry", entry):
+                    self.assertInPlace(own, *words)
+                self.assertEqual([read(path) for path in archive], before)
+                # the same disks at another place
+                os.rename(home, home + "-moved")
+                moved = [path.replace("/play/", "/play-moved/")
+                         for path in own]
+                self.assertInPlace(moved, moved[0])
+                self.assertInPlace(moved, "--entry", entry)
+                self.forget()
+
+    def test_the_drive_is_away_and_the_archive_is_a_part(self):
+        """The disk with the saves is not in it, so it shows nothing."""
+        own = self.game("play", b.fat_floppy({"A": b"s" * 3000}))
+        archive, = self.game("archive")
+        before = read(archive)
+        self.assertInPlace(own, "--saves", "original", "--remember", own[0])
+        entry = self.entry_of(self.title(own[0]))
+        os.rename(self.games + "/play", self.base + "/away")
+        self.assertPrivate(archive)
+        self.assertIn("may be another copy of", self.said)
+        os.rename(self.base + "/away", self.games + "/play")
+        self.assertInPlace(own, own[0])
+        self.assertInPlace(own, "--entry", entry)
+        self.assertEqual(read(archive), before)
+
+    def test_the_drive_is_away_and_the_backup_is_new(self):
+        """The backup holds all saves, so it could be the moved disks. While
+        nothing is saved into it, the title stays with its own disks."""
+        for names in "1", "12":
+            for words in ("--saves", "copy"), ("--add",):
+                with self.subTest(names=names, words=words):
+                    own = self.set("play", names)
+                    self.assertInPlace(own, "--saves", "original",
+                                       "--remember", own[0])
+                    entry = self.entry_of(self.title(own[0]))
+                    shutil.copytree(self.games + "/play",
+                                    self.games + "/backup")
+                    os.rename(self.games + "/play", self.base + "/away")
+                    backup = [path.replace("/play/", "/backup/")
+                              for path in own]
+                    before = [read(path) for path in backup]
+                    if words == ("--add",):
+                        self.unasked(*words, backup[0])
+                    else:
+                        self.assertPrivate(*words, backup[0])
+                    os.rename(self.base + "/away", self.games + "/play")
+                    self.assertInPlace(own, own[0])
+                    self.assertInPlace(own, "--entry", entry)
+                    self.assertEqual([read(path) for path in backup], before)
+                    self.forget("games/backup")
+
+    def test_a_second_copy_of_the_user_disk(self):
+        own, backup = (self.game(name, b.fat_floppy({"A": b"s" * 3000}))
+                       for name in ("play", "backup"))
+        before = read(backup[1])
+        self.assertInPlace(own, "--saves", "original", "--remember", own[0])
+        self.assertPrivate("--no-siblings", own[0], backup[1])
+        self.assertIn(backup[1] + " is another copy of", self.said)
+        self.assertEqual(read(backup[1]), before)
+        self.assertInPlace(own, own[0])
+
+    def test_the_entry_leaves_out_disks_of_the_private_copy(self):
+        """The user disk of the archive is not the one that is played."""
+        archive = self.game("archive", b.fat_floppy({"A": b"s" * 3000}))
+        own = self.game("play", b.fat_floppy({"B": b"o" * 3000}))
+        before = [read(path) for path in archive]
+        self.assertPrivate(archive[0])
+        self.assertInPlace(own, "--saves", "original", "--remember", own[0])
+        entry = self.entry_of(self.title(own[0]))
+        for _ in range(2):
+            self.assertInPlace(own, "--entry", entry)
+        self.assertEqual([read(path) for path in archive], before)
+
+    def test_all_disks_of_a_file_go_together(self):
+        """The user chooses the second copy. Only the first disk in the file
+        can be used, and the other one is in the same file all the same."""
+        data = b.d88(floppy("one", True)) + b.d88(floppy("two"))
+        archive, own = (self.file(name + "/two.d88", data)
+                        for name in ("archive", "play"))
+        self.assertPrivate(archive)
+        for path in own, archive:
+            self.assertInPlace([path], "--saves", "original", "--remember",
+                               path)
+            self.assertInPlace([path], path)
+            self.assertInPlace([path], "--entry",
+                               self.entry_of(self.title(path)))
+        self.assertPrivate(own)
+
+    def as_version_011(self, title):
+        """Its lists do not say into which of several places a title saves,
+        and the check sum is that of the last start."""
         found = self.manifest(title)
-        line = found["disks"][0]
-        for key in ("last", "in_place_sha256"):
-            line.pop(key, None)
-        with open(path, "w", encoding="utf-8") as out:
+        for line in found["disks"]:
+            line.pop("last", None)
+            line["sectors_sha256"] = line.pop(
+                "in_place_sha256", line["sectors_sha256"])
+        with open(os.path.join(self.titles, title, "manifest.json"), "w",
+                  encoding="utf-8") as out:
             json.dump(found, out)
-        self.assertNotEqual(self.title(archive[0]), title)
-        line["also"] = [{"source": archive[0], "index": 0}]
-        with open(path, "w", encoding="utf-8") as out:
-            json.dump(found, out)
-        self.assertEqual(self.play(archive[0])[0], archive[0])
-        before = read(own[0])
-        self.assertIn("/media/", self.play(own[0])[0])
-        self.assertEqual(read(own[0]), before)
+
+    def test_lists_of_version_011(self):
+        """It was the place where the title was opened last."""
+        for names in "1", "12":
+            for first in (), ("--saves", "copy"), ("--add",), None:
+                with self.subTest(names=names, first=first):
+                    archive, own = (self.set(name, names)
+                                    for name in ("archive", "play"))
+                    before = [read(path) for path in archive]
+                    self.assertPrivate(archive[0])
+                    self.assertInPlace(own, "--saves", "original",
+                                       "--remember", own[0])
+                    title = self.title(own[0])
+                    self.as_version_011(title)
+                    if first == ("--add",):
+                        self.unasked(*first, archive[0])
+                    elif first is not None:
+                        self.assertPrivate(*first, archive[0])
+                    for _ in range(2):
+                        self.assertInPlace(own, own[0])
+                        self.assertInPlace(own, "--entry",
+                                           self.entry_of(title))
+                    self.assertPrivate(archive[0])
+                    self.assertEqual([read(path) for path in archive], before)
+                    self.forget()
+
+    def test_a_list_of_version_011_after_a_start_with_a_private_copy(self):
+        """Then nothing but the profile tells that the title saves into its
+        disks. A backup of them was never opened before."""
+        for names in "1", "12":
+            with self.subTest(names):
+                own = self.set("play", names)
+                self.assertInPlace(own, "--saves", "original", "--remember",
+                                   own[0])
+                self.assertPrivate("--saves", "copy", own[0])
+                title = self.title(own[0])
+                self.as_version_011(title)
+                shutil.copytree(self.games + "/play", self.games + "/backup")
+                backup = [path.replace("/play/", "/backup/") for path in own]
+                before = [read(path) for path in backup]
+                self.assertPrivate(backup[0])
+                self.assertInPlace(own, own[0])
+                self.assertInPlace(own, "--entry", self.entry_of(title))
+                self.assertEqual([read(path) for path in backup], before)
+                self.forget("games/backup")
+
+    def test_a_list_of_version_011_and_a_part_of_the_disks(self):
+        """The profile still names the archive, which had more of them."""
+        archive, own = self.set("archive", "12"), self.set("play", "1")
+        before = [read(path) for path in archive]
+        self.assertPrivate(archive[0])
+        self.answer("Yes", "--saves", "original", "--remember", own[0])
+        self.assertInPlace(own, own[0])
+        title = self.title(own[0])
+        self.as_version_011(title)
+        self.assertPrivate(archive[0])
+        self.assertInPlace(own, own[0])
+        self.assertInPlace(own, "--entry", self.entry_of(title))
+        self.assertIn("does not save into " + archive[1], self.said)
+        self.assertEqual([read(path) for path in archive], before)
 
 
 class TwoTitles(Lists):
@@ -849,7 +1042,7 @@ class Asking(Lists):
         self.assertEqual(self.folders(), [self.old])
 
 
-class Version010(Lists):
+class Version010(Played):
     """Title folders that version 0.1.0 left behind, without a manifest."""
 
     def old(self, first, copies, name="saga", settings=""):
@@ -1170,6 +1363,30 @@ class Version010(Lists):
         self.unasked(disks[0])
         self.assertEqual(self.title(disks[0]), old)
         self.assertIn("SNDboard=02", self.plan(disks[0]))
+
+    def test_title_that_saves_into_a_second_copy(self):
+        """The private copy is of other files than those that it was opened
+        with last. Only the profile names them, and only the first."""
+        for name, second in (("d2", floppy("data")), (
+                "us", b.fat_floppy({"A": b"s" * 3000}))):
+            with self.subTest(name):
+                archive, own = (self.game(name + folder, second, name)
+                                for folder in ("/archive", "/play"))
+                before = [read(path) for path in archive]
+                old = self.full(archive, settings="saves = original\n",
+                                name="quest")
+                path = self.base + "/config/pc98run/titles/%s.ini" % old
+                text = read(path).decode().replace(archive[0], own[0])
+                with open(path, "w", encoding="utf-8") as out:
+                    out.write(text)
+                self.save(own[1])
+                for _ in range(2):
+                    self.assertInPlace(own, own[0])
+                    self.assertPrivate(archive[0])
+                    self.assertInPlace(own, "--entry", self.entry_of(old))
+                self.assertEqual(self.folders(), [old])
+                self.assertEqual([read(path) for path in archive], before)
+                self.forget()
 
     def test_several_disks_in_one_file(self):
         path = self.file("set.d88", b.d88(floppy("one", True)) +

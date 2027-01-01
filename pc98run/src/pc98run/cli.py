@@ -765,17 +765,23 @@ class Run:
     def opens_another_copy(self):
         """`saves = original` in the profile of a title means the disks that
         it saves into, and not every copy of them that is opened."""
-        if self.options.saves or self.common.get("saves") == "original":
+        if self.options.saves or self.common.get("saves") == "original" or \
+                not self.manifest:
             return False
-        for disk in self.opened:
-            if disk.counts and manifest.is_other_copy(disk, disk.line):
-                self.notes.append(
-                    "%s is another copy of a disk of this title, which saves "
-                    "into %s. So it is not changed, and the private copy is "
-                    "used. --saves original changes it" % (
-                        disk.path, manifest.own_place(disk.line)))
-                return True
-        return False
+        own = list(filter(None, map(manifest.own_place, self.manifest.disks)))
+        if not own or self.manifest.are_own(
+                (disk, disk.line) for disk in self.opened):
+            return False
+        sure = [disk for disk in self.opened
+                if manifest.is_own(disk, disk.line) is False]
+        disk = (sure or self.opened)[0]
+        self.notes.append(
+            "%s %s another copy of a disk of this title, which saves into %s. "
+            "So it is not changed, and the private copy is used. To let the "
+            "title save into it, start it once with --saves original" % (
+                disk.path, "is" if sure else "may be",
+                manifest.own_place(disk.line) or own[0]))
+        return True
 
     def prepare_disks(self, job, saves):
         if saves == "overlay":
@@ -808,11 +814,17 @@ class Run:
                 job.shapes.append(disk.shape)
             else:
                 job.floppies.append(item.target)
-            # Later starts find a disk that changes itself by its place.
+        # Later starts find a disk that changes itself by its place. All disks
+        # of a file have one, also those that --saves original does not use.
+        # --add starts nothing, so it does not show that they were moved.
+        are_own = self.manifest.are_own((disk, disk.line) for disk in opened)
+        moves = not self.options.add or self.options.saves
+        for disk in opened:
             if saves == "original":
-                disk.line.update(in_place=True, last=disk.path,
-                                 in_place_sha256=disk.sectors)
-            elif not manifest.is_other_copy(disk, disk.line):
+                if moves or not manifest.own_place(disk.line):
+                    disk.line.update(in_place=True, last=disk.path,
+                                     in_place_sha256=disk.sectors)
+            elif are_own:
                 disk.line.pop("in_place", None)
         self.add_disks(job)
         self.choose_drives(job)

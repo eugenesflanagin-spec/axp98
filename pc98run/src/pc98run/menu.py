@@ -151,6 +151,8 @@ def open_title(options):
         options.start = profile.get("menu_start", section=STATE) or None
     try:
         known = manifest.load(title_id)
+        if known:
+            known.settle_places(profile)
         kept = None if known and known.disks else \
             folders.load(title_id) or folders.Folder(title_id)
     except manifest.LaterVersion as error:
@@ -169,6 +171,8 @@ def _from_disks(name, known, reset, in_place):
                    key=lambda line: (line.get("role") == manifest.HARD_DISK,
                                      line["n"]))
     notes = []
+    if in_place and any(map(manifest.own_place, lines)):
+        lines = _own_disks(lines, notes)
     if in_place and any(map(manifest.counts, lines)):
         # A title starts without its user disk, and the user may have another.
         for line in [line for line in lines if not manifest.counts(line)]:
@@ -200,6 +204,22 @@ def _from_disks(name, known, reset, in_place):
     title = titles.Title(name, sources[0], known.title_id,
                          reports=[disk.report for disk in opened])
     return title, known, opened
+
+
+def _own_disks(lines, notes):
+    """Those that the title saves into, and others of it in the same folder.
+    A disk that was only opened elsewhere, as a private copy, is none."""
+    places = {os.path.dirname(manifest.own_place(line)) for line in lines
+              if manifest.own_place(line)}
+    found = []
+    for line in lines:
+        place = manifest.place_of(line, True)
+        if manifest.own_place(line) or os.path.dirname(place) in places:
+            found.append(line)
+        elif manifest.counts(line):
+            notes.append("the title does not save into %s, so it starts "
+                         "without this disk" % place)
+    return found
 
 
 def _from_folder(name, kept, profile, saves, reset):

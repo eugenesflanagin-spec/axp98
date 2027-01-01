@@ -176,39 +176,37 @@ def is_at(item, line):
                for place in [line] + line.get("also", []))
 
 
+def _places(line):
+    """Where the original was opened, in the order of the first time."""
+    return [line["source"]] + [place["source"]
+                               for place in line.get("also", [])]
+
+
 def place_of(line, only_last=False):
     """Where the original is: at the place where it was opened last, or at an
     older one. `only_last`: the title saves into it, see own_place(), and
     another copy of it does not have these saves."""
-    last = line.get("last", "")
-    places = [last, line["source"]] + [
-        place["source"] for place in reversed(line.get("also", []))]
+    last, (source, *also) = line.get("last", ""), _places(line)
+    places = [last, source] + also[::-1]
     return last if last and only_last else next(
         (path for path in places if path and os.path.isfile(path)),
         last or line["source"])
 
 
 def own_place(line):
-    """The disk of the user that the title saves into, or "". Version 0.1.1
-    did not note which of several places that was: one that is there."""
-    if not line.get("in_place") and not line.get("in_place_sha256"):
-        return ""
-    places = [line["last"]] if line.get("last") else [line["source"]] + [
-        place["source"] for place in line.get("also", [])]
-    return next(filter(os.path.isfile, places), places[0])
+    """The disk of the user that the title saves into, or ""."""
+    return (line.get("last") or line["source"]) if line.get(
+        "in_place") or line.get("in_place_sha256") else ""
 
 
-def is_other_copy(item, line):
-    """Does the title save into a disk of the user, and is this another copy
-    of that disk? A disk that was moved is none: it is not at its old place
-    any more, and it holds what the title has saved."""
-    own = own_place(line)
-    if not own or not line.get("last") and is_at(item, line):
-        return False
-    if os.path.isfile(own):
-        return not os.path.samefile(own, item.path)
-    return own != item.path and item.sectors == line["sectors_sha256"] != \
-        line.get("in_place_sha256", item.sectors)
+def is_own(item, line):
+    """Is this the disk of the user that the title saves into? It is at its
+    place, or it was moved and holds what the title has left in it. None: the
+    title saves into no disk here, or nobody knows what it has left."""
+    own, left = own_place(line), line.get("in_place_sha256")
+    if own and (own == item.path or os.path.isfile(own)):
+        return own == item.path or os.path.samefile(own, item.path)
+    return item.sectors == left if own and left else None
 
 
 def counts(line):
@@ -241,6 +239,45 @@ class Manifest:
     @property
     def disks(self):
         return self.data["disks"]
+
+    def settle_places(self, profile):
+        """Older versions did not note into which of several copies a title
+        saves. It is the one in the folder where it was opened last."""
+        lines = [line for line in self.disks if line["source"]]
+        own = [line for line in lines if line.get("in_place")]
+        if not profile or any(line.get("in_place_sha256") for line in lines) \
+                or any(line.get("last") for line in own) or \
+                not own and profile.get("saves") != "original":
+            return
+        folder = os.path.dirname(profile.get("source", section="title"))
+        if own and {line["source"] for line in own} != {
+                line["source"] for line in lines}:
+            # The last start had only a part of the disks, and the profile
+            # does not tell its place. It is the one that was new last.
+            folder = os.path.dirname(_places(own[0])[-1])
+        found = [(line, path) for line in lines for path in _places(line)
+                 if os.path.dirname(path) == folder]
+        for line in lines if found else ():
+            line.pop("in_place", None)
+        for line, path in found:
+            line.update(in_place=True, last=path)
+
+    def are_own(self, pairs):
+        """Are these the disks that the title saves into, as (disk, its
+        entry)? They were opened together, so one that is another copy decides
+        for all, and so does a doubt: nothing is written into any of them."""
+        pairs = [(item, line) for item, line in pairs if own_place(line)]
+        if not pairs or not all(is_own(item, line) for item, line in pairs):
+            return False
+        opened = [line for _, line in pairs]
+        gone = [line for line in self.disks if own_place(line) and
+                not os.path.isfile(own_place(line))]
+        moved = [line for line in opened if line in gone]
+        # One that the title has not changed is like every copy of it. Alone
+        # it does not show that the whole set was moved.
+        return not moved or all(line in opened for line in gone) or any(
+            line["in_place_sha256"] != line["sectors_sha256"]
+            for line in moved)
 
     def choose_for(self, disks):
         """Remember that this title was chosen for exactly these disks."""
@@ -558,6 +595,13 @@ def from_old_folder(title_id, profile):
         if not siblings.is_image_name(source) or os.path.isdir(source):
             return None
         record = {source: _stamp(source)}
+    elif profile and profile.get("saves") == "original" and \
+            siblings.is_image_name(source):
+        # It was opened there last, and no copies were made of these disks.
+        for path in [source] + [os.path.join(os.path.dirname(
+                source), os.path.basename(path)) for path in record]:
+            if path == source or os.path.isfile(path):
+                record.setdefault(path, None)
     now = _look_at_originals(record)
     stems, places = {}, {}
     for path in record:
