@@ -54,4 +54,5 @@ t oldnt.exe samss
 t oldnt.exe netstatus
 t oldnt31.exe placement old
 t oldnt.exe placement new
+t oldnt.exe services
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]

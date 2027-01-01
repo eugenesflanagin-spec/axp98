@@ -427,6 +427,34 @@ static void test_placement( const char *arg )
     DestroyWindow( window );
 }
 
+/* A program that asks with a small buffer gets the list in parts and goes on where the last part ended. */
+static void test_services( const char *arg )
+{
+    static char names[256][64];
+    static BYTE large[0x10000], small[0x224];
+    ENUM_SERVICE_STATUSA *status = (ENUM_SERVICE_STATUSA *)small;
+    SC_HANDLE manager = OpenSCManagerA( NULL, NULL, GENERIC_READ );
+    DWORD size, count, resume = 0, total = 0, got = 0, calls = 0, twice = 0, empty = 0, i, j;
+    BOOL ret;
+
+    ret = EnumServicesStatusA( manager, SERVICE_WIN32, SERVICE_STATE_ALL, (ENUM_SERVICE_STATUSA *)large, sizeof(large), &size, &total, &resume );
+    check( ret && total && !resume, "list of services with a large buffer: %lu services, goes on at %lu", total, resume );
+    do
+    {
+        memset( small, 0, sizeof(small) );
+        ret = EnumServicesStatusA( manager, SERVICE_WIN32, SERVICE_STATE_ALL, status, sizeof(small), &size, &count, &resume );
+        if (!ret && GetLastError() != ERROR_MORE_DATA) break;
+        for (i = 0; i < count; i++)
+        {
+            if (!status[i].lpServiceName) { empty++; continue; }
+            for (j = 0; j < got; j++) if (!strcmp( names[j], status[i].lpServiceName )) { twice++; break; }
+            if (j == got && got < ARRAY_SIZE(names)) lstrcpynA( names[got++], status[i].lpServiceName, sizeof(names[0]) );
+        }
+    } while (!ret && ++calls < 200);
+    check( ret && got == total && !twice && !empty, "with a small buffer: %lu of %lu services, %lu came again, %lu without a name", got, total, twice, empty );
+    CloseServiceHandle( manager );
+}
+
 static const struct
 {
     const char *name;
@@ -446,6 +474,7 @@ static const struct
     { "samss", test_samss },
     { "netstatus", test_netstatus },
     { "placement", test_placement },
+    { "services", test_services },
 };
 
 int main( int argc, char *argv[] )
