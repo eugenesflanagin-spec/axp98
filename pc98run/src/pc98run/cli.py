@@ -423,6 +423,8 @@ class Run:
                 plan = self.settle_for_player(job, engine)
             self.remember_title(engine, job)
             plan.write()
+            if self.manifest:            # a start that is refused before this
+                self.manifest.save()     # changes no list
         except BaseException as error:
             if self.work and not self.dry:
                 self.undo()
@@ -472,7 +474,8 @@ class Run:
             self.work.folder
         self.entry.settle(self.title, job)
         saves = self.setting("saves", "auto")
-        if saves == "original" and self.opens_another_copy():
+        if saves == "original" and self.manifest and \
+                not self.may_change_originals():
             saves = "copy"
         if self.options.reset_saves:
             self.reset()
@@ -762,26 +765,44 @@ class Run:
 
     # ---- working copies
 
-    def opens_another_copy(self):
-        """`saves = original` in the profile of a title means the disks that
-        it saves into, and not every copy of them that is opened."""
-        if self.options.saves or self.common.get("saves") == "original" or \
-                not self.manifest:
+    def may_change_originals(self):
+        """`saves = original` in the profile of a title means the files in
+        its list `own`. Only the user puts files there, all of one start:
+        with --saves original, or with a Yes in have_moved()."""
+        title, files = self.manifest, [
+            report.path for report in self.title.reports]
+        other = [path for path in files if not title.owns(path)]
+        if self.options.entry and not other:
+            return True                  # they come from this list
+        if profiles.wants_originals(self.options) or self.have_moved():
+            title.data["own"] = files
+        elif other:
+            self.notes.append((
+                "%s is not one of the disks that this title saves into: %s. "
+                "So" % (other[0], _first(title.own)) if title.own else
+                "pc98run does not know into which disks this title saves, so")
+                + " none of your disks is changed, and the private copy is "
+                "used. To let the title save into your disks, start them once "
+                "with --saves original")
             return False
-        own = list(filter(None, map(manifest.own_place, self.manifest.disks)))
-        if not own or self.manifest.are_own(
-                (disk, disk.line) for disk in self.opened):
-            return False
-        sure = [disk for disk in self.opened
-                if manifest.is_own(disk, disk.line) is False]
-        disk = (sure or self.opened)[0]
-        self.notes.append(
-            "%s %s another copy of a disk of this title, which saves into %s. "
-            "So it is not changed, and the private copy is used. To let the "
-            "title save into it, start it once with --saves original" % (
-                disk.path, "is" if sure else "may be",
-                manifest.own_place(disk.line) or own[0]))
         return True
+
+    def have_moved(self):
+        """Nothing of the list is left: then only the user knows whether these
+        are the same disks or a backup. --add starts nothing and does not
+        ask."""
+        own = self.manifest.own
+        if not own or self.options.add or any(map(os.path.isfile, own)):
+            return False
+        return self.answer(library.Question("moved", (
+            "The disks that this title saves into are not at their place: %s. "
+            "Have you moved them, and are the disks that you have opened now "
+            "the same ones? Another copy, such as a backup, is not the same."
+            % _first(own)), [
+                "No. They are not changed. The title uses its private copy, "
+                "which can hold older saves",
+                "Yes. From now on the title saves into the opened disks"],
+            can_wait=True)) == 1
 
     def prepare_disks(self, job, saves):
         if saves == "overlay":
@@ -816,17 +837,11 @@ class Run:
                 job.floppies.append(item.target)
         # Later starts find a disk that changes itself by its place. All disks
         # of a file have one, also those that --saves original does not use.
-        # --add starts nothing, so it does not show that they were moved.
-        are_own = self.manifest.are_own((disk, disk.line) for disk in opened)
-        moves = not self.options.add or self.options.saves
         for disk in opened:
             if saves == "original":
-                if moves or not manifest.own_place(disk.line):
-                    disk.line.update(in_place=True, last=disk.path,
-                                     in_place_sha256=disk.sectors)
-            elif are_own and disk.line.pop("in_place", None):
-                # Lists of version 0.1.1 have no other sign of its place.
-                disk.line.setdefault("in_place_sha256", disk.sectors)
+                disk.line.update(in_place=True, in_place_sha256=disk.sectors)
+            elif self.profile.get("saves") != "original":
+                disk.line.pop("in_place", None)
         self.add_disks(job)
         self.choose_drives(job)
         job.numbers = self.numbers
@@ -984,11 +999,9 @@ class Run:
                     if len(names) > 5 else ""))
 
     def remember_title(self, engine, job):
-        if self.manifest:
-            self.manifest.save()
-        elif self.fresh or not os.path.isdir(self.folder.copy):
-            self.folder.start_from(self.look)
         if self.folder:
+            if self.fresh or not os.path.isdir(self.folder.copy):
+                self.folder.start_from(self.look)
             self.folder.complete(self.look)
             self.folder.data["program"] = job.program
             self.folder.save()
@@ -1087,6 +1100,11 @@ class Run:
         else:
             ask.stop(text, not self.options.no_ask)
         return CANNOT if plan.explains and code == CANNOT else FAILED
+
+
+def _first(paths):
+    return paths[0] + (" and %d more" % (len(paths) - 1)
+                       if len(paths) > 1 else "")
 
 
 def _unlink_forms(stem):

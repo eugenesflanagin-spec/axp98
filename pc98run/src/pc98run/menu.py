@@ -151,8 +151,6 @@ def open_title(options):
         options.start = profile.get("menu_start", section=STATE) or None
     try:
         known = manifest.load(title_id)
-        if known:
-            known.settle_places(profile)
         kept = None if known and known.disks else \
             folders.load(title_id) or folders.Folder(title_id)
     except manifest.LaterVersion as error:
@@ -160,31 +158,24 @@ def open_title(options):
                                 "pc98run" % error) from None
     name = profile.get("name", section="title") or title_id
     if not kept:
-        return _from_disks(name, known, options.reset_saves,
-                           saves == "original")
+        return _from_disks(name, known, options, saves == "original")
     return _from_folder(name, kept, profile, saves,
                         options.reset_saves), kept, []
 
 
-def _from_disks(name, known, reset, in_place):
+def _from_disks(name, known, options, in_place):
+    """`in_place`: the title saves into files of the user. When nobody knows
+    into which, it starts from its private copy, see
+    Run.may_change_originals()."""
     lines = sorted((line for line in known.disks if not line.get("added")),
                    key=lambda line: (line.get("role") == manifest.HARD_DISK,
                                      line["n"]))
-    notes = []
-    if in_place and any(map(manifest.own_place, lines)):
-        lines = _own_disks(lines, notes)
-    if in_place and any(map(manifest.counts, lines)):
-        # A title starts without its user disk, and the user may have another.
-        for line in [line for line in lines if not manifest.counts(line)]:
-            place = manifest.place_of(line, True)
-            if not os.path.isfile(place):
-                lines.remove(line)
-                notes.append("%s is not there, so the title starts without "
-                             "this user disk" % place)
-    sources = list(dict.fromkeys(manifest.place_of(line, in_place)
-                                 for line in lines))
-    if reset or in_place or not all(os.path.isfile(known.path_of(line))
-                            for line in lines):
+    has_copies = all(os.path.isfile(known.path_of(line)) for line in lines)
+    in_place = in_place and bool(known.own or not has_copies or
+                                 profiles.wants_originals(options))
+    sources, notes = _own_disks(name, known, lines) if in_place else (
+        list(dict.fromkeys(map(manifest.place_of, lines))), [])
+    if options.reset_saves or in_place or not has_copies:
         _must_be_there(name, sources)
         title = titles.from_paths(sources, False)
         title.name = name
@@ -206,20 +197,29 @@ def _from_disks(name, known, reset, in_place):
     return title, known, opened
 
 
-def _own_disks(lines, notes):
-    """Those that the title saves into, and others of it in the same folder.
-    A disk that was only opened elsewhere, as a private copy, is none."""
-    places = {os.path.dirname(manifest.own_place(line)) for line in lines
-              if manifest.own_place(line)}
-    found = []
-    for line in lines:
-        place = manifest.place_of(line, True)
-        if manifest.own_place(line) or os.path.dirname(place) in places:
-            found.append(line)
-        elif manifest.counts(line):
-            notes.append("the title does not save into %s, so it starts "
-                         "without this disk" % place)
-    return found
+def _own_disks(name, known, lines):
+    """The files that the title saves into, and notes. It starts without a
+    disk for saves that is gone, and the user may have another."""
+    own = known.own or manifest.only_places(lines)
+    if not own:
+        raise titles.TitleError(
+            'pc98run does not know into which disks "%s" saves. Open these '
+            "disks themselves, once with --saves original" % name)
+    needed = {path for line in lines if manifest.counts(line)
+              for path in manifest.places(line)}
+    there = list(filter(os.path.isfile, own))
+    gone = [path for path in own if path not in there]
+    lost = [path for path in gone if path in needed or not there]
+    if lost:
+        raise titles.TitleError(
+            '"%s" saves into its own disks, and %s is not there. Connect its '
+            "drive, or open the disks once %s. Then the entry works again" % (
+                name, lost[0], "with --saves original" if there else
+                'at their new place and answer "Yes"'))
+    has_user_disk = any(path not in needed for path in there)
+    return there, [] if has_user_disk else [
+        "%s is not there, so the title starts without this user disk" % path
+        for path in gone]
 
 
 def _from_folder(name, kept, profile, saves, reset):

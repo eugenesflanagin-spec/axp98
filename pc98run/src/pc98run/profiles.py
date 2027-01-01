@@ -177,6 +177,12 @@ def common():
     return dict(parser.items("run")) if parser.has_section("run") else {}
 
 
+def wants_originals(options):
+    """Did the user choose --saves original for this start, or for all
+    titles?"""
+    return "original" in (options.saves, common().get("saves"))
+
+
 def _parser():
     parser = configparser.RawConfigParser(
         delimiters=("=",), comment_prefixes=("#", ";"), strict=False)

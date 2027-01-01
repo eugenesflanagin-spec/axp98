@@ -15,8 +15,8 @@ alone:
     each set has a disk that the other lacks          two titles
     only one set has two versions of one disk         two titles; ask when a
                                                       title has such saves
-    the title saves into its own disks, and these
-        are a second copy of them                     two titles
+    the title saves into these files                  this title, whatever
+                                                      they hold
 
 `find()` only reads. It returns what is to be done, or raises Question when a
 person has to decide. No save is ever joined with another or deleted.
@@ -56,7 +56,6 @@ class Fit:
     versions: tuple = ()                  # names of two versions of one disk,
     #                                       of which only one is open now
     for_now: bool = False                 # chosen, but not by the user
-    is_own: bool = False                  # the title saves into these disks
 
 
 @dataclass
@@ -94,14 +93,6 @@ def _pair(title, opened):
     the content may have changed."""
     pairs, left = {}, list(title.disks)
 
-    def is_same(item, line):
-        """A title without a private copy has nothing for a second copy of
-        its disks: only what it saves into the first one."""
-        return manifest.is_same(item, line) and not (
-            item.counts and not manifest.is_at(item, line) and
-            not os.path.isfile(title.path_of(line)) and
-            manifest.is_own(item, line) is False)
-
     def match(test):
         for number, item in enumerate(opened):
             for line in left if number not in pairs else ():
@@ -112,10 +103,10 @@ def _pair(title, opened):
 
     match(lambda item, line: manifest.is_same(item, line) and
           manifest.is_at(item, line))
-    match(lambda item, line: is_same(item, line) and
+    match(lambda item, line: manifest.is_same(item, line) and
           item.label == line.get("label"))
     # Two blank disks are equal, but they are not one disk.
-    match(lambda item, line: is_same(item, line) and
+    match(lambda item, line: manifest.is_same(item, line) and
           item.counts and manifest.counts(line))
     match(lambda item, line: manifest.is_at(item, line) and (
         line.get("in_place") or line.get("same_place") or
@@ -163,10 +154,7 @@ def compare(title, opened):
               (opened[n].counts or manifest.counts(line))]
     if shared and not (left and new):
         if not left and not new:
-            return Fit(title, SAME, pairs, is_own=any(
-                line.get("in_place") and manifest.is_at(item, line)
-                for item, line in shared) and title.are_own(
-                    (opened[n], line) for n, line in pairs.items()))
+            return Fit(title, SAME, pairs)
         if any(siblings.are_versions(item.path, other.path, [
                 one.path for one in opened]) for item in new
                 for other in opened):
@@ -213,14 +201,10 @@ def _titles(notes, dry):
         folder = profiles.title_folder(title_id)
         try:
             found = manifest.load(title_id)
-            if found:
-                found.settle_places(_profile(title_id))
-            elif not any(os.path.lexists(os.path.join(folder, name))
-                         for name in ("drive_c", "overlay", "folder.json")):
-                profile = _profile(title_id)
-                found = manifest.from_old_folder(title_id, profile)
-                if found:
-                    found.settle_places(profile)
+            if not found and not any(
+                    os.path.lexists(os.path.join(folder, name))
+                    for name in ("drive_c", "overlay", "folder.json")):
+                found = manifest.from_old_folder(title_id, _profile(title_id))
                 if found and not dry and manifest.is_clear(found) and \
                         not os.path.lexists(os.path.join(folder,
                                                          manifest.NAME)):
@@ -299,7 +283,6 @@ def _choose(fits, disks, answers, choose_again, notes):
     before = [fit for fit in sure if fit.title.chosen_for(disks)]
     if before:
         sure = [max(before, key=lambda fit: fit.title.chosen_for(disks))]
-    sure = [fit for fit in sure if fit.is_own] or sure
     if len(sure) > 1:
         # Version 0.1.0 could make several titles from one set of disks. And
         # two versions of a game share the disks that a patch left alone.
@@ -403,6 +386,10 @@ def find(name, opened, answers, choose_again=False, fresh=False, dry=False):
     notes, disks = [], _set_of(opened)
     fits = [fit for fit in (compare(title, opened)
                             for title in _titles(notes, dry)) if fit]
+    if not choose_again and not any(
+            fit.title.chosen_for(disks) for fit in fits):
+        fits = [fit for fit in fits if all(
+            fit.title.owns(item.path) for item in opened)] or fits
     chosen = _choose(fits, disks, answers, choose_again, notes)
     if chosen in (NEW, UNASKED):
         found = Found(manifest.Manifest(_new_id(name, opened)), True, notes)
@@ -467,8 +454,6 @@ def _take(fit, opened, notes):
                     line["same_place"] = True      # do not ask every time
                 pairs[number] = line
                 left = [other for other in left if other is not line]
-    are_own = title.are_own((opened[n], line) for n, line in pairs.items())
-    has_own = any(map(manifest.own_place, title.disks))
     for number, item in enumerate(opened):
         item.line = line = pairs.get(number)
         if line is None:
@@ -477,15 +462,11 @@ def _take(fit, opened, notes):
         if not manifest.is_at(item, line):
             line.setdefault("also", []).append(
                 {"source": item.path, "index": item.index})
-        # The disks that a title saves into get a new place when it starts
-        # with them there, all of them together: see Run.prepare_disks().
-        if manifest.own_place(line):
-            line["last"] = manifest.own_place(line)
-        elif line.get("also") and (are_own or not has_own):
+        if line.get("also"):
             line["last"] = item.path
         if item.counts and not manifest.is_same(item, line):
             if line.get("in_place"):      # it was changed after the last run
-                if are_own:
+                if title.owns(item.path) or not title.own:
                     line["in_place_sha256"] = item.sectors
                 continue
             line["sectors_sha256"] = item.sectors
@@ -495,10 +476,10 @@ def _take(fit, opened, notes):
 
 
 def _tell_about_user_disk(title, item, left, notes):
-    kept = [manifest.own_place(line) if line.get("in_place") else
-            title.path_of(line) for line in left if not item.counts and
-            not manifest.counts(line) and not line.get("added")]
-    kept = list(filter(os.path.isfile, kept))
+    kept = [path for line in left if not item.counts and
+            not manifest.counts(line) and not line.get("added")
+            for path in {*manifest.places(line)}.intersection(title.own) or
+            [title.path_of(line)] if os.path.isfile(path)]
     if kept:
         notes.append("%s is another user disk than before. The earlier one "
                      "is kept with its saves: %s" % (

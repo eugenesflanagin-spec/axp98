@@ -176,37 +176,31 @@ def is_at(item, line):
                for place in [line] + line.get("also", []))
 
 
-def _places(line):
+def places(line):
     """Where the original was opened, in the order of the first time."""
     return [line["source"]] + [place["source"]
                                for place in line.get("also", [])]
 
 
-def place_of(line, only_last=False):
+def place_of(line):
     """Where the original is: at the place where it was opened last, or at an
-    older one. `only_last`: the title saves into it, see own_place(), and
-    another copy of it does not have these saves."""
-    last, (source, *also) = line.get("last", ""), _places(line)
-    places = [last, source] + also[::-1]
-    return last if last and only_last else next(
-        (path for path in places if path and os.path.isfile(path)),
-        last or line["source"])
+    older one."""
+    first, *also = places(line)
+    last = line.get("last") or first
+    return next((path for path in [last, first] + also[::-1]
+                 if path and os.path.isfile(path)), last)
 
 
-def own_place(line):
-    """The disk of the user that the title saves into, or ""."""
-    return (line.get("last") or line["source"]) if line.get(
-        "in_place") or line.get("in_place_sha256") else ""
-
-
-def is_own(item, line):
-    """Is this the disk of the user that the title saves into? It is at its
-    place, or it was moved and holds what the title has left in it. None: the
-    title saves into no disk here, or nobody knows what it has left."""
-    own, left = own_place(line), line.get("in_place_sha256")
-    if own and (own == item.path or os.path.isfile(own)):
-        return own == item.path or os.path.samefile(own, item.path)
-    return item.sectors == left if own and left else None
+def only_places(lines):
+    """The files of these disks, or [] when nobody can know them: a disk was
+    opened at several places, or two entries may be one disk, which are two
+    disks for saves or two files of one name."""
+    found = {path: line for line in lines for path in places(line)}
+    names = {"" if line.get("role") in NOT_COUNTED else os.path.basename(path)
+             for path, line in found.items()}
+    is_clear = all(path and len(set(places(line))) == 1
+                   for path, line in found.items())
+    return list(found) if is_clear and len(names) == len(found) else []
 
 
 def counts(line):
@@ -233,49 +227,29 @@ class Manifest:
         self.title_id = title_id
         self.folder = profiles.title_folder(title_id)
         self.media = os.path.join(self.folder, "media")
-        self.data = data or {"format": FORMAT, "title": title_id, "disks": []}
+        self.data = data or {"format": FORMAT, "title": title_id, "own": [],
+                             "disks": []}
         self.is_old = data is None       # there is no good file yet
 
     @property
     def disks(self):
         return self.data["disks"]
 
-    def settle_places(self, profile):
-        """Older versions did not note into which of several copies a title
-        saves. It is the one in the folder where it was opened last."""
-        lines = [line for line in self.disks if line["source"]]
-        own = [line for line in lines if line.get("in_place")]
-        if not profile or any(line.get("in_place_sha256") for line in lines) \
-                or any(line.get("last") for line in own) or \
-                not own and profile.get("saves") != "original":
-            return
-        folder = os.path.dirname(profile.get("source", section="title"))
-        if own and {line["source"] for line in own} != {
-                line["source"] for line in lines}:
-            # The last start had only a part of the disks, and the profile
-            # does not tell its place. It is the one that was new last.
-            folder = os.path.dirname(_places(own[0])[-1])
-        found = [(line, path) for line in lines for path in _places(line)
-                 if os.path.dirname(path) == folder]
-        for line in lines if found else ():
-            line.pop("in_place", None)
-        for line, path in found:
-            line.update(in_place=True, last=path)
+    @property
+    def own(self):
+        """The files of the user that the title saves into, as the user has
+        said it for all of them together, see Run.may_change_originals().
+        What a file holds never decides whether it is one of them."""
+        return self.data["own"]
 
-    def are_own(self, pairs):
-        """Are these the disks that the title saves into, as (disk, its
-        entry)? They were opened together, so one that is another copy decides
-        for all, and so does a doubt: nothing is written into any of them."""
-        pairs = [(item, line) for item, line in pairs if own_place(line)]
-        if not pairs or not all(is_own(item, line) for item, line in pairs):
-            return False
-        opened = [line for _, line in pairs]
-        gone = [line for line in self.disks if own_place(line) and
-                not os.path.isfile(own_place(line))]
-        # When some of them were moved, all of them were. A part of the set
-        # may belong to an older copy, whose other disks are not the same.
-        return all(line in opened for line in gone) or not any(
-            line in gone for line in opened)
+    def owns(self, path):
+        return any(path == own or os.path.exists(own) and
+                   os.path.samefile(path, own) for own in self.own)
+
+    def settle_own(self):
+        """Versions 0.1.0 and 0.1.1 noted only which disks were changed."""
+        self.data["own"] = only_places(
+            [line for line in self.disks if line.get("in_place")])
 
     def choose_for(self, disks):
         """Remember that this title was chosen for exactly these disks."""
@@ -516,6 +490,7 @@ def _is_choice(one):
 def _is_good(data):
     if not isinstance(data, dict) or "disks" not in data or not (
             _is_list(data, "disks", _is_disk) and
+            _is_list(data, "own", _is_text) and
             _is_list(data, "not_asked", _is_text) and
             _is_list(data, "chosen_for", _is_choice)):
         return False
@@ -534,7 +509,12 @@ def load(title_id):
     if isinstance(data, dict) and isinstance(data.get("format"), int) and \
             data["format"] > FORMAT:
         raise LaterVersion(path)
-    return Manifest(title_id, data) if _is_good(data) else None
+    if not _is_good(data):
+        return None
+    found = Manifest(title_id, data)
+    if "own" not in data:
+        found.settle_own()
+    return found
 
 
 # --------------------------------------------- title folders of version 0.1.0
@@ -635,6 +615,10 @@ def from_old_folder(title_id, profile):
                 line["in_place"] = True
             found.disks.append(line)
     _number_old(found, now)
+    found.settle_own()
+    if not os.path.isfile(source) or not {
+            *siblings.find(source)}.issubset(found.own):
+        found.data["own"] = []           # there are more, or may be
     return found
 
 

@@ -147,12 +147,13 @@ class WithoutOurPlayer(Entries):
                 os.rename(places[-2], places[-1])
                 said = self.start("--entry", ident, code=4)
                 self.assertIn(places[-2] + " is not there", said)
-                self.assertIn("open the file once at its new place", said)
-                self.start(places[-1])
+                self.assertIn('at their new place and answer "Yes"', said)
+                with mock.patch.object(ask, "choose", return_value=1):
+                    self.assertEqual(self.run_cli(places[-1])[0], 0)
                 self.started()
                 self.start("--entry", ident)
                 self.assertIn("--class=" + ident, self.started())
-            # An older copy has no saves, so it does not step in.
+            # A copy does not step in.
             shutil.copy(places[-1], first)
             os.remove(places[-1])
             self.assertIn(places[-1] + " is not there",
@@ -229,17 +230,17 @@ class WithoutOurPlayer(Entries):
         game = self.file("a/quest.hdm", b.fat_floppy(DOS, b.LOADER))
         mine, yours = (self.file("a/%s.hdm" % name, bytes(1261568))
                        for name in ("mine", "yours"))
-        self.start("--saves", "original", "--remember", game, mine)
+        self.start("--saves", "original", "--remember", game, mine, yours)
         ident, _ = self.entry()
-        self.start(game, yours)
-        os.remove(mine)
-        self.started()
-        self.assertIn(mine + " is not there", self.start("--entry", ident))
-        words = self.started()
-        self.assertEqual([os.path.realpath(one) for one in words
-                          if one.endswith(".hdm")], [game, yours])
-        os.remove(yours)
-        self.start("--entry", ident)
+        for gone, left in (mine, [game, yours]), (yours, [game]):
+            os.remove(gone)
+            self.started()
+            said = self.start("--entry", ident)
+            self.assertEqual(gone + " is not there" in said, left == [game])
+            words = self.started()
+            self.assertEqual([os.path.realpath(one) for one in words
+                              if one.endswith(".hdm")], left)
+            self.start("--entry", ident)
         os.rename(game, game + ".away")
         self.assertIn(game + " is not there",
                       self.start("--entry", ident, code=4))
