@@ -155,7 +155,7 @@ The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. 
 - **Recognition can be wrong.** How often `pc98run` is right about real old disks has not been counted.
 - **Without Wine, only two threads were tested at a time.**
 - **The Alpha engine was not compared with a real Alpha computer.** No test ran on a real Windows NT either.
-- **Only one large installation program for Alpha was run to its end,** and what it had installed was not used afterwards. Game controllers and programs that use a network were not tried.
+- **Only one large installation program for Alpha was run to its end.** What it had installed was not used afterwards. Game controllers and programs that use a network were not tried.
 - **Speed was not measured.** The only exceptions: the first start of `axp98` took about 30 seconds, and the windows of three small programs then came after about 4 seconds. A program that looks at every font of the PC, such as the character map of Windows NT 4.0, needed more than two minutes on a PC with thousands of fonts.
 - **Only one PC was used.** Other Linux systems and other processors have not been tried.
 
