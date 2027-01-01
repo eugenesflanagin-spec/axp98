@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] services, sechost: Return what a service depends on.
+
+Not specific to Alpha.
+---
+ dlls/sechost/service.c  | 23 ++++++++++++++++++++++-
+ programs/services/rpc.c | 27 ++++++++++++++++++++++++++-
+ 2 files changed, 48 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/sechost/service.c b/dlls/sechost/service.c
+index f05fd2d..784c1b4 100644
+--- a/dlls/sechost/service.c
++++ b/dlls/sechost/service.c
+@@ -657,7 +657,19 @@ BOOL WINAPI DECLSPEC_HOTPATCH QueryServiceConfigA( SC_HANDLE service, QUERY_SERV
+ 
+     MAP_STR( lpBinaryPathName );
+     MAP_STR( lpLoadOrderGroup );
+-    MAP_STR( lpDependencies );
++    if (configW->lpDependencies)
++    {
++        /* a list of strings, with one more zero at its end */
++        const WCHAR *end = configW->lpDependencies;
++        DWORD sz;
++
++        while (*end) end += wcslen( end ) + 1;
++        sz = WideCharToMultiByte( CP_ACP, 0, configW->lpDependencies, end + 1 - configW->lpDependencies, p, n, NULL, NULL );
++        if (!sz) goto done;
++        config->lpDependencies = p;
++        p += sz;
++        n -= sz;
++    }
+     MAP_STR( lpServiceStartName );
+     MAP_STR( lpDisplayName );
+ #undef MAP_STR
+@@ -707,6 +719,7 @@ BOOL WINAPI DECLSPEC_HOTPATCH QueryServiceConfigW( SC_HANDLE service, QUERY_SERV
+     DWORD total;
+     DWORD err;
+     BYTE *bufpos;
++    WCHAR *p;
+ 
+     TRACE( "%p %p %ld %p\n", service, ret_config, size, ret_size );
+ 
+@@ -729,6 +742,7 @@ BOOL WINAPI DECLSPEC_HOTPATCH QueryServiceConfigW( SC_HANDLE service, QUERY_SERV
+     total += size_string( config.lpBinaryPathName );
+     total += size_string( config.lpLoadOrderGroup );
+     total += size_string( config.lpDependencies );
++    if (config.lpDependencies && *config.lpDependencies) total += sizeof(WCHAR); /* one more zero at the end of the list */
+     total += size_string( config.lpServiceStartName );
+     total += size_string( config.lpDisplayName );
+ 
+@@ -751,6 +765,13 @@ BOOL WINAPI DECLSPEC_HOTPATCH QueryServiceConfigW( SC_HANDLE service, QUERY_SERV
+     move_string_to_buffer( &bufpos, &ret_config->lpBinaryPathName );
+     move_string_to_buffer( &bufpos, &ret_config->lpLoadOrderGroup );
+     move_string_to_buffer( &bufpos, &ret_config->lpDependencies );
++    if (*ret_config->lpDependencies)
++    {
++        /* the names came with '/' between them */
++        for (p = ret_config->lpDependencies; *p; p++) if (*p == '/') *p = 0;
++        *(WCHAR *)bufpos = 0;
++        bufpos += sizeof(WCHAR);
++    }
+     move_string_to_buffer( &bufpos, &ret_config->lpServiceStartName );
+     move_string_to_buffer( &bufpos, &ret_config->lpDisplayName );
+ 
+diff --git a/programs/services/rpc.c b/programs/services/rpc.c
+index f93a63a..29425a8 100644
+--- a/programs/services/rpc.c
++++ b/programs/services/rpc.c
+@@ -565,6 +565,31 @@ static DWORD parse_dependencies(const WCHAR *dependencies, struct service_entry
+     return ERROR_SUCCESS;
+ }
+ 
++/* The names of the services and then of the groups, each group with '+'. A string that goes through RPC cannot have a zero
++ * inside. The names are separated with '/', which no name has, and sechost puts the zeros there. */
++static WCHAR *get_dependencies( const struct service_entry *entry )
++{
++    const WCHAR *lists[2] = { entry->dependOnServices, entry->dependOnGroups }, *ptr;
++    DWORD len = 1, i;
++    WCHAR *ret, *p;
++
++    for (i = 0; i < 2; i++)
++        for (ptr = lists[i]; ptr && *ptr; ptr += lstrlenW( ptr ) + 1) len += lstrlenW( ptr ) + 2;
++    if (!(p = ret = malloc( len * sizeof(WCHAR) ))) return NULL;
++    for (i = 0; i < 2; i++)
++    {
++        for (ptr = lists[i]; ptr && *ptr; ptr += lstrlenW( ptr ) + 1)
++        {
++            if (p != ret) *p++ = '/';
++            if (i) *p++ = '+';
++            lstrcpyW( p, ptr );
++            p += lstrlenW( p );
++        }
++    }
++    *p = 0;
++    return ret;
++}
++
+ /* There can be more than one kind of 32-bit programs, each with a system directory of its own.
+  * Returns 0 for i386, and when it cannot be found out. */
+ static USHORT get_client_wow64_machine(void)
+@@ -747,7 +772,7 @@ DWORD __cdecl svcctl_QueryServiceConfigW(
+     config->lpBinaryPathName = wcsdup(service->service_entry->config.lpBinaryPathName);
+     config->lpLoadOrderGroup = wcsdup(service->service_entry->config.lpLoadOrderGroup);
+     config->dwTagId = service->service_entry->config.dwTagId;
+-    config->lpDependencies = NULL; /* TODO */
++    config->lpDependencies = get_dependencies(service->service_entry);
+     config->lpServiceStartName = wcsdup(service->service_entry->config.lpServiceStartName);
+     config->lpDisplayName = wcsdup(service->service_entry->config.lpDisplayName);
+     service_unlock(service->service_entry);
+-- 
+2.55.0
+

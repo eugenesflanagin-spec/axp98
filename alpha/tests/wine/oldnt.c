@@ -534,6 +534,42 @@ static void test_keys( const char *arg )
     }
 }
 
+/* The names come one after the other, each with a zero at its end, and one more zero behind the last. */
+static void test_dependencies( const char *arg )
+{
+    static const char want[] = "RpcSs\0Eventlog\0+Axp98Group\0";
+    SC_HANDLE manager = OpenSCManagerA( NULL, NULL, SC_MANAGER_ALL_ACCESS ), service;
+    QUERY_SERVICE_CONFIGA *config = malloc( 4096 );
+    QUERY_SERVICE_CONFIGW *configW = malloc( 4096 );
+    DWORD size, small, len;
+    BOOL ret;
+
+    if ((service = OpenServiceA( manager, "axp98dep", DELETE )))  /* left behind by a run that did not end */
+    {
+        DeleteService( service );
+        CloseServiceHandle( service );
+    }
+    service = CreateServiceA( manager, "axp98dep", "axp98dep", SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START,
+                              SERVICE_ERROR_NORMAL, "C:\\windows\\system32\\none.exe", NULL, NULL, want, NULL, NULL );
+    if (!service) { check( 0, "cannot make a service, error %lu", GetLastError() ); return; }
+    memset( config, 0xee, 4096 );
+    ret = QueryServiceConfigA( service, config, 4096, &size );
+    check( ret && config->lpDependencies && !memcmp( config->lpDependencies, want, sizeof(want) ),
+           "what the service depends on: \"%s\" is the first name", ret && config->lpDependencies ? config->lpDependencies : "" );
+    QueryServiceConfigW( service, configW, 4096, &size );
+    for (len = 0; configW->lpDependencies && configW->lpDependencies[len]; len += lstrlenW( configW->lpDependencies + len ) + 1) ;
+    check( len == sizeof(want) - 1, "the same with wide characters: %lu characters, expected %lu", len, (DWORD)sizeof(want) - 1 );
+    check( !QueryServiceConfigW( service, configW, size - 2, &small ) && GetLastError() == ERROR_INSUFFICIENT_BUFFER && small == size,
+           "a buffer that is 2 bytes too small is refused" );
+    ChangeServiceConfigA( service, SERVICE_NO_CHANGE, SERVICE_NO_CHANGE, SERVICE_NO_CHANGE, NULL, NULL, NULL, "", NULL, NULL, NULL );
+    memset( config, 0xee, 4096 );
+    ret = QueryServiceConfigA( service, config, 4096, &size );
+    check( ret && (!config->lpDependencies || !*config->lpDependencies), "a service that depends on nothing" );
+    DeleteService( service );
+    CloseServiceHandle( service );
+    CloseServiceHandle( manager );
+}
+
 static const struct
 {
     const char *name;
@@ -558,6 +594,7 @@ static const struct
     { "uptime", test_uptime },
     { "audit", test_audit },
     { "keys", test_keys },
+    { "dependencies", test_dependencies },
 };
 
 int main( int argc, char *argv[] )
