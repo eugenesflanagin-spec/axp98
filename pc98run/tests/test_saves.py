@@ -1001,6 +1001,30 @@ class OwnDisks(Played):
         for one in others:
             self.assertRefused(one[0], *one)
 
+    def test_an_old_list_in_which_one_disk_is_not_marked(self):
+        """`--saves copy` with one disk of the set took its mark away. Without
+        this disk the list would not be the whole set."""
+        for number in range(3):
+            with self.subTest(number):
+                own = self.game("play", floppy("data"), "d2") + [
+                    self.file("play/quest_us.hdm", self.USER)]
+                title = self.begin(own)
+                self.as_version_011(title)
+                found = self.manifest(title)
+                del found["disks"][number]["in_place"]
+                with open(os.path.join(self.titles, title, "manifest.json"),
+                          "w", encoding="utf-8") as out:
+                    json.dump(found, out)
+                before = [read(path) for path in own]
+                for words in ("--entry", self.entry_of(title)), own:
+                    self.assertPrivate(*words)
+                    self.assertIn("does not know into which disks", self.said)
+                    self.assertEqual(self.own(title), [])
+                self.assertEqual([read(path) for path in own], before)
+                self.assertInPlace(own, "--saves", "original", *own)
+                self.assertEntry(title, own)
+                self.forget("games")
+
     def test_an_old_list_with_two_entries_for_one_disk(self):
         """A disk was changed and moved with version 0.1.1, which took it for
         another one. --saves copy took the mark away from the first."""

@@ -194,15 +194,11 @@ def only_places(lines):
     """The files of these disks, or [] when nobody can know them: a disk was
     opened at several places, or two entries may be one disk, which are two
     disks for saves or two files of one name."""
-    found = {(_name(line), path): path
-             for line in lines for path in places(line)}
+    found = {(os.path.basename(line["source"]) if counts(line) else "", path):
+             path for line in lines for path in places(line)}
     paths = list(dict.fromkeys(found.values()))
     is_clear = len({name for name, _ in found}) == len(found) and all(paths)
     return paths if is_clear else []
-
-
-def _name(line):
-    return os.path.basename(line["source"]) if counts(line) else ""
 
 
 def counts(line):
@@ -249,11 +245,12 @@ class Manifest:
 
     def settle_own(self):
         """Versions 0.1.0 and 0.1.1 noted only which disks were changed, and
-        of a file with several disks only the first."""
-        names = {_name(line) for line in self.disks if line.get("in_place")}
-        lines = [line for line in self.disks if _name(line) in names]
-        self.data["own"] = only_places(lines)
-        for line in lines if self.own else ():
+        of a file with several disks only the first. When one of the files has
+        no such note, nobody knows the set."""
+        noted = {line["source"] for line in self.disks if line.get("in_place")}
+        self.data["own"] = only_places(self.disks) if noted == {
+            line["source"] for line in self.disks} else []
+        for line in self.disks if self.own else ():
             line["in_place"] = True
 
     def choose_for(self, disks):
