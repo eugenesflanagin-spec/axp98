@@ -9,6 +9,7 @@ import hashlib
 import io
 import itertools
 import os
+import resource
 import signal
 import subprocess
 import sys
@@ -28,6 +29,21 @@ DOS = {"IO.SYS": b"io", "MSDOS.SYS": b"dos", "COMMAND.COM": b"c",
        "AUTOEXEC.BAT": b"GAME\r\n", "GAME.EXE": b"x"}
 
 
+def no_core_dumps():
+    """When something crashes here, the system must not keep a record of that.
+    When a crash goes to a program such as systemd-coredump, the limit 0 is
+    not enough, but 1 byte is. Every stand-in gets this limit from us."""
+    with contextlib.suppress(ValueError, OSError):  # it is 0 already
+        resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
+
+
+def crash(number):
+    """A stand-in that crashes on purpose. It tells the kernel first that
+    there is nothing to keep: a limit of 0 can't be raised to 1."""
+    return 'exec "%s" -I -c "import ctypes, os; ctypes.CDLL(None).prctl(4, ' \
+        '0, 0, 0, 0); os.kill(os.getpid(), %d)"' % (sys.executable, number)
+
+
 def tree(folder):
     """Every file below a folder with its check sum and time."""
     out = {}
@@ -44,6 +60,7 @@ class Home(unittest.TestCase):
     """A scratch home, and stand-ins for the emulators."""
 
     def setUp(self):
+        no_core_dumps()
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.base = scratch.name
@@ -503,8 +520,7 @@ class Running(Home):
         path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
         self.run_cli("--no-ask", path)
         folder = os.path.join(self.base, "data/pc98run/titles")
-        # the lock file of the folder is in there too, and the order of the names depends on the file system
-        name, = [name for name in os.listdir(folder) if name != ".lock"]
+        name, = (one for one in os.listdir(folder) if one[0] != ".")
         work = workdir.Work(os.path.join(folder, name))
         work.lock()
         self.addCleanup(work._lock.close)
@@ -595,7 +611,7 @@ class Running(Home):
         for script, late, words in (
                 ("exit 3", False, ("at once", "code 3", "--engine")),
                 ("exit 3", True, ("code 3", "100 seconds", "--engine")),
-                ("kill -SEGV $$", True, ("crash", "SIGSEGV")),
+                (crash(signal.SIGSEGV), True, ("crash", "SIGSEGV")),
                 ("kill -KILL $$", True, ("another program", "SIGKILL"))):
             with self.subTest(script=script, late=late):
                 self.install("xnp21kai", script=script)
@@ -608,6 +624,13 @@ class Running(Home):
                     self.assertIn(word, err)
         self.install("xnp21kai")
         self.assertEqual(self.run_cli("--no-ask", path), (0, "", ""))
+
+    def test_a_stand_in_that_crashes_leaves_no_core_dump(self):
+        done = subprocess.run(
+            [sys.executable, "-c", "import resource; print(*resource."
+             "getrlimit(resource.RLIMIT_CORE))"], stdout=subprocess.PIPE,
+            check=True, text=True)
+        self.assertIn(done.stdout.strip(), ("1 1", "0 0"))
 
     def test_end_of_the_session_is_no_failure(self):
         path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
@@ -652,7 +675,81 @@ for row in range(choices.count()):
 """
 
 
+CHOOSE = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from pc98run import ask
+try:
+    print("number", ask.choose("Saga", "Which one?", ["a", "b"]))
+except ask.NoAnswer as error:
+    print(type(error).__name__, error)
+"""
+
+
 class Question(Home):
+    def chosen(self, **changes):
+        """(exit code, what choose() did) in another process. None takes a
+        variable away."""
+        env = {key: value for key, value in {**os.environ, **changes}.items()
+               if value is not None}
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", CHOOSE, os.path.join(
+                HERE, os.pardir, "src")], env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, text=True, check=False)
+        return done.returncode, done.stdout.strip()
+
+    def test_a_display_that_does_not_work_is_like_none(self):
+        nobody = 0, "NoAnswer Which one?"
+        self.assertEqual(self.chosen(DISPLAY=None), nobody)
+        self.assertEqual(self.chosen(DISPLAY=":pc98run-test"), nobody)
+        self.assertEqual(self.chosen(
+            DISPLAY=None, WAYLAND_DISPLAY="pc98run-test",
+            XDG_RUNTIME_DIR=self.base), nobody)
+
+    def test_a_crash_of_the_window_leaves_no_record(self):
+        """Also when the system has set the limit for core files to zero. A
+        stand-in for PySide6 tells what it sees."""
+        os.makedirs(self.base + "/PySide6")
+        open(self.base + "/PySide6/__init__.py", "w").close()
+        with open(self.base + "/PySide6/QtWidgets.py", "w",
+                  encoding="ascii") as out:
+            out.write("import ctypes, resource\n"
+                      "print(*resource.getrlimit(resource.RLIMIT_CORE), "
+                      "ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))\n"
+                      "raise SystemExit\n")
+        found = []
+        for limit in (0, resource.getrlimit(resource.RLIMIT_CORE)[1]):
+            found.append(subprocess.run(
+                [sys.executable, "-B", "-c", "import resource, sys\n"
+                 "limit = int(sys.argv[1])\n"
+                 "resource.setrlimit(resource.RLIMIT_CORE, (limit, limit))\n"
+                 "sys.path[:0] = sys.argv[2:]\n"
+                 "from pc98run import ask\n"
+                 "ask.answer('Saga', 'Which one?', ['a', 'b'])\n",
+                 str(limit), self.base, os.path.join(HERE, os.pardir, "src")],
+                stdout=subprocess.PIPE, text=True,
+                check=True).stdout.split())
+        self.assertEqual(found[0], ["0", "0", "0"])     # not dumpable
+        self.assertIn(found[1], (["1", "1", "1"], found[0]))
+
+    def test_what_the_process_with_the_window_says(self):
+        for script, wanted in (("echo 1", 1), ("echo 0", 0),
+                               ("echo 2", ask.NoAnswer),
+                               ("echo", ask.NoAnswer),
+                               ("echo 1; exit 1", ask.NoAnswer),
+                               ("exit 3", ask.Cancelled),
+                               (crash(signal.SIGABRT), ask.NoAnswer)):
+            self.install("python", script=script)
+            with self.subTest(script), mock.patch.object(
+                    ask, "_terminal", return_value=False), mock.patch.object(
+                        ask.sys, "executable", self.bin + "/python"):
+                if isinstance(wanted, int):
+                    self.assertEqual(ask.choose("T", "?", ["a", "b"]), wanted)
+                    continue
+                with self.assertRaises(ask.NoAnswer) as found:
+                    ask.choose("T", "?", ["a", "b"])
+                self.assertIs(type(found.exception), wanted)
+
     def test_long_choices_can_be_read_in_the_window(self):
         names = [os.path.join(folder, "PySide6") for folder in sys.path]
         if not any(map(os.path.isdir, names)):
