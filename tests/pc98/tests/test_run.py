@@ -151,6 +151,8 @@ import sys
 print(*sys.argv[1:]); print("CLEAN: 3 commits, 12 files, 0 findings")
 sys.exit(int(open(%r).read()))
 """ % os.path.join(self.top, "code"))
+        # The folder for temporary files may lie in somebody's repository.
+        os.environ["GIT_CEILING_DIRECTORIES"] = os.path.dirname(self.top)
         self.assertEqual(run.privacy(), (N, "no branch is checked out"))
         run.start(["git", "init", "-q", "-b", "work", self.top])
         for code, wanted in ((0, P), (1, F), (2, F), (77, N)):

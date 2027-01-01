@@ -6,6 +6,7 @@
   "lines": [
    {"text": "Saves: a changed copy is used again, whichever disk is opened first; two titles that share a disk do not mix; two starts make one folder", "parts": [
     {"what": "built disks", "tests": "pc98run/tests", "names": ["test_saves.SameTitle", "test_saves.TwoTitles", "test_saves.Asking"]},
+    {"what": "folders with a program", "tests": "pc98run/tests", "names": ["test_folders"]},
     {"what": "real titles, patched and unpatched", "private": "M0.1"}]},
    {"text": "Folders of version 0.1.0 open with their saves", "parts": [
     {"what": "built folders", "tests": "pc98run/tests", "names": ["test_saves.Version010"]}]},
