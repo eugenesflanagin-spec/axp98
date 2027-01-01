@@ -5,17 +5,19 @@
 import argparse
 import configparser
 import contextlib
+import errno
 import io
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
 
-from . import (__version__, ask, detect, display, engines, images, library,
-               manifest, player, profiles, titles, workdir)
+from . import (__version__, ask, detect, display, engines, folders, images,
+               library, manifest, player, profiles, titles, workdir)
 
 OK, FAILED, USAGE, NO_ANSWER, CANNOT = 0, 1, 2, 3, 4
 
@@ -139,9 +141,50 @@ def main(argv=None):
             configparser.Error) as error:
         ask.stop(str(error), may_wait)
         return CANNOT
-    except OSError as error:
-        ask.stop("%s" % error, may_wait)
+    except NotStarted as error:
+        ask.stop("%s. Nothing was started, and no save was changed" % error,
+                 may_wait)
         return FAILED
+    except OSError as error:
+        ask.stop(system_text(error), may_wait)
+        return FAILED
+
+
+class NotStarted(Exception):
+    """The system refused something that the start needs."""
+
+
+def system_text(error):
+    """What the system refused, in plain words and with the place."""
+    own = [os.path.abspath(path) for path in (
+        profiles.data_home(), profiles.config_home())]
+    place = error.filename or ""
+    if isinstance(place, bytes):
+        place = os.fsdecode(place)
+    if error.errno in workdir.NO_ROOM:
+        # The system does not say where: it is the fuller one of these.
+        return "there is no room left on the drive that holds %s. Make " \
+            "room there and try again" % (min(own, key=_room))
+    if error.errno == errno.EROFS:
+        return "the drive that holds %s can only be read at the moment" % (
+            os.path.dirname(place) or own[0])
+    if error.errno in (errno.EACCES, errno.EPERM) and os.path.isabs(place):
+        if any(os.path.commonpath([one, place]) == one or
+               os.path.commonpath([one, place]) == place for one in own):
+            return "pc98run may not write in %s. Look at the rights of " \
+                "that folder" % os.path.dirname(place)
+        return "pc98run may not open %s" % place
+    return "%s" % error
+
+
+def _room(path):
+    """How many bytes are free where this folder is or will be."""
+    while not os.path.exists(path) and path != os.path.dirname(path):
+        path = os.path.dirname(path)
+    with contextlib.suppress(OSError):
+        info = os.statvfs(path)
+        return info.f_bavail * info.f_frsize
+    return 0
 
 
 def list_engines():
@@ -231,6 +274,9 @@ class Run:
         self.is_new = False              # a title that was never started
         self.opened = []                 # its disks, see manifest.Opened
         self.manifest = self.profile = self.work = None
+        self.folder = self.look = None   # the same for a folder, folders.py
+        self.in_place = False            # a folder without a private copy
+        self.before = None               # the manifest before --reset-saves
         self.numbers = {}                # private copy -> number of the disk
         self.links = {}
         self.fresh = set()               # private copies that this run makes
@@ -243,27 +289,23 @@ class Run:
 
     def open_title(self):
         """Find the title's profile and folder, and lock the folder."""
+        answers, again = {}, self.options.choose_saves
         if self.title.root:
-            self.profile = profiles.load(self.title.title_id,
-                                         self.title.source)
-            self.work = workdir.Work(profiles.title_folder(
-                self.profile.title_id))
-            if not self.dry:
-                self.work.lock()
-            return
-        self.opened, answers = manifest.look(self.title.reports), {}
-        while not self.manifest:
+            self.look = folders.Look(self.title.root)
+        else:
+            self.opened = manifest.look(self.title.reports)
+        while not self.profile:
             try:
                 with contextlib.nullcontext() if self.dry else \
                         library.short_lock():
-                    self.take_title(library.find(
-                        self.title.name, self.opened, answers,
-                        self.options.choose_saves, self.options.reset_saves,
-                        self.dry))
+                    self.take_title(folders.find(
+                        self.title, self.look, answers, again)
+                        if self.look else library.find(
+                            self.title.name, self.opened, answers, again,
+                            self.options.reset_saves, self.dry))
             except library.Question as asked:
                 # Nothing is locked while a person thinks.
                 answers[asked.key] = self.answer(asked)
-        self.profile = profiles.Profile(self.manifest.title_id)
 
     def answer(self, asked):
         try:
@@ -273,20 +315,26 @@ class Run:
         except ask.NoAnswer:
             if asked.can_wait:
                 return library.NOBODY
-            raise ask.NoAnswer("%s [%s]" % (
-                asked.text, " / ".join(asked.choices))) from None
+            raise
 
     def take_title(self, found):
-        self.work = workdir.Work(found.title.folder)
+        self.work, self.is_new = workdir.Work(found.title.folder), \
+            found.is_new
         if not self.dry:
             self.work.lock()
             for source, target in found.asides:
                 if os.path.lexists(target):
                     raise workdir.WorkError("%s is in the way" % target)
                 os.rename(source, target)
+            if self.options.reset_saves and not self.look and not self.is_new:
+                self.before = self.work.read(manifest.NAME)
             found.title.save()
-        self.manifest, self.is_new = found.title, found.is_new
+        if self.look:
+            self.folder = found.title
+        else:
+            self.manifest = found.title
         self.notes += found.notes
+        self.profile = profiles.Profile(found.title.title_id)
 
     # ---- settings
 
@@ -306,22 +354,30 @@ class Run:
                 % (key, value, self.profile.path, ", ".join(allowed)))
         return value
 
-    def question(self, text, choices):
+    def question(self, text, choices, way=""):
+        """`way`: the option that answers it without a question."""
+        shown = "%s [%s%s]" % (text, " / ".join(choices[:12]), " / and %d more"
+                               % (len(choices) - 12)
+                               if len(choices) > 12 else "")
         if self.dry:
-            self.unsettled.append("would ask: " + text + " [" +
-                                  " / ".join(choices[:12]) + "]")
+            self.unsettled.append("would ask: " + shown)
             return 0
-        if self.options.no_ask:
-            raise ask.NoAnswer(text)
-        return ask.choose(self.title.name, text, choices)
+        try:
+            if self.options.no_ask:
+                raise ask.NoAnswer(text)
+            return ask.choose(self.title.name, text, choices)
+        except ask.Cancelled:
+            raise
+        except ask.NoAnswer:
+            raise ask.NoAnswer(shown + way) from None
 
     # ---- the steps
 
     def go(self):
         if not self.title.root:
             self.refuse_other_computers()
-        self.open_title()
         try:
+            self.open_title()
             self.take_changes()
             job, engine, steps, plan = self.prepare()
             if self.dry:
@@ -329,16 +385,18 @@ class Run:
             if not plan.view.route:
                 raise engines.EngineError("no window can be opened. Display: "
                                           + plan.view.route_text)
-        except BaseException:
-            if self.is_new and not self.dry:
-                self.work.discard()
+            for step in steps:
+                step[1]()
+            if engine.name == player.NAME:
+                plan = self.settle_for_player(job, engine)
+            self.remember_title(engine, job)
+            plan.write()
+        except BaseException as error:
+            if self.work and not self.dry:
+                self.undo()
+            if isinstance(error, OSError):
+                raise NotStarted(system_text(error)) from error
             raise
-        for step in steps:
-            step[1]()
-        if engine.name == player.NAME:
-            plan = self.settle_for_player(job, engine)
-        self.remember_title(engine)
-        plan.write()
         for note in self.notes:
             ask.tell(note, only_print=engine.name == player.NAME)
         try:
@@ -346,6 +404,24 @@ class Run:
         finally:
             if job.control:
                 player.remove_socket(job.control)
+
+    def undo(self):
+        """Nothing was started: take away the private copies that this start
+        has made. They hold no saves, and the drive may be full."""
+        for path in self.fresh:
+            with contextlib.suppress(OSError):
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+                elif path.startswith(self.work.folder + os.sep):
+                    os.unlink(path)
+        for path in self.work.take_back():
+            ask.tell("the old copy is now " + path)
+        if self.before is not None:
+            with contextlib.suppress(OSError):
+                profiles.write_whole(os.path.join(
+                    self.work.folder, manifest.NAME), self.before)
+        if self.is_new:
+            self.work.discard()
 
     def prepare(self):
         """Settle everything before the first file is written."""
@@ -435,14 +511,19 @@ class Run:
             "last_engine", section="state") != player.NAME
         temporary = os.path.join(self.work.folder, ".converted")
         moved = {}
+        try:
+            self.convert_each(job, temporary, came_from_other, moved)
+        finally:
+            _unlink_forms(temporary)
+        self.move_paths(job, moved)
+
+    def convert_each(self, job, temporary, came_from_other, moved):
         for path in job.floppies + job.hard_disks:
             if path in job.hard_disks and not came_from_other and \
                     path not in self.fresh and \
                     path.lower().endswith((".hdi", ".nhd")):
                 continue                 # it was looked at, and can be large
-            for kind in images.ENDINGS.values():
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(temporary + kind)
+            _unlink_forms(temporary)
             try:
                 ending = player.convert(path, temporary)
             except player.PlayerError as error:
@@ -450,7 +531,8 @@ class Run:
                     player.NAME, os.path.basename(path), error)) from None
             if not ending:
                 continue
-            keep = "" if path in self.fresh else os.path.join(
+            is_fresh = path in self.fresh
+            keep = "" if is_fresh else os.path.join(
                 self.work.media, workdir.dated_name(
                     self.work.media, os.path.basename(path),
                     "before-" + player.NAME))
@@ -459,7 +541,8 @@ class Run:
             if keep:
                 self.notes.append("the copy of a disk was put into another "
                                   "form; the old file is now " + keep)
-        self.move_paths(job, moved)
+            if is_fresh:
+                self.fresh = self.fresh - {path} | {moved[path]}
 
     def take_changes(self):
         """What the user changed in the window of pc98play becomes part of
@@ -540,7 +623,9 @@ class Run:
             return
         if not why:
             raise titles.TitleError("no program to start was found")
-        number = self.question("Which program starts this title?", why)
+        number = self.question("Which program starts this title?", why,
+                               ". The option --start names one: --start %s"
+                               % shlex.quote(why[0]))
         job.program = why[number]
         self.profile.set("start", job.program)
 
@@ -563,7 +648,8 @@ class Run:
             number = self.question(
                 "%s: is this a PC-98 program or an IBM PC program? The file "
                 "itself does not show it clearly. The answer is remembered."
-                % job.program, ["PC-98", "IBM PC"])
+                % job.program, ["PC-98", "IBM PC"],
+                ". The option --platform answers it: pc98 or ibmpc")
             known = (detect.PC98, detect.IBMPC)[number]
             self.profile.set(job.program, known, "programs")
         job.platform = known
@@ -737,37 +823,71 @@ class Run:
                 lambda: workdir.copy_file(path, target))
 
     def prepare_folder(self, job, saves):
-        root = job.source = self.title.root
-        copy = os.path.join(self.work.folder, "drive_c")
-        overlay = os.path.join(self.work.folder, "overlay")
+        root, title = self.title.root, self.folder
+        job.source, places = root, {"copy": title.copy,
+                                    "overlay": title.overlay}
+        own = self.own_saves(places)
         if saves == "auto":
-            if os.path.isdir(copy):
-                saves = "copy"
-            elif os.path.isdir(overlay) or not workdir.fits_copy(root):
-                saves = "overlay"
-            else:
-                saves = "copy"
+            saves = own or ("copy" if workdir.fits_copy(root) else "overlay")
+        if saves in places and self.profile.get(
+                "saves", section="state") != (own or saves):
+            self.profile.set("saves", own or saves, "state")
+        for name, place in places.items():
+            if name != saves and self.holds_saves(name):
+                self.notes.append(
+                    "other changes to this title are separate and stay in %s. "
+                    "--saves %s uses them" % (place, name))
         if saves == "original":
             job.root, job.in_place = root, True
+            self.in_place = not os.path.isdir(title.copy)
             self.notes.append("changes go into the original folder")
             return []
-        first, second = (overlay, copy) if saves == "overlay" else \
-            (copy, overlay)
-        if os.path.isdir(second) and not os.path.isdir(first):
-            self.notes.append("the changes that were kept so far are "
-                              "separate and stay in " + second)
+        differ = [] if self.options.reset_saves else \
+            title.compared(self.look)
         if saves == "overlay":
-            job.root, job.overlay = root, overlay
-            return [("keep changes to %s in %s" % (root, overlay),
-                     lambda: os.makedirs(overlay, exist_ok=True))]
-        job.root = copy
-        return [("use the working copy %s" % copy if os.path.isdir(copy)
-                 else "copy the folder\n     %s\n  to %s" % (root, copy),
-                 lambda: self.work.copy_folder(root, copy))]
+            job.root, job.overlay = root, title.overlay
+            if differ and self.holds_saves("overlay"):
+                self.notes.append(
+                    "%s changed. The changes that this title has made are "
+                    "kept and lie over the new files"
+                    % folders.count(differ, root))
+            return [("keep changes to %s in %s" % (root, title.overlay),
+                     lambda: os.makedirs(title.overlay, exist_ok=True))]
+        job.root, is_there = title.copy, os.path.isdir(title.copy)
+        if differ and is_there:
+            self.notes.append(
+                "%s changed after your working copy was made; the copy is "
+                "still used. --reset-saves takes the new files"
+                % folders.count(differ, root))
+        return [("use the working copy %s" % title.copy if is_there else
+                 "copy the folder\n     %s\n  to %s" % (root, title.copy),
+                 self.copy_folder)]
 
-    def remember_title(self, engine):
+    def own_saves(self, places):
+        """Where a plain start of this title keeps its changes: where the
+        first start did. One run with another option does not change that."""
+        kept = [name for name, place in places.items() if os.path.isdir(place)]
+        noted = self.profile.get("saves", section="state")
+        return noted if noted in kept else kept[0] if kept else ""
+
+    def holds_saves(self, name):
+        folder = self.folder
+        return bool(folder.changed_copy() if name == "copy" else
+                    folder.changed_overlay())
+
+    def copy_folder(self):
+        if self.work.copy_folder(self.title.root, self.folder.copy):
+            self.fresh.add(self.folder.copy)
+
+    def remember_title(self, engine, job):
         if self.manifest:
             self.manifest.save()
+        elif self.fresh or not os.path.isdir(self.folder.copy):
+            self.folder.start_from(self.look)
+        if self.folder:
+            self.folder.complete(self.look)
+            self.folder.data["program"] = job.program
+            self.folder.save()
         # A part of the disks does not give the whole title another name.
         if not self.manifest or self.is_new or \
                 len(self.opened) >= len(self.manifest.disks):
@@ -775,6 +895,13 @@ class Run:
             self.profile.set("source", self.title.source, "title")
         self.profile.set("last_engine", engine.name, "state")
         self.profile.save()
+
+    def remember_originals(self):
+        """The title has changed its own folder, not a private copy. It is
+        known again by these files when the folder gets another place."""
+        with contextlib.suppress(OSError):
+            self.folder.start_from(folders.Look(self.title.root))
+            self.folder.save()
 
     # ---- the end
 
@@ -831,7 +958,13 @@ class Run:
             listener.join(2)
             # The user may have edited the profile in the meantime.
             self.profile = profiles.Profile(self.profile.title_id)
-            self.take_changes()
+            try:
+                self.take_changes()
+            except OSError as error:
+                ask.tell("the settings that you have changed are kept at the "
+                         "next start, because %s" % system_text(error))
+        if self.in_place:
+            self.remember_originals()
         self.work.unlock()
         if not code or stopped:
             return OK
@@ -845,6 +978,13 @@ class Run:
         else:
             ask.stop(text, not self.options.no_ask)
         return CANNOT if plan.explains and code == CANNOT else FAILED
+
+
+def _unlink_forms(stem):
+    """What is left of a copy that did not get its other form."""
+    for ending in images.ENDINGS.values():
+        with contextlib.suppress(OSError):
+            os.unlink(stem + ending)
 
 
 def _pass_on(stream, said):

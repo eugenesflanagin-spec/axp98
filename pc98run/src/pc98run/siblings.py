@@ -13,6 +13,7 @@ from . import images
 
 MAX_FILES = 400          # do not search enormous folders
 FIRST, LAST = -1, 900    # places for "system" and "user" disks
+MOST_COUNTED = 20        # more disks that are only numbered are a collection
 
 # "(Disk 2 of 5)", "Disk B", "DISK_1", "disc-3"
 _WORD = re.compile(r"(?:dis[kc]|dsk|ディスク)[\s_.\-]*"
@@ -187,6 +188,31 @@ def _same_set(first, second, lettered):
         "" not in (one[1], two[1])
 
 
+def _only_number(path, lettered):
+    """"3" for a disk called 3.hdm or 3_en.hdm, "c" for c.hdm. Otherwise
+    empty: the name says more than that."""
+    shared, *rest = _parts(path, lettered)[0]
+    return rest[0] if not shared and len(rest) == 1 else ""
+
+
+def _counted(path, others, lettered):
+    """Disks with nothing but a number or a letter as their name, such as 1,
+    2 and 3, are one set when they count from the first on without a gap."""
+    own, places = _only_number(path, lettered), {}
+    for other in [path, *others] if own else ():
+        name = _only_number(other, lettered)
+        if name and name.isdecimal() == own.isdecimal():
+            places.setdefault(_place(name), []).append(other)
+    number = first = 0 if 0 in places else 1
+    while number in places:
+        number += 1
+    if not first <= _place(own or "0") < number or \
+            number - first > MOST_COUNTED:
+        return []
+    return [other for place in range(first, number)
+            for other in places[place] if other != path]
+
+
 def find(path, boots=None, left_out=None):
     """All floppies of the title that `path` belongs to, in order.
 
@@ -216,6 +242,8 @@ def find(path, boots=None, left_out=None):
     group = [other for other in others if _shared_start(path, other)
              or (how == "tail" and split_name(other)[::2] == (shared, how))
              or _same_set(path, other, lettered)]
+    group += [other for other in _counted(path, others, lettered)
+              if other not in group]
     group = one_version([path], group, left_out)
     if group and not (boots and boots(path) and
                       any(boots(other) for other in group)):

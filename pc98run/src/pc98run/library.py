@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # axp98 is Copyright (C) 2026 by Eugene Flanagin.
 # Licensed under LGPL-2.1-or-later.
-"""Which title do these disks belong to?
+"""Which title do these disks belong to? For folders see folders.py.
 
 A title is known by its set of disks, not by one of them, because a patched
 and an unpatched version of one game share the disks that the patch left
@@ -32,6 +32,8 @@ from . import manifest, profiles, siblings, workdir
 ASK, PART, SAME = 1, 2, 3                 # how well a title fits
 NEW, UNASKED = "new", "unasked"           # no title fits, or nobody could say
 NOBODY = None                             # the answer when nobody can be asked
+LATER = ("%s was written by a later version of pc98run and is left alone. "
+         "Saves in that folder are not used")
 
 
 class Question(Exception):
@@ -197,17 +199,16 @@ def _titles(notes, dry):
         folder = profiles.title_folder(title_id)
         try:
             found = manifest.load(title_id)
-            if not found and not any(os.path.isdir(os.path.join(folder, name))
-                                     for name in ("drive_c", "overlay")):
+            if not found and not any(
+                    os.path.lexists(os.path.join(folder, name))
+                    for name in ("drive_c", "overlay", "folder.json")):
                 found = manifest.from_old_folder(title_id, _profile(title_id))
                 if found and not dry and manifest.is_clear(found) and \
                         not os.path.lexists(os.path.join(folder,
                                                          manifest.NAME)):
                     found.save()           # reading them all takes seconds
         except manifest.LaterVersion as error:
-            notes.append("%s was written by a later version of pc98run and "
-                         "is left alone. Saves in that folder are not used"
-                         % error)
+            notes.append(LATER % error)
             continue
         except OSError as error:
             notes.append("%s could not be read: %s" % (folder, error))
@@ -225,10 +226,11 @@ def _describe(title, others=()):
              for line in other.disks}
     own = [line.get("label") or line["file"] for line in title.disks
            if manifest.counts(line) and line["sectors_sha256"] not in known]
-    return '"%s"%s: %s%s (folder %s)' % (
+    return '"%s"%s%s: %s%s (folder %s)' % (
         profile and profile.get("name", section="title") or title.title_id,
-        " with " + ", ".join(own[:2]) if known and own else "",
-        "%d disk%s with changes" % (changed, "" if changed == 1 else "s")
+        title.origin, " with " + ", ".join(own[:2]) if known and own else "",
+        "%d %s%s with changes" % (changed, title.PART,
+                                  "" if changed == 1 else "s")
         if changed else "nothing saved",
         ", last written " + manifest.date(written) if written else "",
         title.title_id)
@@ -342,21 +344,23 @@ def _ask(fits, answers, may_be_new, text, notes=None, no=""):
     answer = answers[key]
     if answer is NOBODY:
         notes.append(
-            "these disks may belong to a title that was started before, but "
-            "nobody could be asked. They get saves of their own for now, and "
-            "the earlier saves are kept: %s. Start pc98run in a terminal to "
-            "choose" % "; ".join(_describe(fit.title) for fit in fits))
+            "%s may belong to a title that was started before, but nobody "
+            "could be asked. %s for now, and the earlier saves are kept: %s. "
+            "Start pc98run in a terminal to choose" % (
+                titles[0].THESE, titles[0].THEY,
+                "; ".join(map(_describe, titles))))
         return UNASKED
     return fits[answer] if answer < len(fits) else NEW
 
 
-def _ask_later(chosen, fits, answers, notes):
+def _ask_later(chosen, fits, answers, notes, text=""):
     """A title that was made while nobody could be asked: ask now."""
-    text, no, own = _maybe_text(fits), "", ""
+    text, no, own = text or _maybe_text(fits), "", ""
     if chosen.title.changed():
         own = _describe(chosen.title)
-        text += (" These disks have got other saves since then, when nobody "
-                 "could be asked. The saves that you do not choose are kept.")
+        text += (" %s other saves since then, when nobody could be asked. The "
+                 "saves that you do not choose are kept."
+                 % chosen.title.CLAUSE)
         no = "No, this is another title. It goes on with its own saves: " + own
     choice = _ask(fits, answers, True, text, notes, no)
     if choice == UNASKED:
@@ -409,10 +413,23 @@ def find(name, opened, answers, choose_again=False, fresh=False, dry=False):
 def _new_id(name, opened):
     parts = sorted(item.sectors for item in opened if item.counts) or \
         [part for item in opened for part in (item.path, item.index)]
-    wanted, known = profiles.make_id(name, "disks", *parts), _known_titles()
+    return free_id(profiles.make_id(name, "disks", *parts))
+
+
+def free_id(wanted):
+    """This id, or the same with a number when another title has it."""
+    known = _known_titles()
     return next(title_id for title_id in [wanted] + [
         "%s-%d" % (wanted, number) for number in range(2, 1000)]
-        if title_id not in known)
+        if title_id not in known or _is_empty(title_id))
+
+
+def _is_empty(title_id):
+    """Version 0.1.1 and older could leave a folder that has only a lock."""
+    folder = profiles.title_folder(title_id)
+    return os.path.isdir(folder) and set(os.listdir(folder)) <= {"lock"} \
+        and not os.path.exists(os.path.join(
+            profiles.config_home(), "titles", title_id + ".ini"))
 
 
 def _take(fit, opened, notes):

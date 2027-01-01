@@ -228,11 +228,16 @@ class Profiles(Home):
         self.assertEqual(again.extras("xnp2"), {"clk_mult": "12"})
         self.assertTrue(again.path.startswith(self.base + "/config/pc98run"))
 
-    def test_found_again_by_place(self):
-        profile = profiles.Profile("a-1")
-        profile.set("source", "/games/a", "title")
-        profile.save()
-        self.assertEqual(profiles.load("b-2", "/games/a").title_id, "a-1")
+    def test_a_file_that_cannot_be_written_leaves_nothing(self):
+        path = self.base + "/config/x"
+        profiles.write_whole(path, "old")
+        with mock.patch.object(profiles.os, "replace",
+                               side_effect=OSError(28, "full")):
+            with self.assertRaises(OSError):
+                profiles.write_whole(path, "new")
+        self.assertEqual(os.listdir(self.base + "/config"), ["x"])
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "old")
 
 
 class Engines(Home):

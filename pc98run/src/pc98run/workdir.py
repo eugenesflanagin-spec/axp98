@@ -11,20 +11,27 @@ import errno
 import fcntl
 import json
 import os
+import re
 import shutil
 import stat
 import time
 from dataclasses import dataclass
 
-from . import images
+from . import images, profiles
 
 COPY_LIMIT = 512 * 1024 * 1024       # bigger folders get an overlay instead
 COPY_FILES = 5000
 _FICLONE = 0x40049409                # share blocks where the disk can do it
+_UNFINISHED = re.compile(r"tmp[a-z0-9_]{8}\.new")   # by profiles.write_whole
+NO_ROOM = (errno.ENOSPC, errno.EDQUOT)
 
 
 class WorkError(Exception):
     """A working copy could not be made."""
+
+
+class _NoRoom(Exception):
+    """Ends the copying of a folder, which goes on after an OSError."""
 
 
 @dataclass
@@ -127,6 +134,7 @@ class Work:
         self.media = os.path.join(folder, "media")
         self.record = os.path.join(folder, "copied-from.json")
         self._lock = None
+        self._aside, self._recorded = [], None    # by put_aside()
 
     def lock(self):
         """Two runs of one title would damage each other's saves."""
@@ -147,6 +155,10 @@ class Work:
             self._lock.close()
             self._lock = None
             raise WorkError("this title is already running")
+        for name in os.listdir(self.folder):     # after a start that failed
+            if _UNFINISHED.fullmatch(name):
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(self.folder, name))
 
     def unlock(self):
         """The title may be started again."""
@@ -172,19 +184,33 @@ class Work:
                     return True
         return False
 
+    def read(self, name):
+        """A small text file of the title, or None."""
+        with contextlib.suppress(OSError, ValueError):
+            with open(os.path.join(self.folder, name),
+                      encoding="utf-8") as handle:
+                return handle.read()
+        return None
+
     def discard(self):
         """Take a new folder away again when nothing was started. A folder
         that holds anything else stays."""
-        own = ("manifest.json", "lock")
+        if not self._lock:
+            return
+        own = ("manifest.json", "folder.json", "lock")
         with contextlib.suppress(OSError):
-            if all(name in own for name in os.listdir(self.folder)):
-                for name in own:
+            os.rmdir(self.media)             # when it is empty
+        with contextlib.suppress(OSError):
+            names = os.listdir(self.folder)
+            if all(name in own for name in names):
+                for name in names:
                     os.remove(os.path.join(self.folder, name))
                 os.rmdir(self.folder)
 
     def put_aside(self):
         """Keep the old working copy, saves included, under a dated name."""
-        moved = []
+        moved = self._aside = []
+        self._recorded = self.read(os.path.basename(self.record))
         for name in ("media", "drive_c", "overlay"):
             path = os.path.join(self.folder, name)
             if os.path.lexists(path):
@@ -196,14 +222,31 @@ class Work:
             os.remove(self.record)
         return moved
 
+    def take_back(self):
+        """The start failed after `put_aside()`: the title is again as it was
+        before. Returns what could not be put back."""
+        kept = []
+        for target in self._aside:
+            path = os.path.join(self.folder, os.path.basename(
+                target).partition(".old-")[0])
+            try:
+                if os.path.isdir(path):
+                    os.rmdir(path)           # only when it is empty
+                os.rename(target, path)
+            except OSError:
+                kept.append(target)
+        if self._recorded is not None:
+            with contextlib.suppress(OSError):
+                profiles.write_whole(self.record, self._recorded)
+        return kept
+
     def _remember(self, paths):
         known = {}
-        if os.path.exists(self.record):
+        with contextlib.suppress(OSError, ValueError, TypeError):
             with open(self.record, encoding="utf-8") as handle:
-                known = json.load(handle)
+                known = dict(json.load(handle))
         known.update(_sources(paths))
-        with open(self.record, "w", encoding="utf-8") as out:
-            json.dump(known, out, indent=1)
+        profiles.write_whole(self.record, json.dumps(known, indent=1))
 
     def changed_sources(self, paths):
         """Originals that changed after the working copy was made."""
@@ -228,6 +271,10 @@ class Work:
                 _copy_bytes(item)
                 os.chmod(item.target, 0o644)
                 os.replace(item.target, final)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(item.target)
+                raise
             finally:
                 item.target = final
             done.append(item.source)
@@ -235,27 +282,68 @@ class Work:
             self._remember(sorted(set(done)))
 
     def copy_folder(self, source, target):
+        """Returns whether the copy was made now."""
         if os.path.exists(target):
-            return
+            _allow_all(target)               # version 0.1 left this out
+            return False
         partial = target + ".part"
-        if os.path.exists(partial):          # left by an interrupted copy
-            shutil.rmtree(partial)
+        _remove_folder(partial)              # left by an interrupted copy
         # A link to a file is copied as that file, because a link kept as a
         # link would lead saves back to the original. Links to folders are
         # left out: they can lead anywhere, even round in a circle.
         try:
             shutil.copytree(source, partial, symlinks=False,
-                            ignore=_folder_links,
+                            ignore=_folder_links, copy_function=_copy_one,
                             ignore_dangling_symlinks=True)
+            _allow_all(partial, below=True)
+            os.replace(partial, target)
         except shutil.Error as error:
-            raise WorkError("could not copy the folder: %s"
-                            % error.args[0][0][2]) from error
-        for root, folders, files in os.walk(partial):
-            for name in folders + files:
-                path = os.path.join(root, name)
-                os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR |
-                         stat.S_IRUSR)
-        os.replace(partial, target)
+            _remove_folder(partial)
+            why = error.args[0][0][2]
+            for number in NO_ROOM:           # for a folder in it
+                if why.startswith("[Errno %d]" % number):
+                    raise OSError(number, why) from error
+            raise WorkError("could not copy the folder: " + why) from error
+        except _NoRoom as error:
+            _remove_folder(partial)
+            raise error.__cause__
+        except BaseException:
+            _remove_folder(partial)
+            raise
+        return True
+
+
+def _copy_one(source, target):
+    try:
+        return shutil.copy2(source, target)
+    except OSError as error:
+        if error.errno in NO_ROOM:
+            raise _NoRoom from error
+        raise
+
+
+def _allow_all(folder, below=False):
+    """The user may read and write a private folder, and with `below` all in
+    it. A copy from a CD has the rights of the CD."""
+    def allow(path, rights):
+        mode = os.stat(path).st_mode
+        if mode & rights != rights:
+            os.chmod(path, stat.S_IMODE(mode) | rights)
+
+    allow(folder, stat.S_IRWXU)
+    for root, folders, files in os.walk(folder) if below else ():
+        for name in folders:
+            allow(os.path.join(root, name), stat.S_IRWXU)
+        for name in files:
+            allow(os.path.join(root, name), stat.S_IRUSR | stat.S_IWUSR)
+
+
+def _remove_folder(path):
+    """An unfinished copy. It can have folders that nobody may write in."""
+    if os.path.isdir(path):
+        with contextlib.suppress(OSError):
+            _allow_all(path, below=True)
+        shutil.rmtree(path)
 
 
 def _folder_links(folder, names):

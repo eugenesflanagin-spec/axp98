@@ -173,7 +173,8 @@ def _from_folder(folder, with_siblings):
             # A hard disk image is an installed copy: no disk changes needed.
             best = min(readable, key=lambda r: (
                 rank.get(r.starts, 2), not r.hard_disk))
-            return _from_images([best.path], with_siblings)
+            return _with_unused(_from_images([best.path], with_siblings),
+                                readable, with_siblings)
     if not found:
         raise TitleError("no DOS program and no disk image was found in %s"
                          % folder)
@@ -186,6 +187,22 @@ def _from_folder(folder, with_siblings):
         root = os.path.join(folder, below) if below else folder
         return _folder_title(root, os.path.basename(folder), "")
     return _folder_title(folder, os.path.basename(folder), "")
+
+
+def _with_unused(title, readable, with_siblings):
+    """Tell about disk images in the folder that are not in the title."""
+    known = [report.path for report in title.reports]
+    other = [report for report in readable if report.path not in known and
+             not any(siblings.are_versions(report.path, path)
+                     for path in known)]
+    names = [os.path.basename(report.path) for report in other]
+    if names and with_siblings:
+        title.notes.append(
+            "not used from this folder: %s%s. The names do not show that they "
+            "belong to %s. To use several disks, name all of them" % (
+                ", ".join(names[:5]), " and %d more" % (len(names) - 5)
+                if len(names) > 5 else "", os.path.basename(title.source)))
+    return title
 
 
 def _from_program(path):

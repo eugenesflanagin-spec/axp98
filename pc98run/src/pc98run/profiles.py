@@ -3,7 +3,9 @@
 """Where files live, and one plain text profile per title."""
 
 import configparser
+import contextlib
 import hashlib
+import io
 import os
 import re
 import tempfile
@@ -63,6 +65,23 @@ def make_id(name, *parts):
     return "%s-%s" % (slug.decode() or "title", total.hexdigest()[:12])
 
 
+def write_whole(path, text):
+    """Put a new file in the place of the old one. When that is not possible,
+    for example on a full drive, the old one stays and nothing is left."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=folder, suffix=".new")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8",
+                       errors="surrogateescape") as out:
+            out.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
 class Profile:
     """Settings of one title. Unknown keys are kept when it is saved."""
 
@@ -104,15 +123,11 @@ class Profile:
             self.set("format", FORMAT, "title")
         if not self.changed:
             return
-        folder = os.path.dirname(self.path)
-        os.makedirs(folder, exist_ok=True)
-        handle, temporary = tempfile.mkstemp(dir=folder, suffix=".new")
-        with os.fdopen(handle, "w", encoding="utf-8",
-                       errors="surrogateescape") as out:
-            out.write("# pc98run settings for one title. See the pc98run "
-                      "README for every key.\n\n")
-            self.data.write(out)
-        os.replace(temporary, self.path)
+        out = io.StringIO()
+        out.write("# pc98run settings for one title. See the pc98run README "
+                  "for every key.\n\n")
+        self.data.write(out)
+        write_whole(self.path, out.getvalue())
         self.changed = False
 
 
@@ -131,23 +146,3 @@ def _parser():
         delimiters=("=",), comment_prefixes=("#", ";"), strict=False)
     parser.optionxform = str                    # keep upper and lower case
     return parser
-
-
-def load(title_id, source):
-    """The profile for a folder with a program. When its files were changed in
-    place, their check sum differs, so look for the same location as well.
-    Titles on disk images are found by library.py."""
-    profile = Profile(title_id)
-    if os.path.exists(profile.path):
-        return profile
-    folder = os.path.dirname(profile.path)
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        if not name.endswith(".ini"):
-            continue
-        try:
-            other = Profile(name[:-4])
-        except configparser.Error:
-            continue
-        if other.get("source", section="title") == source:
-            return other
-    return profile

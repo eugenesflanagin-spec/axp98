@@ -16,7 +16,6 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 import time
 from dataclasses import dataclass
 
@@ -192,6 +191,10 @@ def is_unknown(line):
 
 
 class Manifest:
+    # For questions and messages, see library.py.
+    PART, THESE, THEY = "disk", "these disks", "They get saves of their own"
+    CLAUSE, origin = "These disks have got", ""
+
     def __init__(self, title_id, data=None):
         self.title_id = title_id
         self.folder = profiles.title_folder(title_id)
@@ -228,11 +231,7 @@ class Manifest:
         if self.is_old and os.path.lexists(path):
             os.rename(path, "%s.damaged-%s" % (
                 path, time.strftime("%Y%m%d-%H%M%S")))
-        handle, temporary = tempfile.mkstemp(dir=self.folder, suffix=".new")
-        with os.fdopen(handle, "w", encoding="ascii") as out:
-            json.dump(data, out, indent=1)
-            out.write("\n")
-        os.replace(temporary, path)
+        profiles.write_whole(path, json.dumps(data, indent=1) + "\n")
         self.is_old = False
 
     # ---- names and numbers
