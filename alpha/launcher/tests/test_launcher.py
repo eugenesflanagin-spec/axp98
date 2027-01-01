@@ -1276,6 +1276,16 @@ class Libraries(Scratch):
         path = self.program("B.EXE", imports=("mfc42", "one", "two"))
         self.assertEqual(self.start(path).returncode, 0)
 
+    def test_library_from_a_disc_in_the_system_folder(self):
+        self.start(self.program())
+        mfc = b.pe(dll=True, imports=("more.dll",))
+        for folder in ("alphadlls", "sysalpha"):
+            self.write(self.prefix + "/drive_c/windows/%s/mfc42.dll" % folder,
+                       mfc)
+        path = self.program("B.EXE", imports=("mfc42.dll",))
+        self.assertEqual(self.start(path).returncode, 120)
+        self.assertIn("more.dll", self.shown()[-1][4])
+
     def test_for_another_processor(self):
         path = self.program(imports=("msvcrt.dll",))
         self.program("MSVCRT.DLL", machine=b.I386, dll=True)

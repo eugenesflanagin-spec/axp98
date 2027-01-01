@@ -108,6 +108,29 @@ with tempfile.TemporaryDirectory(prefix='test-axpdlls-') as top:
     check('then nothing is missing', tool('--check', os.path.join(program, 'test.exe')).returncode == 0)
     check('no temporary files stay', not [name for name in os.listdir(target) if name.startswith('.')])
 
+    # installation programs look for the run-time libraries of Visual C++ in the system folder
+    put('MFC42.DLL', image(imports=['msvcp50.dll', 'four.dll'], version=(4, 21)))
+    put('MSVCP50.DLL', image(imports=['seven.dll']))
+    put('SEVEN.DLL', image())
+
+    def in_system(name):
+        path = os.path.join(system, name)
+        return open(path, 'rb').read() if os.path.exists(path) else None
+    result = tool(disc, 'mfc42')
+    check('run-time libraries are in the system folder too', result.returncode == 0 and
+          in_system('mfc42.dll') == copied('mfc42.dll') == image(imports=['msvcp50.dll', 'four.dll'], version=(4, 21)) and
+          in_system('msvcp50.dll') == copied('msvcp50.dll') is not None)
+    check('other libraries are not', in_system('four.dll') is None and in_system('seven.dll') is None)
+    put('MFC42.DLL', image(imports=['msvcp50.dll'], version=(4, 22)))
+    result = tool(disc, 'mfc42')
+    check('they are not taken for libraries of Wine: a newer one replaces them', result.returncode == 0 and
+          in_system('mfc42.dll') == copied('mfc42.dll') == image(imports=['msvcp50.dll'], version=(4, 22)))
+    os.unlink(os.path.join(target, 'mfc42.dll'))
+    put('mfc42.dll', b'from an installation program', system)
+    result = tool(disc, 'mfc42')
+    check('one that is only in the system folder stays as it is', in_system('mfc42.dll') == b'from an installation program' and
+          copied('mfc42.dll') is None)
+
     # without --prefix: WINEPREFIX, or else the Windows folder of the launcher
     def bare(**variables):
         return subprocess.run([sys.executable, TOOL, '--check', os.path.join(program, 'test.exe')], capture_output=True, text=True,

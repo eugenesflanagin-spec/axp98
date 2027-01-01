@@ -9,7 +9,8 @@
 
 SOURCE is a folder, a mounted disc or an ISO image. Files that the disc stores in compressed form (.DL_, .CAB) are
 unpacked. The libraries go to drive_c/windows/alphadlls in the Wine prefix, where only Alpha programs look for them, and
-only after all other places. A library that Wine has itself is never replaced.
+only after all other places. The run-time libraries of Visual C++ (MFC42.DLL and others) go to the system folder of the
+Alpha programs too, because installation programs look for them there. A library that Wine has itself is never replaced.
 
 The prefix is the Windows folder of the launcher axp98, unless --prefix or the variable WINEPREFIX names another one.
 """
@@ -17,6 +18,8 @@ import argparse, os, re, shutil, struct, subprocess, sys, tempfile
 
 MACHINE_ALPHA = 0x184
 FOLDER = 'alphadlls'
+# run-time libraries that belong into the system folder: installation programs look for them there
+IN_SYSTEM = re.compile(r'(mfc|msvc)[a-z]*[0-9]+[a-z]*\.dll')
 
 
 class Problem(Exception):
@@ -209,11 +212,13 @@ def folder_names(path):
 class Prefix:
     def __init__(self, path):
         self.windows = os.path.join(path, 'drive_c', 'windows')
-        self.wine = folder_names(os.path.join(self.windows, 'sysalpha'))
-        if 'ntdll.dll' not in self.wine:
-            raise Problem(f'{path} is not a Wine prefix with support for Alpha programs')
+        self.system = os.path.join(self.windows, 'sysalpha')
         self.folder = os.path.join(self.windows, FOLDER)
         self.own = folder_names(self.folder)
+        # a library that is in both folders came from here, not from Wine
+        self.wine = folder_names(self.system) - {name for name in self.own if IN_SYSTEM.fullmatch(name)}
+        if 'ntdll.dll' not in self.wine:
+            raise Problem(f'{path} is not a Wine prefix with support for Alpha programs')
 
     def missing(self, image, beside=()):
         names = []
@@ -227,15 +232,17 @@ class Prefix:
 
     def save(self, name, data):
         os.makedirs(self.folder, exist_ok=True)
-        handle, temporary = tempfile.mkstemp(dir=self.folder, prefix='.new-')
-        try:
-            with os.fdopen(handle, 'wb') as file:
-                file.write(data)
-            os.chmod(temporary, 0o644)
-            os.replace(temporary, os.path.join(self.folder, name))
-        except BaseException:
-            os.unlink(temporary)
-            raise
+        # first the folder that says whose library it is
+        for folder in [self.folder] + [self.system] * bool(IN_SYSTEM.fullmatch(name)):
+            handle, temporary = tempfile.mkstemp(dir=folder, prefix='.new-')
+            try:
+                with os.fdopen(handle, 'wb') as file:
+                    file.write(data)
+                os.chmod(temporary, 0o644)
+                os.replace(temporary, os.path.join(folder, name))
+            except BaseException:
+                os.unlink(temporary)
+                raise
         self.own.add(name)
 
 

@@ -80,6 +80,10 @@ class Search:
         later = {}
         for folder in ("alphadlls", "", "system"):
             later.update(_names(os.path.join(windows, folder)))
+        # axpdlls puts some libraries into the system folder too. They are not
+        # Wine's own: they may need others that are missing.
+        for name in _names(os.path.join(windows, "alphadlls")):
+            ours.pop(name, None)
         waiting, seen = list(program.imports), set()
         while waiting:
             name = waiting.pop(0)
