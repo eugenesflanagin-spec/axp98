@@ -117,6 +117,29 @@ class WithoutOurPlayer(Entries):
         with open(kept, "rb") as handle:
             self.assertEqual(handle.read()[700000:700006], b"a save")
 
+    def test_a_start_writes_nothing_beside_the_program(self):
+        """Not even Python's own notes, in the source folder or installed."""
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        top, place = os.path.join(HERE, *[os.pardir] * 2), self.base + "/opt"
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("PYTHON")}
+        for to in "menu", "pc98run/menu":
+            for source, target in (("pc98run/bin", "pc98run/bin"),
+                                   ("pc98run/src", "pc98run/src"),
+                                   ("menu", to)):
+                shutil.copytree(
+                    os.path.join(top, source), os.path.join(place, target),
+                    ignore=shutil.ignore_patterns("__pycache__", "tests"))
+            before = sorted(os.walk(place))
+            done = subprocess.run(
+                [sys.executable, place + "/pc98run/bin/pc98run", "--no-ask",
+                 "--add", path], env=env, capture_output=True, text=True,
+                check=False)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn(" in your menu", done.stderr)
+            self.assertEqual(sorted(os.walk(place)), before)
+            shutil.rmtree(place)
+
     def test_a_folder(self):
         path = self.file("Moon Quest/GAME.EXE", PC98_PROGRAM)
         self.start(path)
