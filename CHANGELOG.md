@@ -10,6 +10,22 @@
   - programs for Windows 3.1 no longer crash at random when they use a disk. We found this fault in Wine 12.0-rc3 while testing;
   - ten test programs in `pc98/wine/tests/`, and `alpha/tests/wine/patches.sh`, which finds a new file of Wine that a patch adds but does not name in a `Makefile.in`;
   - the answers of a real PC-98, such as its keyboard type or a screen with 640 x 400 points, are not imitated: none of the programs that we examined asks for them.
+- **The command `axp98`** starts Alpha programs (`alpha/launcher/`). It was tested with the real Wine on private screens with X11, Wayland and Xwayland, not on a real desktop:
+  - checks what a file is, names missing libraries before the start, and shows the command that takes them from your own disc. It also says before the start when a name, a folder or an argument is one that Windows cannot take;
+  - keeps a Windows folder of its own and never uses `~/.wine` for Alpha programs. (A file that is not for Alpha is opened by the program of your desktop. That can be your own Wine, with your own folder.) A program sees drive C: of axp98 and its own folder, and more only with `--share`;
+  - has settings for each program: processor cores, Windows version, display system, folders and libraries of your own. `--dry-run` shows what would be done;
+  - gives back the exit code of the program, explains errors in one sentence, and saves a report when you ask for it;
+  - opens files that are not for Alpha with the program that your desktop has for them, but not through a shell when the name of the file could be taken for a command.
+- **One way from the source code to `axp98 PROGRAM.EXE`**, in `alpha/wine/README.md`:
+  - `apply.sh` applies the patches to Wine and stops at the first error;
+  - `configure-desktop.sh` configures the complete Wine, with X11, Wayland, OpenGL, Vulkan, sound and printing, and stops when a part is missing;
+  - `install.py` puts Wine, the processor module, the launcher and `axpdlls` into one folder. It refuses a build in which something important is missing.
+- `axpdlls` uses the Windows folder of `axp98` when no other is named. It shows names from program files as plain text, and does not look for a name that no library can have.
+- **Test tools for the Alpha half:**
+  - `alpha/tests/sessions`: private desktop sessions with X11, Wayland, Xwayland and KWin, which operate windows from outside, listen to the sound and compare Wine's own tests between Alpha and i386. `desktop-run.sh` opens a program in a closed box on a real desktop; that was not tried yet;
+  - `alpha/tests/accept`: checks of each milestone from a fresh build of the public patches, a scan for private details, and a check that nothing of your own Wine was changed. In the run of 31 December 2026 no check failed, but every milestone still has parts without a test;
+  - `alpha/tests/box`: the closed box that they use.
+- The guide has a new chapter 7 about Alpha programs, and its check now also compares the options of `axp98` with the program.
 - **PC-98 player, first parts.** They cannot run a PC-98 title yet, because the engine is not in the repository; a test pattern stands in for it:
   - `pc98play`, the window program: Wayland and X11, drawing with Vulkan, OpenGL or the processor, sound, keyboard, mouse and controllers. It was tested on private test screens with software drawing only, not with a real graphics card, sound device or controller;
   - `pc98/media`: reads, converts and patches disk images, and makes a hard disk from a folder and back;
@@ -37,12 +53,12 @@
   - shows everything it would do with `--dry-run`;
   - has limits against damaged disk images, with tests;
   - comes with a menu entry, an icon and file types, which are not installed automatically.
-- **Alpha programs under Wine**, first version. There is no package, you have to build it yourself:
+- **Wine for Alpha programs**, first version. There is no package, you have to build it yourself:
   - patches for Wine 12.0-rc3 in `alpha/wine/` and a CPU module in `alpha/wow64axp/` run 32-bit Windows programs for Alpha, also with windows;
   - `alpha/tools/axpdlls` takes libraries that Wine does not have from your own Windows disc;
   - `AXP98_CPUS` limits how many processors a program sees, and `AXP98_OWN_DLLS` names a folder with libraries for one program;
   - tests of Alpha programs under Wine, in a closed box with a private screen, in `alpha/tests/wine/`;
-  - not tested: sound, printing, 3D graphics, a real graphics card;
+  - not tested: printing, 3D graphics, a real graphics card, a real sound device;
   - known faults: a list of parts of Wine that do not build for Alpha, a missing function `__rsqrtf`, and some calls between programs. See `alpha/wine/README.md`.
 - New page `docs/how-the-alpha-rules-were-found.md`: how the rules for Alpha programs were found, how the code for them was written again, and what is not proven.
 - Alpha: the engine has a limit for addresses, and knows the instructions that move numbers in VAX formats.

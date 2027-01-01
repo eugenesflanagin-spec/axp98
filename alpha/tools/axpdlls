@@ -10,6 +10,8 @@
 SOURCE is a folder, a mounted disc or an ISO image. Files that the disc stores in compressed form (.DL_, .CAB) are
 unpacked. The libraries go to drive_c/windows/alphadlls in the Wine prefix, where only Alpha programs look for them, and
 only after all other places. A library that Wine has itself is never replaced.
+
+The prefix is the Windows folder of the launcher axp98, unless --prefix or the variable WINEPREFIX names another one.
 """
 import argparse, os, re, shutil, struct, subprocess, sys, tempfile
 
@@ -237,6 +239,16 @@ class Prefix:
         self.own.add(name)
 
 
+def say(text, file=None):
+    """One line of plain text. Names come out of programs and discs, and could hold signs that steer the terminal."""
+    print(''.join(sign if sign.isprintable() else '\N{REPLACEMENT CHARACTER}' for sign in text), file=file)
+
+
+def possible(name):
+    """Can a library have this name? A program file can name anything, also a path that leads somewhere else."""
+    return name.isprintable() and not set('\\/:*?"<>|[]') & set(name) and bool(name.strip('. '))
+
+
 def missing_for(prefix, program):
     """Names of the libraries that a program needs, with those that libraries in its own folder need."""
     folder = os.path.dirname(os.path.abspath(program))
@@ -264,26 +276,38 @@ def copy(prefix, source, names):
             continue
         done.add(name)
         if name in prefix.wine:
-            print(f'{name}: Wine has this library itself, not copied')
+            say(f'{name}: Wine has this library itself, not copied')
             continue
         note = f' (needed by {parent})' if parent else ''
         try:
+            if not possible(name):
+                raise Problem('no library can have this name')
             place, data = source.find(name)
         except Problem as problem:
-            print(f'{name}{note}: NOT FOUND: {problem}')
+            say(f'{name}{note}: NOT FOUND: {problem}')
             good = False
             continue
         prefix.save(name, data)
-        print(f'{name}{note}: copied from {place}')
+        say(f'{name}{note}: copied from {place}')
         todo += [(item, name) for item in prefix.missing(Image(data))]
     return good
+
+
+def launcher_prefix():
+    """The Windows folder of the launcher, if it was made already (see alpha/docs/settings.md)."""
+    data = os.environ.get('XDG_DATA_HOME', '')
+    if not os.path.isabs(data):
+        data = os.path.join(os.path.expanduser('~'), '.local/share')
+    path = os.path.join(data, 'axp98', 'alpha', 'prefix')
+    return path if os.path.isdir(path) else None
 
 
 def main():
     parser = argparse.ArgumentParser(prog='axpdlls', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--prefix', default=os.environ.get('WINEPREFIX'), metavar='FOLDER',
-                        help='the Wine prefix (default: the variable WINEPREFIX)')
+    parser.add_argument('--prefix', metavar='FOLDER',
+                        default=os.environ.get('WINEPREFIX') or launcher_prefix(),
+                        help='the Wine prefix (default: the variable WINEPREFIX, or else that of the launcher axp98)')
     parser.add_argument('--for', dest='programs', action='append', default=[], metavar='PROGRAM',
                         help='copy what is missing for this program')
     parser.add_argument('--check', action='store_true', help='copy nothing, show what is missing for the programs')
@@ -293,7 +317,8 @@ def main():
 
     try:
         if not args.prefix:
-            raise Problem('name the Wine prefix with --prefix or the variable WINEPREFIX')
+            raise Problem('there is no Windows folder of axp98 yet. Make it with axp98 --prepare, or name another Wine '
+                          'prefix with --prefix')
         prefix = Prefix(args.prefix)
         if args.check:
             programs = args.programs + ([args.source] if args.source else []) + args.names
@@ -303,7 +328,7 @@ def main():
             for program in programs:
                 names = missing_for(prefix, program)
                 complete = complete and not names
-                print(f'{program}: ' + ('missing: ' + ', '.join(names) if names else 'nothing is missing'))
+                say(f'{program}: ' + ('missing: ' + ', '.join(names) if names else 'nothing is missing'))
             return 0 if complete else 1
         names = []
         for name in args.names:
@@ -314,12 +339,12 @@ def main():
         for program in args.programs:
             names += [name for name in missing_for(prefix, program) if name not in names]
             if not names:
-                print(f'{program}: nothing is missing')
+                say(f'{program}: nothing is missing')
         if not args.source or not (args.names or args.programs):
             raise Problem('name the disc or folder, and the libraries or a program; see --help')
         return 0 if copy(prefix, Source(args.source), names) else 1
     except (Problem, OSError) as problem:
-        print(f'axpdlls: {problem}', file=sys.stderr)
+        say(f'axpdlls: {problem}', file=sys.stderr)
         return 2
 
 

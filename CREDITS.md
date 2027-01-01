@@ -73,6 +73,17 @@ Projects that we compared our results with. We used facts from them and no code:
 
 Some rules are in no public document. How we found them, and what we cannot prove, is on the page [How the Alpha rules were found](docs/how-the-alpha-rules-were-found.md).
 
+## The command axp98 (`alpha/launcher/`)
+
+The code is our own. The helper `axpcon` follows [Wine](https://www.winehq.org/) (LGPL-2.1-or-later) in two places:
+
+- **`include/ddk/mountmgr.h`**, Copyright 2007 Alexandre Julliard: the request that tells Wine about a new drive letter. The helper declares the same block of data and the same number for the request.
+- **`wineconsole`**, Copyright 2001, 2002 Eric Pouech: how to give a program a new console window. We learned the way from it and wrote our own code.
+
+The launcher needs [Python](https://www.python.org/) and its standard library (PSF licence), and the changed Wine described above. How it finds the program for a file that is not for Alpha was written from the [freedesktop.org](https://specifications.freedesktop.org/) specifications for MIME applications, shared MIME info and desktop entries. The helper is compiled with [MinGW-w64](https://www.mingw-w64.org/), without its C library.
+
+For its messages it starts [kdialog](https://apps.kde.org/kdialog/), [zenity](https://gitlab.gnome.org/GNOME/zenity) or `notify-send` of libnotify, whichever is installed. None of them is included.
+
 ## Programs used to test the Alpha part
 
 These are separate programs. None of them is included here, and no code was taken from them.
@@ -80,6 +91,7 @@ These are separate programs. None of them is included here, and no code was take
 - **[QEMU](https://www.qemu.org/)** (`qemu-alpha`), by Fabrice Bellard and the QEMU contributors, GPL-2.0: the results of our engine are compared with it.
 - **[nt31toolchain](https://github.com/nt31toolchain)**: used to compile the C test programs, and Wine's libraries for Alpha. See [above](#alpha-programs-under-wine-alphawine-alphawow64axp) for its parts and licences.
 - For the tests under Wine: [bubblewrap](https://github.com/containers/bubblewrap) (a closed box for the tests), Xvfb, xprop and xwininfo from [X.Org](https://www.x.org/), [xdotool](https://github.com/jordansissel/xdotool), [xclip](https://github.com/astrand/xclip), [ImageMagick](https://imagemagick.org/), the window manager [Metacity](https://gitlab.gnome.org/GNOME/metacity), [GCC](https://gcc.gnu.org/) and [MinGW-w64](https://www.mingw-w64.org/). [FFmpeg](https://ffmpeg.org/) is used for one test if it is installed.
+- For the test sessions and the milestone checks also: [Wayfire](https://wayfire.org/), [KWin](https://invent.kde.org/plasma/kwin), [grim](https://gitlab.freedesktop.org/emersion/grim), [PipeWire](https://pipewire.org/), [D-Bus](https://www.freedesktop.org/wiki/Software/dbus/) with the Python modules dbus-python and PyGObject, [Pillow](https://python-pillow.org/), Fontconfig, 7-Zip, and Tesseract and Poppler for the privacy scan.
 - `alpha/tools/axpdlls` uses [cabextract](https://www.cabextract.org.uk/), and bsdtar from [libarchive](https://www.libarchive.org/), to take libraries from the user's own Windows disc.
 
 ## Windows programs for the PC-98 under Wine (`pc98/wine/`, patches W1 to W6)

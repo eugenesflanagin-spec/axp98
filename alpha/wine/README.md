@@ -6,29 +6,97 @@ These patches change **Wine 12.0-rc3** so that it runs 32-bit Windows programs f
 
 There is no package. You build this Wine yourself. It is a first version: see [What does not work](#what-does-not-work).
 
-## Apply the patches
+## From the source code to the first program
 
-Get the source code of exactly this version of Wine. `WORK` stands for a folder of your choice:
+These six steps are the whole way. At the end the command `axp98 PROGRAM.EXE` opens a program for Alpha in its own window. Steps 3 to 6 were run as they stand here on 31 December 2026, on one PC with a relative of Arch Linux, in a [closed test box](../tests/box/README.md) without a network. So the downloads were not repeated. The compiler of step 2 had been built before, with the same options and a few more that only leave out optional parts. Building Wine took about 20 minutes with four jobs on a PC that was busy with other work too.
 
-    git clone --depth 1 --branch wine-12.0-rc3 https://gitlab.winehq.org/wine/wine.git WORK/src
+If you want to test or change this Wine, there are two more builds, which run only in a closed box: a small one for [the tests of the engine and of Wine](../tests/wine/README.md), and one for [test sessions of the desktop parts](../tests/sessions/README.md). You do not need them to use a program.
 
-`AXP98` is the folder of this repository, with its full path. Apply the patches in the order of the file `series`:
+### 1. What you need, and four folders
 
-    export AXP98=/path/to/axp98
-    cd WORK/src
-    P=$AXP98/alpha/wine
-    while read -r p; do
-      case $p in
-        *.sh) sh "$P/patches/$p" || break ;;
-        *)    patch -p1 < "$P/patches/$p" || break ;;
-      esac
-    done < "$P/series"
-    autoconf
-    perl tools/make_requests
+- Linux on an x86-64 PC, and about 12 GB of free space. The finished axp98 and its Windows folder need about 1.7 GB of that; the rest can be deleted at the end;
+- Git, Python 3, GCC, `make`, `patch`, `perl`, autoconf (we used 2.73; another version was not tried), flex, bison, gettext and MinGW-w64, the last one for x86-64 and for i386;
+- to build the compiler: CMake, Ninja, and an ordinary clang and lld;
+- the development files of the desktop parts: X11 with its extensions, Wayland, xkbcommon, OpenGL (libglvnd), Vulkan, FreeType, Fontconfig, PulseAudio, ALSA, CUPS, SDL 2, udev, D-Bus and GnuTLS. If one is missing, step 4 stops and names it.
 
-The last two commands make three files that the patches do not contain: `configure` and two files of Wine's server. You need `patch`, `perl` and autoconf 2.73. Another version of autoconf may work too, but it was not tried.
+On Arch Linux and its relatives this line installs them. The names were looked up on our PC, where the files were installed already:
 
-How to build this Wine, make a prefix and run the tests is in [`alpha/tests/wine/README.md`](../tests/wine/README.md). You also need a compiler for Alpha, see there.
+    sudo pacman -S --needed base-devel git python autoconf mingw-w64-gcc cmake ninja clang lld \
+        libx11 libxcomposite libxcursor libxfixes libxinerama libxi libxrandr libxrender libxext libxxf86vm \
+        wayland libxkbcommon libglvnd vulkan-headers vulkan-icd-loader freetype2 fontconfig libpulse alsa-lib libcups \
+        sdl2-compat systemd-libs dbus gnutls gettext
+
+For other systems, Wine has [lists of packages](https://gitlab.winehq.org/wine/wine/-/wikis/Building-Wine).
+
+Four folders are used below. Type these lines first, in every new terminal. Only the first folder exists already; you can choose other names, with full paths:
+
+    export AXP98=~/axp98                  # this repository
+    export WORK=~/alpha-wine              # source code and build of Wine
+    export COMPILER=~/alpha-compiler      # the finished compiler for Alpha
+    export FOLDER=~/.local/lib/axp98      # the finished axp98
+
+### 2. Build the compiler for Alpha
+
+There was no package with this compiler when this was written. Ours was made from one exact version of the [LLVM source code of nt31toolchain](https://github.com/nt31toolchain/llvm-project). It is not in a branch there, so a normal `git clone` gives another version, which we have not tried. The long number must be complete:
+
+    git init $WORK/llvm
+    git -C $WORK/llvm remote add origin https://github.com/nt31toolchain/llvm-project
+    git -C $WORK/llvm fetch --depth 1 origin 9a94f1a782d59982fab86b4c98779e6b08731f82
+    git -C $WORK/llvm checkout FETCH_HEAD
+    cmake -G Ninja -S $WORK/llvm/llvm -B $WORK/llvm-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$COMPILER \
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DLLVM_USE_LINKER=lld \
+        "-DLLVM_ENABLE_PROJECTS=clang;lld" -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Alpha \
+        -DLLVM_DEFAULT_TARGET_TRIPLE=alpha-windows-msvc -DLLVM_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_TESTS=OFF \
+        -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INSTALL_TOOLCHAIN_ONLY=ON \
+        "-DLLVM_TOOLCHAIN_TOOLS=llvm-ar;llvm-ranlib;llvm-lib;llvm-dlltool;llvm-nm;llvm-objdump;llvm-objcopy;llvm-strip;llvm-readobj;llvm-rc;llvm-mc;llvm-windres"
+    ninja -C $WORK/llvm-build
+    ninja -C $WORK/llvm-build install
+
+Afterwards `$COMPILER/bin/clang` is there, and `$WORK/llvm` and `$WORK/llvm-build` can be deleted.
+
+### 3. Get Wine and apply the patches
+
+It must be exactly this version of Wine:
+
+    git clone --depth 1 --branch wine-12.0-rc3 https://gitlab.winehq.org/wine/wine.git $WORK/src
+    $AXP98/alpha/wine/apply.sh $WORK/src
+
+`apply.sh` applies the patches in the order of the file `series` and stops at the first error. It also makes three files that the patches do not contain: `configure` and two files of Wine's server. The last line must be `All patches are applied.`
+
+### 4. Build Wine
+
+    export PATH=$COMPILER/bin:$PATH
+    $AXP98/alpha/wine/configure-desktop.sh $WORK/src $WORK/build --disable-tests
+    make -C $WORK/build -k -j4
+
+- `configure-desktop.sh` switches on every part that a desktop needs, and stops when one of them is missing. `--disable-tests` leaves out Wine's own test programs.
+- `-j4` means four jobs at once. Take a smaller number if your PC has little memory.
+- **`make` ends with an error, and that is expected.** A few parts of Wine cannot be built for Alpha: `hal`, `ntoskrnl`, `icu`, `winsqlite3`, `winedbg`, and `vcomp` with its four versions. `-k` tells `make` to go on with everything else. The next step checks whether the rest is complete.
+
+### 5. Put everything into one folder
+
+    $AXP98/alpha/wine/install.py $WORK/build $FOLDER
+
+This builds the part that carries out Alpha instructions (`wow64axp.dll`) and the small helper of the launcher (`axpcon`), and puts them into `$FOLDER` together with Wine, the launcher and the tool `axpdlls`. It needs no administrator rights. A folder with other files in it is refused. `make install` of Wine cannot be used, because of the parts that are missing.
+
+`$WORK` is no longer needed now. Keep it if you want to update axp98 later without building everything again.
+
+### 6. Start a program
+
+    $FOLDER/launcher/bin/axp98 PROGRAM.EXE
+
+If you want to type only `axp98`, make a link. On most systems `~/.local/bin` is searched for commands:
+
+    mkdir -p ~/.local/bin
+    ln -s $FOLDER/launcher/bin/axp98 ~/.local/bin/axp98
+
+The first start makes the Windows folder of axp98. That took about half a minute here. [settings.md](../docs/settings.md) explains the options, the settings, and what a program can see of your files. A program that needs a library from a Windows disc: see [Missing libraries](../docs/settings.md#missing-libraries).
+
+### Updates, and removing it
+
+After `git pull`, run step 5 again; it takes a minute or two. If the files in `alpha/wine/patches` have changed, delete `$WORK/src` and `$WORK/build` and begin with step 3. Close all Alpha programs first. Your Windows folder and settings stay. At the next start axp98 brings the Windows folder up to date.
+
+To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/bin/axp98`. Your settings are in `~/.config/axp98`. The Windows folder, with everything that Alpha programs have saved on their drive C:, is in `~/.local/share/axp98`.
 
 ## What the patches do
 
@@ -64,9 +132,10 @@ A file can be in more than one patch.
 
 ## What does not work
 
-- These parts of Wine do not build for Alpha: `winedbg`, `icu`, `vcomp` and its versions, `hal`, `ntoskrnl` and `winsqlite3`. Wine's own test programs were not built for Alpha in the version tested here.
+- These parts of Wine do not build for Alpha: `winedbg`, `icu`, `vcomp` and its versions, `hal`, `ntoskrnl` and `winsqlite3`. Wine's own test programs are left out too (`--disable-tests`).
 - `__rsqrtf`, a function of the C library, is missing. Two of the program files that we looked at ask for it.
-- Not tested: sound, printing, 3D graphics, drawing with a real graphics card, game controllers, installers, programs that use the network.
+- On a real desktop only Minesweeper was seen, once, with an earlier build.
+- Not tested: a real sound device, printing, 3D graphics, drawing with a real graphics card, game controllers, installers, programs that use the network. In a closed box, the sound recorder of Windows NT 4 played a tone that arrived at a silent sound server.
 - Two kinds of calls between programs are probably wrong and were not tested with old programs: asynchronous remote procedure calls (`NdrAsyncClientCall`), and calls of COM objects in another program with numbers of the type `float` as arguments.
 - A program that calls the memory functions of the Alpha compiler with a negative length can overwrite its own memory. Correct programs do not do that.
 - No test has run on a real Alpha computer.

@@ -106,7 +106,29 @@ with tempfile.TemporaryDirectory(prefix='test-axpdlls-') as top:
     result = tool(iso, '--for', os.path.join(program, 'test.exe'))
     check('for a program, from a disc image', result.returncode == 0 and copied('four.dll') == image() == copied('five.dll'))
     check('then nothing is missing', tool('--check', os.path.join(program, 'test.exe')).returncode == 0)
+    # names out of a program file: no sign that steers the terminal is shown, and no path or pattern is looked for
+    put('strange.exe', image(imports=['a\x1b[31m\nb.dll', 'alpha/four.dll', '..\\\\four.dll', '*.dll', '..'], flags=0x102), program)
+    for args in (['--check', os.path.join(program, 'strange.exe')], [disc, '--for', os.path.join(program, 'strange.exe')]):
+        result = tool(*args)
+        text = result.stdout + result.stderr
+        check(f'strange names are shown as plain text: {args[0] == "--check"}',
+              result.returncode == 1 and '\x1b' not in text and '[31m' in text and 'Traceback' not in text)
+    check('strange names are never looked for', result.stdout.count('no library can have this name') == 5 and
+          len(result.stdout.splitlines()) == 5)
     check('no temporary files stay', not [name for name in os.listdir(target) if name.startswith('.')])
+
+    # without --prefix: WINEPREFIX, or else the Windows folder of the launcher
+    def bare(**variables):
+        return subprocess.run([sys.executable, TOOL, '--check', os.path.join(program, 'test.exe')], capture_output=True, text=True,
+                              env={'PATH': os.environ['PATH'], 'HOME': top, **variables})
+    result = bare()
+    check('no prefix at all: says how to make one', result.returncode == 2 and 'axp98 --prepare' in result.stderr)
+    data = os.path.join(top, '.local', 'share')
+    os.makedirs(os.path.join(data, 'axp98', 'alpha'))
+    os.symlink(prefix, os.path.join(data, 'axp98', 'alpha', 'prefix'))
+    check('the Windows folder of the launcher is found', bare().returncode == 0)
+    check('also at another place', bare(HOME='/nonexistent', XDG_DATA_HOME=data).returncode == 0)
+    check('WINEPREFIX counts more', 'not a Wine prefix' in bare(WINEPREFIX=disc).stderr)
 
     maker = shutil.which('gcab') or shutil.which('lcab')
     if maker and shutil.which('cabextract'):

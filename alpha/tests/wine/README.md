@@ -7,8 +7,9 @@ programs of Windows NT 4 for Alpha. Everything runs in a closed box (bubblewrap)
 card, a private screen (Xvfb), and only one folder that can be written, the working folder. The box can read this
 repository, but it can't change it. Your own Wine and its prefixes are not touched.
 
-At present this is also the only way in this repository to build and start this Wine. There is no package, and no script
-yet that opens a program on your own desktop.
+**If you only want to use an Alpha program, you do not need this page.** Follow [alpha/wine/README.md](../../wine/README.md):
+it builds a complete Wine and the command `axp98`. The build described here is smaller and faster. It leaves out sound,
+Wayland, 3D graphics and printing, and it runs only in the closed box.
 
 ## What you need
 
@@ -17,36 +18,13 @@ yet that opens a program on your own desktop.
   whether the box opens and simple commands run in it
 - the tools and development files that Wine itself needs, see <https://gitlab.winehq.org/wine/wine/-/wikis/Building-Wine>
 - the Alpha compiler: clang and lld with the target `alpha-windows` from
-  [nt31toolchain](https://github.com/nt31toolchain), see [below](#the-alpha-compiler). To build it you need CMake, Ninja,
-  Python 3, and an ordinary clang and lld
-- Wine 12.0-rc3 with the patches in [`alpha/wine`](../../wine/README.md)
+  [nt31toolchain](https://github.com/nt31toolchain). How to build it is in
+  [step 2 of the Wine page](../../wine/README.md#2-build-the-compiler-for-alpha)
+- Wine 12.0-rc3 with the patches in `alpha/wine`, see
+  [step 3 there](../../wine/README.md#3-get-wine-and-apply-the-patches)
 - about 4 GB of free space, and about 6 GB more to build the compiler
 - for the tests with original programs: your own disc of Windows NT 4 for Alpha, and bsdtar (libarchive) and cabextract
   to unpack it, see [below](#programs-from-your-own-disc). This repository contains no such files.
-
-## The Alpha compiler
-
-There was no package with this compiler when this was written, so it has to be built. Ours was made from one exact version
-of the [LLVM source code of nt31toolchain](https://github.com/nt31toolchain/llvm-project). It is not in a branch there, so
-a normal `git clone` gives another version, which we have not tried. These commands get the right one. The long number
-must be complete:
-
-    git init SOURCE
-    git -C SOURCE remote add origin https://github.com/nt31toolchain/llvm-project
-    git -C SOURCE fetch --depth 1 origin 9a94f1a782d59982fab86b4c98779e6b08731f82
-    git -C SOURCE checkout FETCH_HEAD
-
-Then build it. We used these options and a few more that only leave out optional parts. `SOURCE`, `BUILD` and `INST` are
-folders of your choice, with their full paths; `INST` is the one that is needed later.
-
-    cmake -G Ninja -S SOURCE/llvm -B BUILD -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=INST \
-        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DLLVM_USE_LINKER=lld \
-        "-DLLVM_ENABLE_PROJECTS=clang;lld" -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Alpha \
-        -DLLVM_DEFAULT_TARGET_TRIPLE=alpha-windows-msvc -DLLVM_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_TESTS=OFF \
-        -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INSTALL_TOOLCHAIN_ONLY=ON \
-        "-DLLVM_TOOLCHAIN_TOOLS=llvm-ar;llvm-ranlib;llvm-lib;llvm-dlltool;llvm-nm;llvm-objdump;llvm-objcopy;llvm-strip;llvm-readobj;llvm-rc;llvm-mc;llvm-windres"
-    ninja -C BUILD
-    ninja -C BUILD install
 
 ## Folders
 
@@ -157,6 +135,9 @@ publish such pictures of Microsoft's programs.
     alpha/tests/wine/wbox.sh env WM=1 wsession.sh look.sh /work/run/shots 30 /orig/nt4/notepad.exe
 
 ## Two variables for running programs
+
+The command `axp98` sets them from its options `--cores` and `--own-library`, see [settings.md](../../docs/settings.md).
+In this test box you set them yourself:
 
 - `AXP98_CPUS=N`: the program sees N processors. Only values from 1 up to one less than the real number count. All programs
   of the prefix must have ended before.

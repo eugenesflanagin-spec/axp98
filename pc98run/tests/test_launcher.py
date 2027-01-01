@@ -503,7 +503,9 @@ class Running(Home):
         path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
         self.run_cli("--no-ask", path)
         folder = os.path.join(self.base, "data/pc98run/titles")
-        work = workdir.Work(os.path.join(folder, os.listdir(folder)[0]))
+        # the lock file of the folder is in there too, and the order of the names depends on the file system
+        name, = [name for name in os.listdir(folder) if name != ".lock"]
+        work = workdir.Work(os.path.join(folder, name))
         work.lock()
         self.addCleanup(work._lock.close)
         code, _, err = self.run_cli("--no-ask", path)
