@@ -425,8 +425,8 @@ class Run:
                 plan = self.settle_for_player(job, engine)
             self.remember_title(engine, job)
             plan.write()
-            if self.manifest:            # a start that is refused before this
-                self.manifest.save()     # changes no list
+            # A start that is refused before this leaves `own` as it was.
+            (self.manifest or self.folder).save()
         except BaseException as error:
             if self.work and not self.dry:
                 self.undo()
@@ -476,9 +476,8 @@ class Run:
             self.work.folder
         self.entry.settle(self.title, job)
         saves = self.setting("saves", "auto")
-        if saves == "original" and self.manifest and \
-                not self.may_change_originals():
-            saves = "copy"
+        if saves == "original" and not self.may_change_originals(job):
+            saves = "auto"
         if self.options.reset_saves:
             self.reset()
         steps = self.prepare_folder(job, saves) if self.title.root else \
@@ -699,14 +698,21 @@ class Run:
             self.profile.set(job.program, known, "programs")
         job.platform = known
 
-    def refuse_before_a_question(self, job):
+    def refuse_before_a_question(self, job,
+                                 platforms=(detect.IBMPC, detect.PC98)):
         """Nobody is asked when no answer can lead to a start, for example
         because no emulator is installed."""
         wanted = self.setting("engine")
-        for platform in (detect.IBMPC, detect.PC98):
+        hard = [disk for disk in self.opened if disk.shape]
+        for platform in platforms:
             try:
-                trial = dataclasses.replace(job, root=self.title.root,
-                                            platform=platform)
+                trial = dataclasses.replace(
+                    job, root=self.title.root, platform=platform,
+                    formats={images.BY_ENDING.get(
+                        os.path.splitext(disk.line["file"])[1],
+                        disk.report.format) for disk in self.opened},
+                    hard_disks=[disk.path for disk in hard],
+                    shapes=[disk.shape for disk in hard])
                 engine = engines.pick(trial, wanted)
                 trial.extras = self.profile.extras(engine.name)
                 engine.check_program(trial)
@@ -767,43 +773,52 @@ class Run:
 
     # ---- working copies
 
-    def may_change_originals(self):
-        """`saves = original` in the profile of a title means the files in
-        its list `own`. Only the user puts files there, all of one start, by
-        --saves original or a Yes in have_moved(). Its entry does not."""
-        title, files = self.manifest, [
-            report.path for report in self.title.reports]
+    def may_change_originals(self, job):
+        """`saves = original` in the profile of a title means the disks or
+        the folder in its list `own`. Only the user puts them there, all of
+        one start, by --saves original or a Yes in have_moved(). Its entry
+        does not."""
+        title, files = (self.folder, [self.look.root]) if self.look else (
+            self.manifest, [report.path for report in self.title.reports])
         other = [path for path in files if not title.owns(path)]
         if (other or not self.options.entry) and profiles.wants_originals(
-                self.options) or self.have_moved():
+                self.options) or self.have_moved(title, job):
+            if len(files) < len(title.own):
+                self.notes.append(
+                    "this title now saves into fewer files than before: %s. "
+                    "If you want all of them, start them together once with "
+                    "--saves original" % _first(files))
             title.data["own"] = files
         elif other and (title.own or self.profile.get("saves") == "original"):
+            text = "%(path)s is not %(one)s that this title saves into: " \
+                "%(own)s. So" if title.own else "pc98run does not know into " \
+                "which %(disks)s this title saves, so"
             self.notes.append((
-                "%s is not one of the disks that this title saves into: %s. "
-                "So" % (other[0], _first(title.own)) if title.own else
-                "pc98run does not know into which disks this title saves, so")
-                + " none of your disks is changed, and the private copy is "
-                "used. To let the title save into your disks, start them once "
-                "with --saves original")
+                text + " %(yours)s changed, and %(copy)s is used. To let the "
+                "title save into your %(disks)s, start %(them)s once with "
+                "--saves original") % {**title.WORDS, "path": other[0],
+                                       "own": _first(title.own or other)})
             return False
         return True
 
-    def have_moved(self):
+    def have_moved(self, title, job):
         """Nothing of the list is left: then only the user knows whether these
         are the same disks or a backup. --add starts nothing, asks nothing."""
-        own = self.manifest.own
-        if not own or self.options.add or any(map(os.path.isfile, own)):
+        if not title.own or self.options.add or \
+                any(map(os.path.exists, title.own)):
             return False
+        self.refuse_before_a_question(job, [job.platform])
+        words = {**title.WORDS, "own": _first(title.own)}
         # kdialog and zenity do not break long lines.
         return self.answer(library.Question("moved", (
-            "The disks that this title saves into are not at their place:\n"
-            "%s\nHave you moved them, and are the disks that you have opened "
-            "now the same ones?\nAnother copy, such as a backup, is not the "
-            "same." % _first(own)), [
-                "No. They are not changed. The title uses its private copy, "
-                "which can hold older saves",
-                "Yes. From now on the title saves into the opened disks"],
-            can_wait=True)) == 1
+            "The %(disks)s that this title saves into %(are)s not at "
+            "%(their)s place:\n%(own)s\nHave you moved %(them)s, and %(are)s "
+            "the %(disks)s that you have opened now the same?\nAnother copy, "
+            "such as a backup, is not the same.") % words, [
+                "No. %(They)s not changed. The title uses %(copy)s, which can "
+                "hold older saves" % words,
+                "Yes. From now on the title saves into the opened %(disks)s"
+                % words], can_wait=True)) == 1
 
     def prepare_disks(self, job, saves):
         if saves == "overlay":
@@ -851,8 +866,8 @@ class Run:
             if self.manifest.changed():
                 self.notes.append(
                     "the private copy of this title also holds saves. They "
-                    "are separate, stay as they are, and are used again "
-                    "without --saves original")
+                    "are separate and are not joined with those in your "
+                    "disks. --saves copy uses them")
             return []
         sources = [report.path for report in self.title.reports]
         for path in self.work.changed_sources(sources):
@@ -942,10 +957,11 @@ class Run:
             if name != saves and self.holds_saves(name):
                 self.notes.append(
                     "other changes to this title are separate and stay in %s. "
+                    "They are not joined with those that are used now. "
                     "--saves %s uses them" % (place, name))
         if saves == "original":
             job.root, job.in_place = root, True
-            self.in_place = not os.path.isdir(title.copy)
+            self.in_place = True
             self.notes.append("changes go into the original folder")
             return []
         # A menu entry can start the private copy without the original.
@@ -1005,7 +1021,6 @@ class Run:
                 self.folder.start_from(self.look)
             self.folder.complete(self.look)
             self.folder.data["program"] = job.program
-            self.folder.save()
         # A part of the disks does not give the whole title another name.
         if not self.manifest or self.is_new or \
                 len(self.opened) >= len(self.manifest.disks):
@@ -1021,7 +1036,10 @@ class Run:
             if self.manifest:
                 self.manifest.remember_originals(self.opened)
                 return
-            self.folder.start_from(folders.Look(self.title.root))
+            now = folders.Look(self.title.root)
+            if not os.path.isdir(self.folder.copy):
+                self.folder.start_from(now)
+            self.folder.data["own_files"] = now.total
             self.folder.save()
 
     # ---- the end

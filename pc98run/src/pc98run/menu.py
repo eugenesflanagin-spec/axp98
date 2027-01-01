@@ -159,8 +159,7 @@ def open_title(options):
     name = profile.get("name", section="title") or title_id
     if not kept:
         return _from_disks(name, known, options, saves == "original")
-    return _from_folder(name, kept, profile, saves,
-                        options.reset_saves), kept, []
+    return _from_folder(name, kept, profile, saves, options), kept, []
 
 
 def _from_disks(name, known, options, in_place):
@@ -172,7 +171,9 @@ def _from_disks(name, known, options, in_place):
     has_copies = all(os.path.isfile(known.path_of(line)) for line in lines)
     in_place = in_place and bool(known.own or not has_copies or
                                  profiles.wants_originals(options))
-    sources, notes = _own_disks(name, known, lines) if in_place else (
+    sources, notes = _own_files(name, known, manifest.only_places(lines), {
+        path for line in lines if manifest.counts(line)
+        for path in manifest.places(line)}) if in_place else (
         list(dict.fromkeys(map(manifest.place_of, lines))), [])
     if options.reset_saves or in_place or not has_copies:
         _must_be_there(name, sources)
@@ -196,36 +197,48 @@ def _from_disks(name, known, options, in_place):
     return title, known, opened
 
 
-def _own_disks(name, known, lines):
-    """The files that the title saves into, and notes. It starts without a
-    disk for saves that is gone, and the user may have another."""
-    own = known.own or manifest.only_places(lines)
+def _own_files(name, known, places, needed=()):
+    """What the title saves into, or the only `places` where it was opened,
+    and notes. It starts without a disk for saves that is gone, so one that
+    is not `needed`, and the user may have another."""
+    own, words = known.own or places, {**known.WORDS, "name": name}
     if not own:
         raise titles.TitleError(
-            'pc98run does not know into which disks "%s" saves. Open these '
-            "disks themselves, once with --saves original" % name)
-    needed = {path for line in lines if manifest.counts(line)
-              for path in manifest.places(line)}
-    there = list(filter(os.path.isfile, own))
+            'pc98run does not know into which %(disks)s "%(name)s" saves. '
+            "Open the %(disks)s, not the entry, once with --saves original"
+            % words)
+    there = list(filter(os.path.exists, own))
     gone = [path for path in own if path not in there]
     lost = [path for path in gone if path in needed or not there]
     if lost:
-        raise titles.TitleError(
-            '"%s" saves into its own disks, and %s is not there. Connect its '
-            "drive, or open the disks once %s. Then the entry works again" % (
-                name, lost[0], "with --saves original" if there else
-                'at their new place and answer "Yes"'))
+        raise titles.TitleError((
+            '"%(name)s" saves into its own %(disks)s, and %(path)s is not '
+            "there. Connect its drive, or open the %(disks)s once " + (
+                "with --saves original. Then the entry works again"
+                if there or not known.own else
+                'at %(their)s new place and answer "Yes". Then the entry '
+                "works again. If nothing is asked there, another program has "
+                "written into %(them)s. Then start %(them)s once with --saves "
+                "original --remember, which makes a new entry")) % {
+                    **words, "path": lost[0]})
     has_user_disk = any(path not in needed for path in there)
     return there, [] if has_user_disk else [
         "%s is not there, so the title starts without this user disk" % path
         for path in gone]
 
 
-def _from_folder(name, kept, profile, saves, reset):
+def _from_folder(name, kept, profile, saves, options):
     source, root = profile.get("source", section="title"), kept.copy
+    if saves == "original" and not kept.own and \
+            not profiles.wants_originals(options):
+        saves = "auto"                       # as in _from_disks()
     if saves == "auto" and os.path.isdir(kept.overlay):
         saves = profile.get("saves", section=STATE)      # see Run.own_saves()
-    if reset or saves in ("original", "overlay") or not os.path.isdir(root):
+    if saves == "original":
+        (source,), _ = _own_files(name, kept, kept.only_places())
+        root = source
+    elif options.reset_saves or saves == "overlay" or \
+            not os.path.isdir(root):
         _must_be_there(name, [source])
         root = source
     program = "" if profile.get("start") else \

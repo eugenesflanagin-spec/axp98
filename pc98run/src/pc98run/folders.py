@@ -71,6 +71,14 @@ class Look:
             sorted(self.files.items())).encode(
                 "utf-8", "surrogateescape")).hexdigest()[:16]
 
+    @property
+    def total(self):
+        """The same with check sums, or empty when that takes too long."""
+        return self.mark + hashlib.sha256(json.dumps(sorted(
+            (name, self.sum(name)) for name in self.files)).encode()
+                                          ).hexdigest() \
+            if self.is_small else ""
+
     def summed(self):
         """All files, with check sums unless reading them takes too long."""
         if self.is_small:
@@ -120,11 +128,14 @@ def _files(root):
 
 # --------------------------------------------------------------- the titles
 
-class Folder:
+class Folder(manifest.OwnFiles):
     """A title that is a folder, and what is known about its original."""
     # For questions and messages, see library.py.
     PART, THESE, THEY = "file", "this folder", "It gets saves of its own"
     CLAUSE = "This folder has got"
+    WORDS = {"disks": "folder", "one": "the folder", "are": "is",
+             "yours": "this folder is not", "They": "It is",
+             "them": "it", "their": "its", "copy": "a private folder"}
     disks = ()
 
     def __init__(self, title_id, data=None):
@@ -133,7 +144,7 @@ class Folder:
         self.copy = os.path.join(self.folder, "drive_c")
         self.overlay = os.path.join(self.folder, "overlay")
         self.data = data or {"format": FORMAT, "title": title_id,
-                             "places": [], "files": {}}
+                             "own": [], "places": [], "files": {}}
         self.is_old = data is None           # there is no good file yet
 
     @property
@@ -171,7 +182,21 @@ class Folder:
         profiles.write_whole(path, text)
         self.is_old = False
 
+    def settle_own(self):
+        """Once, for a list of an older version. When the folder was opened at
+        several places, or a private one may hold saves too, nobody knows."""
+        profile = library._profile(self.title_id)
+        self.data["own"] = self.only_places() if profile and \
+            profile.get("saves") == "original" and not any(
+                map(os.path.isdir, (self.copy, self.overlay))) else []
+        return self
+
     # ---- places
+
+    def only_places(self):
+        """The folder, or [] when it was opened at several places."""
+        places = [place["path"] for place in self.data["places"]]
+        return places if len(places) == 1 else []
 
     def claim(self, root):
         """When this title was last chosen for this place, or None."""
@@ -302,7 +327,9 @@ def _is_good(data):
         isinstance(data.get("places"), list) and \
         isinstance(data.get("files"), dict) and \
         isinstance(data.get("not_asked", []), list) and \
+        manifest._is_list(data, "own", manifest._is_text) and \
         isinstance(data.get("program", ""), str) and \
+        isinstance(data.get("own_files", ""), str) and \
         all(map(is_place, data["places"])) and \
         all(map(is_entry, data["files"].values()))
 
@@ -324,7 +351,8 @@ def load(title_id):
             data["format"] > FORMAT:
         raise manifest.LaterVersion(path)
     if _is_good(data):
-        return Folder(title_id, data)
+        found = Folder(title_id, data)
+        return found if "own" in data else found.settle_own()
     # A title of an older version, or the file is damaged.
     profile = library._profile(title_id)
     source = profile.get("source", section="title") if profile else ""
@@ -336,7 +364,7 @@ def load(title_id):
     if source:
         found.data["places"] = [{"path": os.path.realpath(source), "at": 0,
                                  "sure": True}]
-    return found
+    return found if os.path.lexists(path) else found.settle_own()
 
 
 # ---------------------------------------------------------------- comparing
@@ -400,12 +428,14 @@ def compare(title, look, here):
     if not title.files:
         return _compare_old(title, look, here)
     differ, others = title.compared(look), title.others(look.root)
-    if not differ:
+    left = title.data.get("own_files", "")       # in its own folder
+    if not differ or left.startswith(look.mark) and left == look.total:
         return Fit(title, HERE if here else SAME)
     is_like = title.is_like(look, differ, here)
     if here:
         if title.was_told(look) or is_like and (
-                title.is_sure(look.root) or not others):
+                title.is_sure(look.root) or title.owns(look.root) or
+                not others):
             return Fit(title, HERE)
         return Fit(title, ASK, "The files in %s are not the same as before. "
                    "Is this still the title that you started then? \"Yes\" "
@@ -502,8 +532,8 @@ def _choose(fits, known, root, answers, choose_again, notes):
         others = same[0].title.others(root)
         if others:
             notes.append("the files are the same as in %s, so this is the "
-                         "same title with the same saves. --choose-saves can "
-                         "give this folder saves of its own" % others[-1])
+                         "same title. --choose-saves can give this folder "
+                         "saves of its own" % others[-1])
         return same[0]
     maybe = [fit for fit in fits if fit.rank == ASK]
     return library._ask(maybe, answers, True, maybe[0].text, notes) \

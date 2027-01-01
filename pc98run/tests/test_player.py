@@ -421,7 +421,7 @@ if FILE.endswith(".fdd"):
         self.assertNotIn("separate", self.start(path, "--saves", "original"))
         with open(copy, "r+b") as disk:
             disk.write(b"saved")
-        self.assertIn("They are separate, stay as they are", self.start(
+        self.assertIn("--saves copy uses them", self.start(
             path, "--saves", "original"))
 
     def test_disks_that_came_in_the_window(self):

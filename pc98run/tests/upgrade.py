@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -140,6 +141,9 @@ def titles(world):
         "in the original": (world.file("Own/own.hdm", b.fat_floppy(
             {**DOS, "OWN": b"1"}, b.LOADER)), "--saves", "original",
             "--remember"),
+        "a folder of its own": (world.file("Mine/MINE.EXE", PROGRAM + b"\x91"),
+                                "--saves", "original", "--platform", "pc98",
+                                "--remember"),
         "a folder": (world.file("Quest/QUEST.EXE", PROGRAM), "--start",
                      "QUEST.EXE", "--platform", "pc98", "--remember"),
         "an overlay": (world.file("Large/LARGE.EXE", PROGRAM + b"\x90"),
@@ -218,6 +222,15 @@ def main():
                 path)[:-8]))
             world.check(now in before.values(), "%s: %s" % (path, now))
         world.check(world.saves() == saves, "the saves after the entries")
+        # A backup of files that a title saves into is not written.
+        for name in "in the original", "a folder of its own":
+            path = world_titles[name][0]
+            backup = shutil.copytree(os.path.dirname(path), "%s/games/Backup/%s"
+                                     % (world.base, name))
+            now = world.start(NEW, os.path.join(
+                backup, os.path.basename(path)))
+            world.check(world.home in (now["disks"] + [now["place"]])[0],
+                        "%s, a backup: %s" % (name, now))
         print("%d checks are right, %d are wrong" % (world.right,
                                                      len(world.wrong)))
     return bool(world.wrong)

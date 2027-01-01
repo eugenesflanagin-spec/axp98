@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, os.pardir, "src")]
 
 import builders as b  # noqa: E402
-from pc98run import ask, profiles  # noqa: E402
+from pc98run import ask, engines, profiles, workdir  # noqa: E402
 from test_launcher import tree  # noqa: E402
 from test_player import PC98_PROGRAM, Player  # noqa: E402
 
@@ -353,6 +353,471 @@ class WhereTheSavesAre(Folders):
         self.file("over/STORY.DAT", b"English")
         self.assertIn("lie over the new files", self.told(one))
         self.assertEqual(self.told(one), "")
+
+
+class OwnFolder(Folders):
+    """`saves = original` in the profile of a title in a folder: it saves
+    into the folder in its list `own`, and into no other folder of the user.
+    For disks see OwnDisks in test_saves.py."""
+
+    def setUp(self):
+        super().setUp()
+        # pc98play takes no overlay. This one counts in its drive C: as well.
+        self.install("dosbox-x", script="""
+d=drive_c; /usr/bin/grep -q "t overlay" dosbox-x.conf && d=changes
+n=$(/bin/cat $d/COUNT.DAT 2>/dev/null); printf %d $((n + 1)) > $d/COUNT.DAT""")
+
+    def counts(self):
+        """{folder: how often a title has saved in it}"""
+        found = {}
+        for folder, _, files in os.walk(self.games):
+            if "COUNT.DAT" in files:
+                with open(folder + "/COUNT.DAT", encoding="ascii") as handle:
+                    found[folder] = int(handle.read())
+        return found
+
+    def go(self, *words, answer=None, code=0):
+        """Start, and answer one question when there is an answer. Another
+        question is an error. Returns what pc98run says."""
+        self.asked = []
+
+        def choose(_title, text, choices):
+            self.asked.append((text, choices))
+            return next(number for number, choice in enumerate(choices)
+                        if choice.startswith(answer or "no question"))
+
+        with mock.patch.object(ask, "choose", side_effect=choose):
+            found, _, said = self.run_cli(*words)
+        self.assertEqual((found, len(self.asked)), (code, bool(answer)),
+                         (said, self.asked))
+        return said
+
+    def assertInPlace(self, folder, *words, **more):
+        """This start saves into this folder of the user and no other."""
+        wanted = self.counts()
+        wanted[folder] = wanted.get(folder, 0) + 1
+        said = self.go(*words, **more)
+        self.assertEqual(self.counts(), wanted, said)
+        return said
+
+    def assertPrivate(self, *words, **more):
+        """This start changes nothing of the user, and it saves."""
+        def saves():
+            return {path: os.stat(path).st_mtime_ns for path in glob.glob(
+                self.titles + "/*/[do]*/COUNT.DAT")}
+
+        before, private = tree(self.games), saves()
+        said = self.go(*words, **more)
+        self.assertEqual(tree(self.games), before, said)
+        self.assertNotEqual(saves(), private, said)
+        return said
+
+    def assertRefused(self, folder, *words, **more):
+        said = self.assertPrivate(*(words or [folder]), **more)
+        self.assertIn(folder + " is not the folder that this title saves "
+                      "into: ", said)
+        self.assertIn("once with --saves original", said)
+        self.assertNotIn("same saves", said)
+        return said
+
+    def afresh(self):
+        for path in self.games, self.titles, self.base + "/config":
+            shutil.rmtree(path, ignore_errors=True)
+
+    def begin(self, name="play"):
+        """The user lets a title save into a folder. Returns (it, its id)."""
+        one = self.game(name)
+        self.assertInPlace(one, "--saves", "original", "--remember", one)
+        title, = self.titles_there()
+        self.assertEqual(self.own(title), [one])
+        return one, title
+
+    def own(self, title):
+        path = "%s/%s/folder.json" % (self.titles, title)
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)["own"]
+
+    def copied(self, one, name):
+        return shutil.copytree(one, os.path.join(self.games, name))
+
+    def moved(self, one, name):
+        two = os.path.join(self.games, name)
+        os.makedirs(os.path.dirname(two), exist_ok=True)
+        os.rename(one, two)
+        return two
+
+    def entry(self, title):
+        return "--entry", "axp98-pc98-" + title
+
+    # ---- who writes the list
+
+    def test_a_start_with_saves_original(self):
+        one, title = self.begin()
+        two = self.copied(one, "backup")
+        self.assertInPlace(two, "--saves", "original", two)
+        self.assertEqual(self.own(title), [two])
+        self.assertInPlace(two, two)
+        self.assertInPlace(two, *self.entry(title))
+        self.assertRefused(one)
+        self.assertInPlace(one, "--saves", "original", one)
+        # It has changed since then, so there is the question for the title.
+        self.assertRefused(two, answer="Yes")
+        self.assertRefused(two)
+        self.assertEqual(self.titles_there(), [title])
+
+    def test_nothing_else_writes_the_list(self):
+        one, title = self.begin()
+        two = self.copied(one, "backup")
+        before = tree(two)
+        overlay = "--engine", "dosbox-x", "--saves", "overlay"
+        for words in ([two], ["--saves", "copy", two],
+                      ["--saves", "auto", two], [*overlay, two],
+                      ["--saves", "copy", one], [*overlay, one],
+                      ["--add", two], ["--add", one], ["--reset-saves", two],
+                      ["--dry-run", "--saves", "original", two]):
+            with self.subTest(words):
+                self.go(*words)
+                self.assertEqual(self.own(title), [one])
+        self.go(*self.entry(title), *overlay)
+        with mock.patch.object(engines.Plan, "write", side_effect=OSError(
+                errno.ENOSPC, "full")):
+            self.go("--saves", "original", two, code=1)
+        for name in "pc98play", "dosbox-x":      # a start that is refused
+            os.rename(self.bin + "/" + name, self.base + "/" + name)
+        self.go("--saves", "original", two, code=4)
+        for name in "pc98play", "dosbox-x":
+            os.rename(self.base + "/" + name, self.bin + "/" + name)
+        self.assertEqual((self.own(title), tree(two)), ([one], before))
+        self.assertInPlace(one, *self.entry(title))
+        self.assertInPlace(one, one)
+        self.go("--add", "--saves", "original", two)
+        self.assertEqual((self.own(title), tree(two)), ([two], before))
+
+    def test_the_setting_for_all_titles(self):
+        one, title = self.begin()
+        two = self.copied(one, "backup")
+        setting = self.file("../config/pc98run/settings.ini",
+                            b"[run]\nsaves = original\n")
+        self.go("--add", two)                    # this starts nothing
+        self.assertEqual(self.own(title), [one])
+        self.assertInPlace(two, two)
+        self.assertEqual(self.own(title), [two])
+        self.assertInPlace(two, *self.entry(title))
+        os.remove(setting)
+        self.assertInPlace(two, two)
+        self.assertRefused(one)
+
+    def test_a_profile_that_was_written_by_hand(self):
+        """It does not say which folder is meant."""
+        one = self.game("play")
+        self.assertPrivate(one)
+        title, = self.titles_there()
+        with open(self.profile().path, "a", encoding="utf-8") as out:
+            out.write("\n[run]\nsaves = original\n")
+        for words in [one], self.entry(title):
+            said = self.assertPrivate(*words)
+            self.assertIn("does not know into which folder", said)
+        self.assertInPlace(one, "--saves", "original", one)
+        self.assertInPlace(one, one)
+        self.assertInPlace(one, *self.entry(title))
+
+    # ---- which folder a plain start may write into
+
+    def test_other_ways_to_the_same_folder(self):
+        one, title = self.begin()
+        os.symlink(one, self.games + "/link")
+        for path in (one, one + "/", one + "/GAME.EXE", self.games + "/link",
+                     self.games + "/link/GAME.EXE"):
+            self.assertInPlace(one, path)
+        self.assertInPlace(one, *self.entry(title))
+        self.assertEqual((self.own(title), self.titles_there()),
+                         ([one], [title]))
+        # The list can come from a start with the link, too.
+        self.assertInPlace(one, "--saves", "original", self.games + "/link")
+        self.assertInPlace(one, one)
+        # The link leads to a backup now. That is no folder of the title.
+        two = self.copied(one, "backup")
+        os.remove(self.games + "/link")
+        os.symlink(two, self.games + "/link")
+        self.assertRefused(two, self.games + "/link")
+        self.assertInPlace(one, one)
+
+    def test_an_exact_copy(self):
+        """It is known by its files, so it has the same entry and the same
+        private copy. But nobody said that it may be changed."""
+        for name in "backup", "other/play":
+            with self.subTest(name):
+                self.afresh()
+                one, title = self.begin()
+                two = self.copied(one, name)
+                said = self.assertRefused(two)
+                self.assertIn(one, said)
+                self.assertRefused(two)
+                self.assertRefused(two, two + "/GAME.EXE")
+                for _ in range(2):
+                    said = self.assertInPlace(one, one)
+                    self.assertIn("--saves copy uses them", said)
+                    self.assertIn("not joined", said)
+                    self.assertInPlace(one, *self.entry(title))
+                self.assertRefused(two)
+                self.assertEqual((self.own(title), self.titles_there()),
+                                 ([one], [title]))
+
+    def test_a_copy_that_differs(self):
+        """An older backup, or a translation."""
+        for name in "backup", "other/play":
+            with self.subTest(name):
+                self.afresh()
+                older = self.game(name, "English")
+                one, title = self.begin()
+                self.assertPrivate(older)
+                self.assertPrivate(older)
+                self.assertEqual(self.own(title), [one])
+                self.assertInPlace(one, one)
+                self.assertInPlace(one, *self.entry(title))
+                self.assertEqual(len(self.titles_there()), 2)
+
+    def test_the_folder_was_changed_by_another_program(self):
+        """It is at its place, so nobody is asked, also when a backup was
+        opened in between."""
+        one, title = self.begin()
+        two = self.copied(one, "backup")
+        self.assertRefused(two)
+        for number in range(3):
+            self.file("play/STORY.DAT", b"changed %d" % number)
+            self.file("play/NEW%d.DAT" % number, b"new")
+            self.assertInPlace(one, one)
+            self.assertInPlace(one, *self.entry(title))
+            self.assertRefused(two)
+        self.assertInPlace(two, "--saves", "original", two)
+        self.file("backup/STORY.DAT", b"changed as well")
+        self.assertInPlace(two, two)
+        self.assertEqual(self.titles_there(), [title])
+
+    def test_one_start_with_a_private_copy(self):
+        one, title = self.begin()
+        said = self.assertPrivate("--saves", "copy", one)
+        self.assertNotIn("is not the folder", said)
+        self.assertInPlace(one, one)
+        self.assertInPlace(one, *self.entry(title))
+        self.assertPrivate("--saves", "copy", *self.entry(title))
+        self.assertPrivate("--saves", "copy", "--remember", one)
+        self.assertPrivate(one)
+        self.assertEqual(self.own(title), [one])
+
+    def test_a_large_folder(self):
+        """It gets an overlay and no private copy."""
+        with mock.patch.object(workdir, "COPY_FILES", 1):
+            one, title = self.begin()
+            two = self.copied(one, "backup")
+            for _ in range(2):
+                self.assertRefused(two)
+                self.assertFalse(os.path.exists(self.folder() + "/drive_c"))
+                said = self.assertInPlace(one, one)
+                self.assertIn("--saves overlay uses them", said)
+                self.assertInPlace(one, *self.entry(title))
+                shutil.rmtree(two)
+                self.copied(one, "backup")
+            shutil.rmtree(two)
+            one = self.moved(one, "moved")
+            self.assertRefused(one, "--no-ask", one)
+            self.assertInPlace(one, one, answer="Yes")
+            self.assertInPlace(one, *self.entry(title))
+            self.assertEqual(self.titles_there(), [title])
+
+    # ---- the folder is not at its place
+
+    def test_a_moved_folder_and_yes(self):
+        one, title = self.begin()
+        for name in "moved", "other/play", "again":
+            old, one = one, self.moved(one, name)
+            said = self.go(*self.entry(title), code=4)
+            self.assertIn(old + " is not there", said)
+            self.assertIn('at its new place and answer "Yes"', said)
+            self.assertInPlace(one, one, answer="Yes")
+            self.assertIn("The folder that this title saves into is not at "
+                          "its place:\n" + old, self.asked[0][0])
+            self.assertEqual(self.own(title), [one])
+            self.assertInPlace(one, one)
+            self.assertInPlace(one, *self.entry(title))
+        self.assertEqual(self.titles_there(), [title])
+
+    def test_a_moved_folder_without_a_yes(self):
+        """That may also be a backup, and the drive with the folder is away.
+        Nothing is changed, and the question comes again."""
+        one, title = self.begin()
+        two = self.copied(one, "backup")
+        away = self.moved(one, "away/play")
+        for _ in range(2):
+            self.assertRefused(two, answer="No")
+            self.assertRefused(two, "--no-ask", two)
+        before = tree(self.titles)
+        with mock.patch.object(ask, "choose",
+                               side_effect=ask.Cancelled("cancelled")):
+            self.assertEqual(self.run_cli(two)[0], 3)
+        self.assertIn("would ask: The folder that this title saves into is "
+                      "not at", self.run_cli("--dry-run", two)[1])
+        self.assertEqual({path: now for path, now in tree(
+            self.titles).items() if now != before.get(path) and
+            not path.endswith("/lock")}, {})
+        self.assertIn("is not the folder", self.go("--add", two))
+        self.assertEqual(self.own(title), [one])
+        self.moved(away, "play")
+        self.assertInPlace(one, one)
+        self.assertInPlace(one, *self.entry(title))
+
+    def test_a_moved_folder_after_other_starts(self):
+        """The list of files is that of a private copy then. The folder is
+        known again by what the title left in it."""
+        for first in "before", "backup":
+            with self.subTest(first):
+                self.afresh()
+                if first == "before":            # the default, then original
+                    self.assertPrivate(self.game("play"))
+                    self.assertInPlace(self.games + "/play", "--saves",
+                                       "original", "--remember",
+                                       self.games + "/play")
+                    one, (title,) = self.games + "/play", self.titles_there()
+                else:
+                    one, title = self.begin()
+                two = self.copied(one, "backup")
+                self.assertRefused(two)
+                self.assertInPlace(one, one)
+                self.assertInPlace(one, one)
+                one = self.moved(one, "moved")
+                self.assertRefused(one, "--no-ask", one)
+                self.assertInPlace(one, one, answer="Yes")
+                self.assertInPlace(one, *self.entry(title))
+                self.assertRefused(two, answer="Yes" if first == "before"
+                                   else None)
+                self.assertEqual(self.titles_there(), [title])
+
+    def test_a_moved_folder_that_was_changed_elsewhere(self):
+        """Nobody can know it again when there is a backup. The message of
+        the entry says what helps, and that is true."""
+        one, title = self.begin()
+        self.assertRefused(self.copied(one, "backup"))
+        one = self.moved(one, "moved")
+        self.file("moved/STORY.DAT", b"from elsewhere")
+        self.assertPrivate(one)
+        said = self.go(*self.entry(title), code=4)
+        self.assertIn("--saves original --remember", said)
+        self.assertInPlace(one, "--saves", "original", "--remember", one)
+        self.assertInPlace(one, one)
+        other, = set(self.titles_there()) - {title}
+        self.assertInPlace(one, *self.entry(other))
+
+    def test_no_emulator_and_a_moved_folder(self):
+        """No answer could help, so nobody is asked."""
+        one, _ = self.begin()
+        one = self.moved(one, "moved")
+        for name in "pc98play", "dosbox-x":
+            os.remove(self.bin + "/" + name)
+        self.assertIn("no emulator can run this", self.go(one, code=4))
+
+    # ---- the entry in the menu
+
+    def test_the_entry_starts_the_folder_in_the_list(self):
+        """Not the one that was opened last, and not the private copy."""
+        one, title = self.begin()
+        two = self.copied(one, "backup")
+        self.assertRefused(two)
+        self.assertInPlace(one, *self.entry(title))
+        self.assertInPlace(one, *self.entry(title), "--saves", "original")
+        self.moved(one, "away")
+        said = self.go(*self.entry(title), code=4)
+        self.assertIn(one + " is not there", said)
+        self.assertEqual(self.own(title), [one])
+
+    def test_the_entry_with_saves_original(self):
+        """For a title with a private copy it means the folder that the user
+        opened, when that is clear."""
+        one = self.game("play")
+        self.assertPrivate(one)
+        title, = self.titles_there()
+        words = *self.entry(title), "--saves", "original"
+        self.assertInPlace(one, *words)
+        self.assertEqual(self.own(title), [one])
+        two = self.copied(self.game("new", "new"), "new backup")
+        for path in two, self.games + "/new":
+            self.assertPrivate(path)
+        other, = set(self.titles_there()) - {title}
+        self.assertIn("does not know into which folder", self.go(
+            *self.entry(other), "--saves", "original", code=4))
+
+    # ---- lists of older versions
+
+    def old(self, title, own=True):
+        """Without `own`, or as in version 0.1.1 without any list."""
+        path = "%s/%s/folder.json" % (self.titles, title)
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        os.remove(path)
+        if not own:
+            del data["own"]
+            with open(path, "w", encoding="utf-8") as out:
+                json.dump(data, out)
+
+    def test_an_old_list_with_one_place(self):
+        for own in True, False:
+            with self.subTest(own):
+                self.afresh()
+                one, title = self.begin()
+                two = self.copied(one, "backup")
+                self.old(title, own)
+                self.assertRefused(two)
+                self.assertInPlace(one, one)
+                self.assertInPlace(one, *self.entry(title))
+                self.assertEqual(self.own(title), [one])
+                self.old(title, own)
+                self.assertIn("does not know into which folder",
+                              self.assertPrivate(one))
+
+    def test_an_old_list_of_a_title_with_a_private_copy(self):
+        """One start with --saves original does not make the folder its own."""
+        one = self.game("play")
+        self.assertInPlace(one, "--saves", "original", one)
+        title, = self.titles_there()
+        self.old(title)
+        self.assertPrivate(one)
+        self.assertEqual(self.own(title), [])
+
+    def test_an_old_list_that_is_not_clear(self):
+        """Several places, a private copy or an overlay that can hold saves,
+        or a file that is damaged."""
+        for kind in "places", "copy", "overlay", "damaged", "own":
+            with self.subTest(kind):
+                self.afresh()
+                one, title = self.begin()
+                two = self.copied(one, "backup")
+                folder = "%s/%s/" % (self.titles, title)
+                if kind in ("copy", "overlay"):
+                    self.assertPrivate("--saves", kind, "--engine",
+                                       "dosbox-x", one)
+                self.old(title, kind in ("copy", "overlay"))
+                if kind == "places":
+                    with open(folder + "folder.json", "r+",
+                              encoding="utf-8") as file:
+                        data = json.load(file)
+                        data["places"].append({**data["places"][0],
+                                               "path": two})
+                        file.seek(0)
+                        json.dump(data, file)
+                if kind in ("damaged", "own"):
+                    with open(folder + "folder.json", "w",
+                              encoding="utf-8") as file:
+                        file.write("{" if kind == "damaged" else json.dumps({
+                            "format": 1, "title": title, "own": [1],
+                            "places": [], "files": {}}))
+                for words in [one], self.entry(title), [two]:
+                    said = self.assertPrivate(*words)
+                    self.assertIn("does not know into which folder", said)
+                    self.assertIn("once with --saves original", said)
+                self.assertInPlace(one, "--saves", "original", one)
+                self.assertInPlace(one, one)
+                self.assertInPlace(one, *self.entry(title))
+                self.assertRefused(two, answer="Yes" if kind == "overlay"
+                                   else None)
 
 
 class ReadOnly(Folders):

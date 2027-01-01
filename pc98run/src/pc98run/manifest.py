@@ -216,10 +216,29 @@ def is_unknown(line):
     return not line["sectors_sha256"]
 
 
-class Manifest:
+class OwnFiles:
+    """What a title of either kind, disks or a folder, saves into when its
+    profile says `saves = original`."""
+
+    @property
+    def own(self):
+        """The files of the user that the title saves into, all of one start,
+        or one folder, see Run.may_change_originals(). What they hold decides
+        nothing."""
+        return self.data["own"]
+
+    def owns(self, path):
+        return any(path == own or os.path.exists(own) and
+                   os.path.samefile(path, own) for own in self.own)
+
+
+class Manifest(OwnFiles):
     # For questions and messages, see library.py.
     PART, THESE, THEY = "disk", "these disks", "They get saves of their own"
     CLAUSE, origin = "These disks have got", ""
+    WORDS = {"disks": "disks", "one": "one of the disks", "are": "are",
+             "yours": "none of your disks is", "They": "They are",
+             "them": "them", "their": "their", "copy": "the private copy"}
 
     def __init__(self, title_id, data=None):
         self.title_id = title_id
@@ -232,16 +251,6 @@ class Manifest:
     @property
     def disks(self):
         return self.data["disks"]
-
-    @property
-    def own(self):
-        """The files of the user that the title saves into, all of one start,
-        see Run.may_change_originals(). What they hold decides nothing."""
-        return self.data["own"]
-
-    def owns(self, path):
-        return any(path == own or os.path.exists(own) and
-                   os.path.samefile(path, own) for own in self.own)
 
     def settle_own(self):
         """Versions 0.1.0 and 0.1.1 noted only which disks were changed, and

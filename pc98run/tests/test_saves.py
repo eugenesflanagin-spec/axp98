@@ -545,6 +545,23 @@ class OwnDisks(Played):
         self.assertEqual(self.own(title), other)
         self.assertRefused(one, one, two, three)
 
+    def test_a_shorter_list_is_told(self):
+        """The user may have wanted only this one start to be so."""
+        own = self.game("play", self.USER)
+        self.begin(own)
+        self.assertInPlace(own[:1], "--no-siblings", own[0])
+        self.assertNotIn("fewer", self.said)
+        self.assertInPlace(own[:1], "--saves", "original", "--no-siblings",
+                           own[0])
+        self.assertIn("now saves into fewer files than before: " + own[0] +
+                      ". ", self.said)
+        for _ in range(2):
+            self.assertInPlace(own, "--saves", "original", *own)
+            self.assertNotIn("fewer", self.said)
+        own = self.moved(own, "moved")
+        self.assertInPlace(own[:1], "--no-siblings", own[0], answer="Yes")
+        self.assertRefused(own[1], *own)
+
     def test_nothing_else_writes_the_list(self):
         own = self.set("play", "12")
         title = self.begin(own)
@@ -737,6 +754,53 @@ class OwnDisks(Played):
         self.assertEntry(title, own)
         self.assertEqual(self.folders(), [title])
 
+    @each_kind
+    def test_saves_after_a_no_and_then_a_yes(self, own):
+        """The two sets of saves are not joined. The message says how to get
+        at the others, and that is true."""
+        self.begin(own)
+        own = self.moved(own, "moved")
+        private, first = self.play(own[0], answer="No")
+        _, second = self.play(own[0], answer="No")
+        self.assertInPlace(own, own[0], answer="Yes")
+        self.assertInPlace(own, own[0])
+        self.assertIn("are not joined with those in your disks. --saves copy "
+                      "uses them", self.said)
+        for text in first, second:
+            self.assertNotIn(text, read(own[-1]))
+            self.assertIn(text, read(private))
+        self.assertPrivate("--saves", "copy", own[0])
+        self.assertEqual(self.disks[-1], private)
+        self.assertInPlace(own, own[0])
+
+    @each_kind
+    def test_no_emulator_and_moved_disks(self, own):
+        """No answer could help, so nobody is asked."""
+        self.begin(own)
+        own = self.moved(own, "moved")
+        for name in os.listdir(self.bin):
+            os.remove(os.path.join(self.bin, name))
+        with mock.patch.object(ask, "choose", side_effect=AssertionError):
+            code, _, said = self.run_cli(own[0])
+        self.assertEqual(code, cli.CANNOT)
+        self.assertIn("no emulator can run this", said)
+
+    def test_disks_that_were_changed_elsewhere_and_moved(self):
+        """They are not known again. The entry says what helps then, and that
+        is true."""
+        own = self.set("play", "12")
+        title = self.begin(own)
+        for path in own:
+            self.save(path, b"FROM ELSEWHERE")
+        own = self.moved(own, "moved")
+        self.assertPrivate(own[0])
+        said = self.start("--entry", self.entry_of(title), code=cli.CANNOT)
+        self.assertIn("If nothing is asked there, another program", said)
+        self.assertIn("once with --saves original --remember", said)
+        self.assertInPlace(own, "--saves", "original", "--remember", own[0])
+        self.assertInPlace(own, own[0])
+        self.assertEntry(self.title(own[0]), own)
+
     def test_only_some_of_the_disks_were_moved(self):
         """Nobody is asked then. The message says what to do, and it helps,
         also when a disk is gone for good."""
@@ -860,6 +924,19 @@ class OwnDisks(Played):
         self.assertPrivate(one[0])
         self.assertInPlace(one, *words)
         self.assertEqual(self.own(title), one)
+
+    def test_the_entry_and_the_setting_for_all_titles(self):
+        """A title without a list cannot ask whether its disks have moved."""
+        own = self.set("play", "12")
+        self.assertPrivate(own[0])
+        title = self.title(own[0])
+        self.file("../config/pc98run/settings.ini",
+                  b"[run]\nsaves = original\n")
+        self.moved(own, "away")
+        said = self.start("--entry", self.entry_of(title), code=cli.CANNOT)
+        self.assertIn(own[0] + " is not there", said)
+        self.assertIn("once with --saves original", said)
+        self.assertNotIn("Yes", said)
 
     # ---- lists of older versions
 
@@ -1727,17 +1804,21 @@ class Version010(Played):
 
     def test_title_that_saved_into_its_private_copy_before(self):
         """Then once into the game disk alone. The user disk was never named
-        with --saves original."""
-        own = self.game("play", b.fat_floppy({"A": b"s" * 3000}))
-        old = self.full(own, 2, name="quest", settings="saves = original\n")
-        before = [read(path) for path in own]
-        for words in own, ("--entry", self.entry_of(old)):
-            self.assertPrivate(*words)
-            self.assertIn("does not know into which disks", self.said)
-            self.assertSaved(self.disks[-1])
-        self.assertEqual([read(path) for path in own], before)
-        self.assertInPlace(own, "--saves", "original", *own)
-        self.assertInPlace(own, *own)
+        with --saves original, also when its copy holds no save."""
+        for saved in 2, None:
+            own = self.game("play", b.fat_floppy({"A": b"s" * 3000}))
+            old = self.full(own, saved, name="quest",
+                            settings="saves = original\n")
+            before = [read(path) for path in own]
+            for words in own, ("--entry", self.entry_of(old)):
+                self.assertPrivate(*words)
+                self.assertIn("does not know into which disks", self.said)
+                if saved:
+                    self.assertSaved(self.disks[-1])
+            self.assertEqual([read(path) for path in own], before)
+            self.assertInPlace(own, "--saves", "original", *own)
+            self.assertInPlace(own, *own)
+            self.forget("games")
 
     def test_title_that_saves_into_a_second_copy(self):
         """The private copy is of other files than those that it was opened
