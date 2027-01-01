@@ -6,10 +6,21 @@ In a terminal both are plain text. Without one, PySide6 is used for the
 question when it is installed, and the desktop's notifications for messages.
 """
 
+import contextlib
+import ctypes
+import json
 import os
+import resource
 import shutil
 import subprocess
 import sys
+
+
+_CANCELLED = 3                      # the exit code of answer()
+_PR_SET_DUMPABLE = 4                # prctl() of Linux
+_ANSWER = ("import json, sys; words = json.load(sys.stdin); "
+           "sys.path[:] = words[0]; from pc98run import ask; "
+           "ask.answer(*words[1:])")
 
 
 class NoAnswer(Exception):
@@ -35,7 +46,7 @@ def choose(title, text, options):
     if _screen():
         try:
             return _choose_window(title, text, options)
-        except ImportError:
+        except (ImportError, OSError):
             pass
     raise NoAnswer(text)
 
@@ -55,13 +66,44 @@ def _choose_terminal(text, options):
 
 
 def _choose_window(title, text, options):
+    """PySide6 ends its whole process when the display does not work. So the
+    window gets a process of its own. OSError: nothing could be shown."""
+    done = subprocess.run(
+        [sys.executable, "-I", *["-B"] * sys.dont_write_bytecode, "-c",
+         _ANSWER], input=json.dumps([sys.path, title, text, list(options)]),
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        check=False)
+    if done.returncode == _CANCELLED:
+        raise Cancelled("cancelled")
+    answer = done.stdout.strip()
+    if done.returncode or not answer.isdecimal() or \
+            int(answer) >= len(options):
+        raise OSError("the question could not be shown")
+    return int(answer)
+
+
+def _no_crash_record():
+    """The system keeps no record when PySide6 crashes. Where it hands records
+    to another program, a limit of one byte does what zero does not. When the
+    limit is zero already it cannot be raised, and the kernel is told that
+    this process has nothing to keep."""
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
+    except (ValueError, OSError):
+        with contextlib.suppress(AttributeError, OSError):
+            ctypes.CDLL(None).prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0)
+
+
+def answer(title, text, options):
+    """The other process: shows the window and prints the number."""
+    _no_crash_record()
     from PySide6.QtWidgets import QApplication, QDialog
-    app = QApplication.instance() or QApplication([APP_NAME])
+    app = QApplication([APP_NAME])
     app.setDesktopFileName(APP_NAME)
     window, choices = _window(title, text, options)
     if window.exec() != QDialog.DialogCode.Accepted:
-        raise Cancelled("cancelled")
-    return choices.currentRow()
+        sys.exit(_CANCELLED)
+    print(choices.currentRow())
 
 
 def _window(title, text, options):

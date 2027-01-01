@@ -89,6 +89,9 @@ If you want to type only `axp98`, make a link. On most systems `~/.local/bin` is
 
     mkdir -p ~/.local/bin
     ln -s $FOLDER/launcher/bin/axp98 ~/.local/bin/axp98
+    ln -s $FOLDER/menu/bin/axp98-menu ~/.local/bin/axp98-menu
+
+Programs that you install with `axp98` appear in the menu of your desktop. `axp98-menu` lists them.
 
 The first start makes the Windows folder of axp98. That took about half a minute here. [settings.md](../docs/settings.md) explains the options, the settings, and what a program can see of your files. A program that needs a library from a Windows disc: see [Missing libraries](../docs/settings.md#missing-libraries).
 
@@ -96,7 +99,7 @@ The first start makes the Windows folder of axp98. That took about half a minute
 
 After `git pull`, run step 5 again; it takes a minute or two. If the files in `alpha/wine/patches` have changed, delete `$WORK/src` and `$WORK/build` and begin with step 3. Close all Alpha programs first. Your Windows folder and settings stay. At the next start axp98 brings the Windows folder up to date.
 
-To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/bin/axp98`. Your settings are in `~/.config/axp98`. The Windows folder, with everything that Alpha programs have saved on their drive C:, is in `~/.local/share/axp98`.
+To remove axp98, first type `axp98-menu off`, which takes its entries out of your menu. Then delete `$FOLDER`, `$WORK`, `$COMPILER` and the links `~/.local/bin/axp98` and `~/.local/bin/axp98-menu`. Your settings are in `~/.config/axp98`. The Windows folder, with everything that Alpha programs have saved on their drive C:, is in `~/.local/share/axp98`.
 
 ## What the patches do
 
@@ -117,6 +120,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | R1-compiler-rules | 25 | functions that programs from Microsoft's Alpha compiler call |
 | L1-axp98-cpus | 1 | `AXP98_CPUS`: how many processors a program sees |
 | L2-axp98-own-dlls | 2 | `AXP98_OWN_DLLS`: a folder with libraries for one program |
+| L3-axp98-app-id | 2 | `AXP98_APP_ID`: the name by which the desktop knows the windows of a program |
 | N01-old-exports | 4 | functions that programs for Windows NT 3.x take from `ntdll` and `kernel32` |
 | N02-service-machine | 5 | a service of an Alpha program starts from the system folder for Alpha |
 | N03-font-in-program | 1 | fonts inside programs for Alpha |

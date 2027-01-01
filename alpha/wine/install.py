@@ -8,6 +8,7 @@ BUILD is the folder in which Wine was built, see README.md. FOLDER gets
   wine/       the Wine of axp98: bin, lib, share
   launcher/   the launcher; the command is launcher/bin/axp98
   tools/      axpdlls, which takes missing libraries from your own disc
+  menu/       entries in the menu of the desktop, and the command menu/bin/axp98-menu
 
 Nothing is written anywhere else, except the processor module, which is built inside BUILD. To remove it all, delete FOLDER.
 
@@ -28,7 +29,7 @@ NOTE = """This folder was made by alpha/wine/install.py of axp98. It holds a ver
 command launcher/bin/axp98. Your settings and the Windows folder of your Alpha programs are not in here. You can
 delete this folder. axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
 """
-PARTS = ("wine", "launcher", "tools")
+PARTS = ("wine", "launcher", "tools", "menu")
 PLACE = "/axp98-place-of-wine"                  # stands for the target folder in what make prints
 CPU = "dlls/wow64axp/x86_64-windows"
 # Without one of these no Alpha program can start.
@@ -151,6 +152,13 @@ def install_launcher(target):
     run([os.path.join(source, "axpcon", "build.sh"), os.path.join(target, "axpcon")])
 
 
+def install_menu(target):
+    source = os.path.join(os.path.dirname(ALPHA), "menu")
+    for name in ("bin", "axp98menu", "icons"):
+        shutil.copytree(os.path.join(source, name), os.path.join(target, name),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+
+
 def install(build, folder):
     build, folder = os.path.realpath(build), os.path.abspath(folder)
     check_build(build)
@@ -165,6 +173,7 @@ def install(build, folder):
         shutil.rmtree(os.path.join(folder, part + ".new"), ignore_errors=True)
     missing = install_wine(build, os.path.join(folder, "wine.new"))
     install_launcher(os.path.join(folder, "launcher.new"))
+    install_menu(os.path.join(folder, "menu.new"))
     os.makedirs(os.path.join(folder, "tools.new"))
     shutil.copy(os.path.join(ALPHA, "tools", "axpdlls"), os.path.join(folder, "tools.new"))
     shutil.copy(os.path.join(os.path.dirname(ALPHA), "LICENSE"), folder)

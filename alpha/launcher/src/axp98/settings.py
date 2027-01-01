@@ -23,7 +23,7 @@ CHOICES = {
     "windows": ("nt351", "nt40", "win2000", "wine"),
     "display": (AUTO, "wayland", "x11"),
 }
-LISTS = ("libraries", "share", "without")
+LISTS = ("libraries", "share", "without", "agreed")
 KEYS = ("cores", *CHOICES, *LISTS)
 # The name of a folder can be any bytes. They stay as they are in the file.
 ERRORS = "surrogateescape"
@@ -57,6 +57,7 @@ class Settings:
     libraries: list = field(default_factory=list)   # the user's own
     share: list = field(default_factory=list)       # more visible folders
     without: list = field(default_factory=list)     # unusable, known to user
+    agreed: list = field(default_factory=list)      # asked, and answered yes
 
 
 def check(key, value, place):

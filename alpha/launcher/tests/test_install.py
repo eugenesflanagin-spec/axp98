@@ -127,6 +127,8 @@ class Install(unittest.TestCase):
                      "launcher/bin/axp98", "launcher/messages.json",
                      "launcher/src/axp98/cli.py", "launcher/axpcon/axpcon.exe",
                      "launcher/axpcon/axpwin.exe", "tools/axpdlls",
+                     "menu/bin/axp98-menu", "menu/axp98menu/safe.py",
+                     "menu/icons/windows.txt",
                      "LICENSE", "axp98-alpha.txt"):
             self.assertIn(name, found)
         self.assertEqual(os.readlink(self.out + "/wine/bin/notepad"), "wine")
@@ -171,6 +173,12 @@ class Install(unittest.TestCase):
             subprocess.run([self.out + "/launcher/bin/axp98", *words],
                            check=False, capture_output=True, env={
                                "PATH": os.environ["PATH"], "HOME": self.base})
+        for words in ([], ["--help"]):
+            done = subprocess.run(
+                [self.out + "/menu/bin/axp98-menu", *words], check=False,
+                capture_output=True, text=True, env={
+                    "PATH": os.environ["PATH"], "HOME": self.base})
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertEqual(self.files(), before)
 
     def test_again_over_an_older_one(self):

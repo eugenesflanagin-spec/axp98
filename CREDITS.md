@@ -30,6 +30,30 @@ The code is our own. It was written from these public sources:
 
 The test program can use [GNU MPFR](https://www.mpfr.org/) (LGPL-3.0-or-later) as a second opinion when it is installed. It is not included and not needed.
 
+## Entries in the menu (`menu/`)
+
+The four drawings are our own. So is the code, except for one function named below. It was written from these public sources:
+
+- [Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry-spec/latest/), [Desktop Menu Specification](https://specifications.freedesktop.org/menu-spec/latest/) and [Icon Theme Specification](https://specifications.freedesktop.org/icon-theme-spec/latest/) of freedesktop.org: entries, categories and the places of icons.
+- *[MS-SHLLINK]: Shell Link (.LNK) Binary File Format* (Microsoft): shortcut files. The item list inside them is not described there.
+- **[Wine](https://www.winehq.org/)** (LGPL-2.1-or-later), Copyright the Wine project authors. The function `short` in `menu/axp98menu/lnk.py` follows Wine's `hash_short_file_name` in `dlls/ntdll/unix/file.c` (Copyright 1993 Erik Bos, 2003 Eric Pouech, 1996, 2004 Alexandre Julliard), written again in Python. Facts that we took from Wine: the layout of the item list (`dlls/shell32/pidl.h`, Copyright 1998 Juergen Schmied, 2004 Juan Lang) and the text by which Wine marks its own programs. We also read how Wine makes shortcuts and menu entries itself (`dlls/shell32/shelllink.c`, `dlls/shell32/dde.c`, `programs/winemenubuilder`).
+- *Microsoft Portable Executable and Common Object File Format Specification* (Microsoft): resources in programs. The formats of 16-bit programs and of icons are described in many public texts of Microsoft.
+- *Portable Network Graphics (PNG) Specification* (W3C): the icon files that we write.
+- The page "AddItem" of the *Internet Client SDK* (Microsoft): how a setup program asks the Program Manager for a shortcut. Our test program `alpha/launcher/tests/guest/setup.c` does that.
+
+Before the design was made, the source code of these projects was read, to learn how desktops find entries and icons, and how they tell which entry a window belongs to. We used facts and no code:
+
+- **[KDE](https://invent.kde.org/)**, by the KDE community: KService, KDED, KIO and KConfig (LGPL), the launcher and the task manager of Plasma (GPL and LGPL), and KWin (GPL).
+- **[GNOME](https://gitlab.gnome.org/GNOME)**, by the GNOME project: GLib and gnome-menus (LGPL), and GNOME Shell (GPL).
+- **[Xfce](https://gitlab.xfce.org/xfce)**, by the Xfce team: Garcon and libxfce4util (LGPL), the panel and Thunar (GPL).
+- **[Cinnamon](https://github.com/linuxmint/cinnamon)**, cinnamon-menus and Nemo, by the Linux Mint team (GPL and LGPL).
+- **[LXQt](https://github.com/lxqt)**, by the LXQt team: libqtxdg, libfm-qt and the panel (LGPL).
+- **[Caja](https://github.com/mate-desktop/caja)**, by the MATE team (GPL and LGPL), and **[Desktop Icons NG](https://gitlab.com/rastersoft/desktop-icons-ng)** by Sergio Costas (GPL-3.0).
+- **[SDL](https://libsdl.org/)** and sdl2-compat, by Sam Lantinga and others (zlib licence): how a program tells the desktop its name.
+- Lutris, Bottles and the Heroic Games Launcher (GPL), and the documentation of Flatpak: how they name entries.
+
+`desktop-file-validate` of [desktop-file-utils](https://www.freedesktop.org/wiki/Software/desktop-file-utils/) checks the entries in our tests when it is installed. It is not included.
+
 ## Alpha programs under Wine (`alpha/wine/`, `alpha/wow64axp/`)
 
 **[Wine](https://www.winehq.org/)** does nearly all of the work here: windows, menus, files, the registry and thousands of other functions of Windows. It is Copyright (C) 1993-2026 the Wine project authors, who are named in Wine's file `AUTHORS`, and licensed under LGPL-2.1-or-later. Our changes to it are Copyright (C) 2026 by Eugene Flanagin and have the same licence. Wine itself is not included: the patches are applied to the source code of Wine 12.0-rc3. The Wine project has not checked these changes and is not responsible for them.

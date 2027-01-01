@@ -6,8 +6,10 @@
 It writes down how it was called (calls.jsonl) and does what play.json says.
 """
 
+import base64
 import json
 import os
+import shutil
 import sys
 import time
 
@@ -60,6 +62,27 @@ def wineboot(plan):
     return plan.get("wineboot", 0)
 
 
+def change(plan):
+    """What a setup program or an uninstaller does on drive C:."""
+    drive = os.path.join(os.environ["WINEPREFIX"], "drive_c")
+    for name, data in plan.get("creates", {}).items():
+        path = os.path.join(drive, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as file:
+            file.write(base64.b64decode(data))
+    for name in plan.get("removes", ()):
+        shutil.rmtree(os.path.join(drive, name), ignore_errors=True)
+
+
+def finish(plan):
+    """Wine writes its registry when it ends."""
+    with open(os.path.join(os.environ["WINEPREFIX"], "system.reg"), "w",
+              encoding="utf-8") as file:
+        file.write(plan["registry"])
+    with open(os.path.join(HERE, "play.json"), "w", encoding="utf-8") as file:
+        json.dump({**plan, "running": False}, file)
+
+
 def helper(words, plan):
     result = unix(words[words.index("/result") + 1])
     if plan.get("broken"):
@@ -72,24 +95,38 @@ def helper(words, plan):
     if "error" in plan:
         write("error %d" % plan["error"])
         return 1
-    program = unix(words[words.index("--") + 1])
+    if "/line" in words:
+        path = unix(words[words.index("/line") + 1])
+        with open(path, encoding="utf-16le") as file:
+            line = file.read()
+        os.unlink(path)
+        note(line=line)
+        program = unix(line[1:].partition('"')[0])
+    else:
+        program = unix(words[words.index("--") + 1])
     announced = ""
     if "/drives" in words:
         with open(unix(words[words.index("/drives") + 1]),
                   encoding="utf-8", errors="surrogateescape") as file:
             announced = file.read()
     note(announced=announced, program_exists=os.path.isfile(program),
+         finds=[name for name in plan.get("needs", ())
+                if os.path.isfile(unix(name))],
          drives=sorted(os.listdir(os.path.join(os.environ["WINEPREFIX"],
                                                "dosdevices"))))
     write("run 1")
     if plan.get("log"):
         print(plan["log"], file=sys.stderr, flush=True)
     time.sleep(plan.get("seconds", 0))
+    if not plan.get("late"):
+        change(plan)
     if plan.get("closed"):
         return 0x3A
     code = plan.get("code", 0)
     write("exit %08X" % code)
     time.sleep(plan.get("lingers", 0))
+    if plan.get("late"):
+        change(plan)
     return code & 0xFF
 
 
@@ -99,6 +136,8 @@ def main():
     if name == "wineserver":
         if words == ["-k0"]:
             return 0 if plan.get("running") else 1
+        if words == ["-w"] and "registry" in plan:
+            finish(plan)
         return 0
     if words == ["--version"]:
         print("wine-0.0-stand-in")

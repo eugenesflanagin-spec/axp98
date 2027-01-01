@@ -13,6 +13,7 @@ P09-prefix.patch
 R1-compiler-rules.patch
 L1-axp98-cpus.patch
 L2-axp98-own-dlls.patch
+L3-axp98-app-id.patch
 N01-old-exports.patch
 N02-service-machine.patch
 N03-font-in-program.patch

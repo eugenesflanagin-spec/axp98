@@ -31,6 +31,7 @@ Tested on 30 and 31 December 2026, on one PC with an AMD Ryzen processor:
 | Sound of Alpha programs | The sound recorder of Windows NT 4 played a tone that arrived at a silent test device. More was not tried. |
 | Printing, 3D graphics, a real graphics card and a real sound device for Alpha programs | Not tested. The build contains them. |
 | PC-98 disk images and programs, with [pc98run](pc98run/README.md) | First version. 14 titles were tried and 13 started, in a window on a test screen. It needs an installed emulator (Neko Project II kai, Neko Project II or DOSBox-X). Sound, game controllers and double click have not been tested. |
+| Installed Alpha programs in the menu of the desktop, with [axp98-menu](menu/README.md) | `axp98` makes an entry for each of them. Tested in closed test boxes, not on a real desktop. PC-98 titles get no entry yet. |
 | Our own PC-98 player (`pc98/`) | Not usable yet. The window, disk images, saves and settings panel each pass their tests, but they are not connected and the engine that runs PC-98 programs is not in the repository yet. |
 
 To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`. **To run Alpha programs with windows,** follow the six steps in [alpha/wine/README.md](alpha/wine/README.md), from the source code to `axp98 PROGRAM.EXE`.
