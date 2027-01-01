@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 TITLE = "axp98"
+PATIENCE = 5                    # seconds for a notification
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
                     os.pardir, "messages.json")
 _texts = {}
@@ -118,8 +119,15 @@ def _rich(value):
 
 
 def _notify(value):
-    return _run(["notify-send", "--app-name=" + TITLE, "--", TITLE,
-                 html.escape(value, quote=False)])
+    """It waits for the desktop, but no program waits for it longer than some
+    seconds."""
+    process = _run(["notify-send", "--app-name=" + TITLE, "--", TITLE,
+                    html.escape(value, quote=False)], wait=False)
+    try:
+        return process.wait(PATIENCE)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        return process.wait()
 
 
 def tell(message, error=True, **values):

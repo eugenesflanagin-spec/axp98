@@ -13,6 +13,8 @@ import subprocess
 import sys
 
 TITLE = "axp98"
+PATIENCE = 5                    # seconds for a notification
+_silent = set()                 # a notification that did not end
 
 
 def terminal():
@@ -34,10 +36,11 @@ def can_ask():
     return terminal() or bool(_tool())
 
 
-def _run(command):
+def _run(command, limit=None):
     return subprocess.run(command, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          text=True, errors="replace", check=False)
+                          text=True, errors="replace", check=False,
+                          timeout=limit)
 
 
 def _rich(text):
@@ -65,7 +68,8 @@ def choose(text, choices, title=TITLE):
             rows += [str(number), choice]
         if tool == "kdialog":
             answer = _run(["kdialog", "--title", title, "--menu",
-                           _rich(text), *map(_plain, rows)]).stdout.strip()
+                           _rich(text), "--", *map(_plain, rows)
+                           ]).stdout.strip()
         elif tool == "zenity":
             answer = _run([
                 "zenity", "--list", "--title=" + title, "--text=" +
@@ -100,12 +104,16 @@ def confirm(text, yes, no="Cancel", title=TITLE):
 
 def note(text, title=TITLE):
     """A message that nobody has to close."""
-    if terminal():
-        print("%s: %s" % (title, text), file=sys.stderr)
-    elif screen() and shutil.which("notify-send"):
-        _run(["notify-send", "--app-name=" + title, "--", title,
-              html.escape(text, quote=False)])
-    elif sys.stderr is not None:
+    if not terminal() and screen() and not _silent and \
+            shutil.which("notify-send"):
+        # It waits for the desktop, but no program waits for it for long.
+        try:
+            _run(["notify-send", "--app-name=" + title, "--", title,
+                  html.escape(text, quote=False)], PATIENCE)
+            return
+        except (OSError, subprocess.TimeoutExpired):
+            _silent.add(True)
+    if sys.stderr is not None:
         print("%s: %s" % (title, text), file=sys.stderr)
 
 

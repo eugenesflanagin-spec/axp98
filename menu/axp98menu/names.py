@@ -12,7 +12,10 @@ import re
 import unicodedata
 
 HALVES = {"alpha": "Alpha", "pc98": "PC-98"}
-ID = re.compile(r"axp98-(alpha|pc98)-[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
+# The ID of a title is made from the first 40 signs of its name, so two dashes
+# can follow each other: axp98-pc98-a-long-name--0123456789ab.
+ID = re.compile(r"axp98-(alpha|pc98)-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?",
+                re.ASCII)
 LONGEST_ID = 100                # what pc98play accepts as a window name
 LONGEST = 80
 

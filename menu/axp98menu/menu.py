@@ -113,7 +113,8 @@ class Menu:
         self.problems.append(
             "axp98 cannot put programs into the menu from the folder in "
             "which it lies: %s. Move axp98 to a folder without the signs "
-            "= %% \" $ ` \\ in its name." % path)
+            "= %% \" $ ` \\ and without a line break in its name."
+            % " ".join(path.splitlines()))
 
     def _take_out(self, record, want):
         was_there = record["want"] == SHOWN

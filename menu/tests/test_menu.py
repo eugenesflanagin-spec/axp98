@@ -222,8 +222,11 @@ class Names(unittest.TestCase):
                          r"^axp98-alpha-program-[0-9a-f]{12}$")
         for bad in ("axp98-alpha-", "axp98-other-x", "axp98-alpha-A",
                     "axp98-alpha-a/b", "axp98-alpha-a\n", "quest",
-                    "axp98-pc98-" + "a" * 100, "axp98-alpha-../x"):
+                    "axp98-pc98-" + "a" * 100, "axp98-alpha-../x",
+                    "axp98-pc98--a", "axp98-pc98-a-", "axp98-pc98--"):
             self.assertFalse(names.is_id(bad), bad)
+        # A long name that was cut off behind a blank.
+        self.assertTrue(names.is_id("axp98-pc98-a-long-name--0123456789ab"))
 
     def test_setups_and_uninstallers(self):
         for name in ("SETUP.EXE", "Install.exe", "setup32.exe", "INST.EXE",
@@ -1250,6 +1253,11 @@ class Setups(Home):
         self.assertIn("a=b", news[0])
         self.assertEqual(self.run_once(), [])
         self.assertEqual(self.there(), {})
+        self.launcher = self.program_file(self.home + "/a\nb/axp98")
+        line, = self.run_once(self.install)
+        self.assertIn("/a b/axp98", line)
+        self.assertIn("without a line break in its name", line)
+        self.assertEqual(self.there(), {})
 
 
 class Files(Home):
@@ -1972,11 +1980,38 @@ class Command(Home):
                                           "DISPLAY": ":nothing"}), \
                 mock.patch.object(dialog, "terminal", return_value=False):
             self.assertEqual(dialog.choose("<b>x</b>", ["a", "\\n"]), 1)
+            self.assertEqual(dialog.choose("x", ["-X.EXE", "--help"]), 1)
+            with open(self.home + "/said", encoding="ascii") as handle:
+                # Behind this sign kdialog takes nothing for an option.
+                self.assertEqual(handle.read().splitlines()[-5:], [
+                    "--", "1", "-X.EXE", "2", "--help"])
             self.assertTrue(dialog.confirm("a", "Yes"))
             self.assertTrue(dialog.can_ask())
         self.assertEqual(dialog.choose("x", ["a"]), None)
         self.assertEqual((dialog.confirm("x", "Yes"), dialog.can_ask()),
                          (None, False))
+
+    def test_a_desktop_that_takes_no_notification(self):
+        """It costs some seconds once, and the text still stands somewhere."""
+        tools = self.home + "/tools"
+        self.program_file(tools + "/notify-send")
+        with open(tools + "/notify-send", "w", encoding="ascii") as out:
+            out.write('#!/bin/sh\necho x >>"$HOME/said"\nexec sleep 20\n')
+        self.addCleanup(dialog._silent.clear)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"PATH": tools + ":/usr/bin",
+                                          "DISPLAY": ":nothing"}), \
+                mock.patch.object(dialog, "terminal", return_value=False), \
+                mock.patch.object(dialog, "PATIENCE", 0.5), \
+                contextlib.redirect_stderr(err):
+            start = time.monotonic()
+            dialog.note("one")
+            dialog.note("two")
+            self.assertLess(time.monotonic() - start, 10)
+        with open(self.home + "/said", encoding="ascii") as handle:
+            self.assertEqual(handle.read(), "x\n")
+        self.assertIn("one", err.getvalue())
+        self.assertIn("two", err.getvalue())
 
 
 if __name__ == "__main__":

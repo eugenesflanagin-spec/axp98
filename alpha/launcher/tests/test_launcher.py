@@ -23,6 +23,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.dirname(HERE)
@@ -261,6 +262,19 @@ class Texts(unittest.TestCase):
                 found.append(name)
         for name in ("messages.json", "cli.py", "axpcon.c", "axp98"):
             self.assertIn(name, found)
+
+    def test_a_desktop_that_takes_no_notification(self):
+        """axp98 goes on after some seconds."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = folder + "/notify-send"
+            with open(path, "w", encoding="ascii") as file:
+                file.write("#!/bin/sh\nexec /usr/bin/sleep 20\n")
+            os.chmod(path, 0o755)
+            start = time.monotonic()
+            with mock.patch.dict(os.environ, {"PATH": folder}), \
+                    mock.patch.object(ui, "PATIENCE", 0.5):
+                self.assertTrue(ui._notify("x"))
+            self.assertLess(time.monotonic() - start, 10)
 
     def test_strange_names_stay_on_one_line(self):
         self.assertEqual(ui.shown("a\nb\x1b[1m\u202ec").count("\n"), 0)
