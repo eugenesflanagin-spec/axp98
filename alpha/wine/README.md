@@ -135,6 +135,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | N16-audit-table | 1 | the table of the audit policy, which was missing |
 | N17-registry-keys | 2 | two registry keys that old programs open |
 | N18-dependencies | 2 | what a service depends on |
+| N19-ime-functions | 1 | five functions of `imm32` that were only stubs |
 
 A file can be in more than one patch.
 

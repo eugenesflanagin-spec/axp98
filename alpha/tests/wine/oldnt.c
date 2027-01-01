@@ -570,6 +570,32 @@ static void test_dependencies( const char *arg )
     CloseServiceHandle( manager );
 }
 
+/* A program that calls a function which is only a stub in Wine ends there. */
+static void test_imm( const char *arg )
+{
+    static const char *names[] = { "ImmSendIMEMessageExA", "ImmSendIMEMessageExW", "ImmWINNLSEnableIME", "ImmWINNLSGetEnableStatus", "ImmWINNLSGetIMEHotkey" };
+    HWND window = CreateWindowA( "STATIC", "x", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, 0, 0 );
+    int i;
+
+    for (i = 0; i < ARRAY_SIZE(names); i++)
+    {
+        DWORD code = 0;
+        __TRY
+        {
+            void *func = function( "imm32.dll", names[i] );
+            if (i == 3 || i == 4) ((DWORD (WINAPI *)(HWND))func)( window );
+            else ((DWORD (WINAPI *)(HWND,LPARAM))func)( window, 0 );
+        }
+        __EXCEPT_ALL
+        {
+            code = GetExceptionCode();
+        }
+        __ENDTRY
+        check( !code, "%s: exception %lx", names[i], code );
+    }
+    DestroyWindow( window );
+}
+
 static const struct
 {
     const char *name;
@@ -595,6 +621,7 @@ static const struct
     { "audit", test_audit },
     { "keys", test_keys },
     { "dependencies", test_dependencies },
+    { "imm", test_imm },
 };
 
 int main( int argc, char *argv[] )

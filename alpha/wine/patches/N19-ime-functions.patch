@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] imm32: Forward five functions to user32.
+
+They were stubs that end the program. Not specific to Alpha.
+---
+ dlls/imm32/imm32.spec | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/dlls/imm32/imm32.spec b/dlls/imm32/imm32.spec
+index 641e8f6..c8596e1 100644
+--- a/dlls/imm32/imm32.spec
++++ b/dlls/imm32/imm32.spec
+@@ -106,8 +106,8 @@
+ @ stdcall ImmReleaseContext(long long)
+ @ stdcall ImmRequestMessageA(ptr long long)
+ @ stdcall ImmRequestMessageW(ptr long long)
+-@ stub ImmSendIMEMessageExA
+-@ stub ImmSendIMEMessageExW
++@ stdcall ImmSendIMEMessageExA(long long) user32.SendIMEMessageExA
++@ stdcall ImmSendIMEMessageExW(long long) user32.SendIMEMessageExW
+ @ stub ImmSendMessageToActiveDefImeWndW
+ @ stdcall ImmSetActiveContext(long long long)
+ @ stub ImmSetActiveContextConsoleIME
+@@ -131,9 +131,9 @@
+ @ stub ImmUnlockImeDpi
+ @ stdcall ImmUnregisterWordA(long str long str)
+ @ stdcall ImmUnregisterWordW(long wstr long wstr)
+-@ stub ImmWINNLSEnableIME
+-@ stub ImmWINNLSGetEnableStatus
+-@ stub ImmWINNLSGetIMEHotkey
++@ stdcall ImmWINNLSEnableIME(long long) user32.WINNLSEnableIME
++@ stdcall ImmWINNLSGetEnableStatus(long) user32.WINNLSGetEnableStatus
++@ stdcall ImmWINNLSGetIMEHotkey(long) user32.WINNLSGetIMEHotkey
+ 
+ ################################################################
+ # Wine internal extensions
+-- 
+2.55.0
+

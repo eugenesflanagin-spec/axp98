@@ -60,4 +60,5 @@ t oldnt.exe uptime
 t oldnt.exe audit
 t oldnt.exe keys
 t oldnt.exe dependencies
+t oldnt.exe imm
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]
