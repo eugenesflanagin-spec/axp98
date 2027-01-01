@@ -700,8 +700,11 @@ class Run:
         wanted = self.setting("engine")
         for platform in (detect.IBMPC, detect.PC98):
             try:
-                engines.pick(dataclasses.replace(
-                    job, root=self.title.root, platform=platform), wanted)
+                trial = dataclasses.replace(job, root=self.title.root,
+                                            platform=platform)
+                engine = engines.pick(trial, wanted)
+                trial.extras = self.profile.extras(engine.name)
+                engine.check_program(trial)
                 return
             except engines.EngineError as error:
                 why = error

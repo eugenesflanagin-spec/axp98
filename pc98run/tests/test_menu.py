@@ -171,8 +171,8 @@ class WithoutOurPlayer(Entries):
     def test_programs_and_folders_with_unusual_names(self):
         """Nothing in these programs tells for which computer they are."""
         for number, (folder, name) in enumerate((
-                ("Odd", "A=B.EXE"), ("Odd", "[GAME].EXE"), ("Odd", "#A.EXE"),
-                ("Odd", ";A.EXE"), ("Odd", " A.EXE"), (" Odd ", "A.EXE"),
+                ("Odd", "[GAME].EXE"), ("Odd", "#A.EXE"), ("Odd", "@A.EXE"),
+                ("Odd", ";A.EXE"), ("Od=d", "-A.EXE"), (" Odd ", "A.EXE"),
                 ("Odd\nQuest", "A.EXE"), ('"Odd"', "A.EXE"))):
             with self.subTest(folder=folder, name=name):
                 path = self.file("%d/%s/%s" % (number, folder, name),
@@ -191,6 +191,33 @@ class WithoutOurPlayer(Entries):
                 self.start("--entry", ident)
                 self.assertEqual(self.started(), words)
                 shutil.rmtree(self.base + "/data")
+
+    def test_names_that_dosbox_x_cannot_find(self):
+        """That is said at once: no question, no start and no entry."""
+        for number, name in enumerate((
+                "A=B.EXE", "A B.EXE", "LONGNAME9.EXE", "A.B.EXE",
+                "\u65e5\u672c.EXE", "100%.EXE", "A\nB.EXE", "MY DIR/A.EXE")):
+            with self.subTest(name), mock.patch.object(
+                    ask, "choose", side_effect=AssertionError):
+                folder = self.games + "/%d" % number
+                self.file("%d/%s" % (number, name), b.exe(b"\x90\x90"))
+                self.file("%d/OTHER.BAT" % number, b"\r\n")
+                code, _, err = self.run_cli("--start=" + name, folder)
+                self.assertEqual(code, 4, err)
+                self.assertIn("is no name that DOS knows", err)
+                self.assertFalse(os.path.exists(self.base + "/started"))
+        self.assertEqual(self.entries(), [])
+        # The user has told DOSBox-X to know long names.
+        self.start("--platform", "pc98", "--start=SHORT.EXE",
+                   self.file("9/SHORT.EXE", b.exe(b"\x91"))[:-10])
+        self.started()
+        path, = glob.glob(self.base + "/config/pc98run/titles/*.ini")
+        with open(path, "a", encoding="utf-8") as out:
+            out.write("\n[dosbox-x]\ndos.lfn = true\n")
+        self.file("9/LONGNAME9.EXE", b.exe(b"\x92"))
+        self.start("--platform", "pc98", "--start=LONGNAME9.EXE",
+                   "--reset-saves", self.games + "/9")
+        self.assertIn(self.bin + "/dosbox-x", self.started())
 
     def test_a_user_disk_that_is_gone(self):
         """A title that saves into its own disks starts without it."""

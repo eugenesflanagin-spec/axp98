@@ -318,6 +318,12 @@ class Engines(Home):
         self.assertIn('/changes" -t overlay', text)
         self.assertIn("cd \\SUB\ncall GO.BAT /s\nexit", text)
         self.assertNotIn("/games/x", text)
+        for name in ("#X.COM", "@X.COM", "[X].COM"):
+            # These signs have a meaning at the start of a line.
+            plan = engines.BY_NAME["dosbox-x"].plan(self.job(
+                root="/games/x", program=name))
+            self.assertIn("\nc:\n.\\%s\nexit" % name,
+                          plan.files["dosbox-x.conf"])
 
     def test_neetan_command(self):
         plan = engines.BY_NAME["neetan"].plan(self.job(

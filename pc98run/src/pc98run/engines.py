@@ -191,6 +191,9 @@ class Engine:
         """Why it is only used for the job when the user names it, or ''."""
         return ""
 
+    def check_program(self, job):
+        """EngineError when it can never find a program with this name."""
+
     def may_rewrite(self, job):
         """Can it change more on a disk than the title does?"""
         return False
@@ -570,6 +573,13 @@ class Xnp2(NekoProject):
 
 # ---------------------------------------------------------------- DOSBox-X
 
+# The names that DOSBox-X 2026.12.01 found when each sign was tried.
+_SIGNS = r"!#$&'()*0-9?@A-Z^_`a-z{}~-"
+_DOS_FOLDER = re.compile(r"[%s]{1,8}(?:\.[%s]{1,3})?" % (_SIGNS, _SIGNS))
+_SIGNS = r"+,;\[\]" + _SIGNS
+_DOS_NAME = re.compile(r"[%s]{1,8}(?:\.[%s]{1,3})?" % (_SIGNS, _SIGNS))
+
+
 class DosboxX(Engine):
     name, label = "dosbox-x", "DOSBox-X"
     programs = ("dosbox-x",)
@@ -595,6 +605,25 @@ class DosboxX(Engine):
         if not job.root and job.platform != detect.PC98:
             return "disk images are only started as PC-98 disks"
         return self._formats(job)
+
+    def check_program(self, job):
+        """In a folder names can be longer than DOS knows them, or hold other
+        letters. DOSBox-X finds these only with settings that the user can
+        write into the profile."""
+        if not job.root or not job.program or \
+                {"dos.lfn", "dos.ver"} & set(job.extras):
+            return
+        *folders, name = job.program.split("/")
+        wrong = [one for one in folders if not _DOS_FOLDER.fullmatch(one)]
+        if not _DOS_NAME.fullmatch(name):
+            wrong.append(name)
+        if wrong:
+            raise EngineError(
+                "DOSBox-X cannot start %s, because %r is no name that DOS "
+                "knows. Such a name has up to 8 Latin letters or digits, and "
+                "perhaps a dot and up to 3 more. Give this file or folder "
+                "another name" % (job.program if folders else "this program",
+                                  wrong[0]))
 
     def plan(self, job):
         pc98 = job.platform == detect.PC98
@@ -650,6 +679,7 @@ class DosboxX(Engine):
             else (display.X11,)
 
     def _folder(self, job, plan):
+        self.check_program(job)
         # A link keeps odd characters in the real path out of the batch lines.
         plan.links["drive_c"] = job.root
         lines = ['mount c "%s"' % _checked(os.path.join(job.folder,
@@ -706,6 +736,8 @@ def _start_lines(program, arguments):
                               % program)
     lines = ["cd \\" + folder.replace("/", "\\")] if folder else []
     call = "call " if name.lower().endswith(".bat") else ""
+    if name[:1] in ("#", "@", "["):       # a note, a switch or a section here
+        name = ".\\" + name
     return lines + [(call + name + " " + arguments).rstrip(), "exit"]
 
 
