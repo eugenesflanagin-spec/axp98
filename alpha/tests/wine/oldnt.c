@@ -496,6 +496,25 @@ static void test_uptime( const char *arg )
            ret, (LONG)whole.u.whole, value.u.number < 2e9 && value.u.number > -2e9 ? (LONG)value.u.number : -1 );
 }
 
+static void test_audit( const char *arg )
+{
+    LSA_OBJECT_ATTRIBUTES attributes = { sizeof(attributes) };
+    POLICY_AUDIT_EVENTS_INFO *info = NULL;
+    NTSTATUS status;
+    LSA_HANDLE policy;
+    ULONG i, used = 0;
+
+    status = LsaOpenPolicy( NULL, &attributes, POLICY_VIEW_AUDIT_INFORMATION, &policy );
+    if (!status) status = LsaQueryInformationPolicy( policy, PolicyAuditEventsInformation, (void **)&info );
+    check( !status && info && info->EventAuditingOptions && info->MaximumAuditEventCount >= 7,
+           "table of the audit policy: status %lx, table %s, %lu entries", status,
+           info && info->EventAuditingOptions ? "there" : "missing", info ? info->MaximumAuditEventCount : 0 );
+    if (!info || !info->EventAuditingOptions) return;
+    for (i = 0; i < info->MaximumAuditEventCount; i++) if (info->EventAuditingOptions[i]) used++;
+    check( !used && !info->AuditingMode, "nothing is watched: %lu entries, mode %u", used, info->AuditingMode );
+    LsaFreeMemory( info );
+}
+
 static const struct
 {
     const char *name;
@@ -518,6 +537,7 @@ static const struct
     { "services", test_services },
     { "users", test_users },
     { "uptime", test_uptime },
+    { "audit", test_audit },
 };
 
 int main( int argc, char *argv[] )

@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] advapi32: Return the table of the audit policy.
+
+It says that nothing is watched. Not specific to Alpha.
+---
+ dlls/advapi32/lsa.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/advapi32/lsa.c b/dlls/advapi32/lsa.c
+index 5ca7273..119d53d 100644
+--- a/dlls/advapi32/lsa.c
++++ b/dlls/advapi32/lsa.c
+@@ -812,8 +812,11 @@ NTSTATUS WINAPI LsaQueryInformationPolicy(
+     {
+         case PolicyAuditEventsInformation: /* 2 */
+         {
+-            PPOLICY_AUDIT_EVENTS_INFO p = calloc(1, sizeof(POLICY_AUDIT_EVENTS_INFO));
++            static const ULONG count = 9; /* kinds of events, from AuditCategorySystem to AuditCategoryAccountLogon */
++            PPOLICY_AUDIT_EVENTS_INFO p = calloc(1, sizeof(*p) + count * sizeof(*p->EventAuditingOptions));
+             p->AuditingMode = FALSE; /* no auditing */
++            p->EventAuditingOptions = (POLICY_AUDIT_EVENT_OPTIONS *)(p + 1); /* all of them are 0, nothing is watched */
++            p->MaximumAuditEventCount = count;
+             *Buffer = p;
+         }
+         break;
+-- 
+2.55.0
+
