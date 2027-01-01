@@ -487,7 +487,9 @@ class Ends(Player):
                 ('print("pc98play: window.scale: 0", file=sys.stderr)\n'
                  'sys.exit(2)', 1, "does not accept what pc98run gave it: "
                  "window.scale: 0. Look"),
-                ("os.kill(os.getpid(), 11)", 1, "crash (SIGSEGV)")):
+                # prctl: no crash record of the system, see test_launcher.py
+                ("import ctypes\nctypes.CDLL(None).prctl(4, 0, 0, 0, 0)\n"
+                 "os.kill(os.getpid(), 11)", 1, "crash (SIGSEGV)")):
             with self.subTest(act):
                 self.act(act)
                 err = self.start(path, code=code)

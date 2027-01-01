@@ -20,7 +20,7 @@ LAUNCHERS = {
 HELP = """commands:
   (none)           list all entries
   add FILE         put a program into the menu; also a disk image or folder
-                   for PC-98, if this version of pc98run makes entries
+                   for PC-98
   hide NAME        take an entry out of the menu; the program stays
   show NAME        put it back; "show all" for all of them
   rename NAME NEW  give it another name

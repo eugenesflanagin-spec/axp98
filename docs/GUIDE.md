@@ -542,6 +542,9 @@ pc98run/bin/pc98run --dry-run --speed slow --sound 26k "Hello (Disk 1 of 2).fdi"
 | `--remember` | Keeps the options of this start for the next time. | You have found the right options for a title. |
 | `--reset-saves` | Starts again from your originals. The old copy, with the saves in it, is kept under another name. | You want a fresh start, or the copy is damaged. |
 | `--choose-saves` | Asks which saves belong to these disks, also if you answered that before. See [9.2](#92-what-pc98run-writes-when-it-starts-a-title). | You gave the wrong answer, or a title shows the wrong saves. It offers the saves that you did not choose, too. |
+| `--add` | Puts the title into the menu of your desktop and does not start it. | You want an entry without playing first. |
+| `--entry` followed by the ID of a menu entry | Starts the title of this entry. The command `axp98-menu` shows the ID. The entries use this option themselves. | You want to change something for a title whose original files are not there any more, for example with `--engine` and `--remember`. |
+| `--uninstall`, together with `--entry` | Takes the title away after a question. The saves are kept in another folder, see [9.2](#92-what-pc98run-writes-when-it-starts-a-title). | The same as *Uninstall* in the menu. |
 | `--no-ask` | Never asks you something. It stops instead. If only the right saves are in question, the title starts with saves of its own. | You start `pc98run` from a **script**, a text file with commands that run one after the other. |
 
 ### 6.8 Changing disks while a game runs

@@ -1,12 +1,12 @@
 # Programs in your menu
 
-This part puts the programs that `axp98` starts into the menu of your desktop, like any other program, with name and icon. The entries follow the rules of freedesktop.org, which KDE Plasma, GNOME, Xfce, LXQt and other desktops use. What was tried so far is under "State".
+This part puts the programs that `axp98` and `pc98run` start into the menu of your desktop, like any other program, with name and icon. The entries follow the rules of freedesktop.org, which KDE Plasma, GNOME, Xfce, LXQt and other desktops use. What was tried so far is under "State".
 
-You do not have to do anything. Install an Alpha program with `axp98`, and its entry is there.
+You do not have to do anything. Install an Alpha program with `axp98`, or open a PC-98 disk image once with `pc98run`, and its entry is there.
 
 > **State: a trial.** It is tested, but only with private test folders and in closed test boxes, not on a real desktop. In such boxes the application launcher of KDE Plasma, the application finder of Xfce and rofi showed the entries. A complete desktop was not tried, and GNOME, LXQt, Cinnamon and MATE were not run at all.
 >
-> **Only `axp98` makes entries in this version. `pc98run` makes none yet.** What this page says about PC-98 titles, disk images and DOS folders is written and has tests, but you cannot use it before a later version of `pc98run` is connected with it.
+> `pc98run` makes entries since version 0.2.0. They were tried with free test disks in three emulators, not with titles that you can buy. Nothing installs `pc98run` yet, so its entries name the place of the source folder. Leave the folder where it is, or open any title once after you have moved it.
 
 ## What gets an entry
 
@@ -14,10 +14,10 @@ You do not have to do anything. Install an Alpha program with `axp98`, and its e
 |---|---|
 | install a Windows program with its setup program | while the setup is still running, or at its end. Each program that the setup puts into the Start Menu or on the Desktop of Windows gets one |
 | install a program whose setup makes no shortcut to it | when the setup has ended. If it is not clear which program is the right one, the first click asks once |
-| open a PC-98 disk image, a set of disks or a DOS folder | *not yet, see above.* Later: when it has run for 10 seconds |
+| open a PC-98 disk image, a set of disks or a DOS folder | when it has run for 10 seconds, or has ended earlier without an error |
 | start a single Alpha program that needs no setup, or one on drive C: that has no shortcut | when it has ended without an error, or after it has run for 10 seconds |
 
-Help files, manuals, web links and uninstallers get no entry, whatever program shows them. Neither do installation disks, text programs, and files in a temporary folder, in the Trash or on a CD.
+Help files, manuals, web links and uninstallers get no entry, whatever program shows them. Neither do installation disks, text programs, and programs without a setup in a temporary folder, in the Trash or on a CD. A PC-98 disk image or a DOS folder gets one wherever it lies, because its entry starts the private copy.
 
 "Remove Quest" can be an uninstaller or a game. It counts as an uninstaller when something else agrees: there is also a program, a group or a folder with the name "Quest", its file is called so, or Windows has it in its list of installed programs.
 
@@ -27,12 +27,12 @@ A single program keeps its entry when you put a new version in its place. It als
 
 ## Changing entries
 
-Right-click an entry in the menu for **Remove from Menu** and **Uninstall**. In a terminal there is one command:
+Right-click an entry in the menu for **Remove from Menu** and **Uninstall**. When a PC-98 title is uninstalled, its saves are kept in another folder, and a message names it first. In a terminal there is one command. If it is not found, type `menu/bin/axp98-menu` in the source folder:
 
 | Command | What it does |
 |---|---|
 | `axp98-menu` | lists all entries, also hidden ones and those whose file is missing |
-| `axp98-menu add FILE` | puts a program into the menu without starting it. Disk images and folders of the PC-98 are refused with a message as long as `pc98run` makes no entries |
+| `axp98-menu add FILE` | puts a program into the menu without starting it. FILE can also be a disk image or a folder for PC-98 |
 | `axp98-menu hide NAME` | takes an entry out of the menu. The program stays |
 | `axp98-menu show NAME` | puts it back. `axp98-menu show all` puts all of them back |
 | `axp98-menu rename NAME NEW` | gives it another name. This name stays, also when you install the program again |
@@ -63,7 +63,8 @@ If you set `XDG_DATA_HOME` or `XDG_CONFIG_HOME`, those folders are used.
 | a single program has no entry although it works | Some programs report an error at their end although nothing is wrong. If such a program ran for less than 10 seconds, it gets no entry by itself. Use `axp98-menu add FILE` |
 | a program that its setup put on another drive than C: has no entry | axp98 has to watch the setup, because only then is it sure what the drive letter means. Use `axp98-menu add FILE`, or install the program again |
 | an entry is gone after you deleted or hid it | That is meant to be so. `axp98-menu show NAME` brings it back. It also comes back when you install the program again |
-| "This version of pc98run does not make entries in the menu yet" | You used `axp98-menu add` with a disk image, a folder or a DOS program. Nothing was changed |
+| "This version of pc98run does not make entries in the menu yet" | You used `axp98-menu add` with something for PC-98, and the `pc98run` that was found is older than 0.2.0. Nothing was changed |
+| "needs its original files" | The entry of a PC-98 title has no complete private copy, for example because it was opened with `--saves original`. Connect the drive with the files, or open the title once at its new place |
 | "could not ask you" | You chose `axp98-menu ask`, but there was no terminal, and neither `kdialog` nor `zenity` is installed. The message names the command that makes the entry |
 | "has no entry in your menu yet. Another program ran at the same time" | While two programs ran, something was installed, and axp98 cannot know by which of them. Start the program once more, or use the command in the message |
 | "programs have a shortcut but no entry in your menu" | axp98 reads the newest 1,000 shortcuts of a Windows folder. The message says how many programs are left over. `axp98-menu add FILE` makes an entry for one of them; FILE is its program file |
@@ -80,7 +81,7 @@ If you set `XDG_DATA_HOME` or `XDG_CONFIG_HOME`, those folders are used.
 
 Python 3, standard library only. The folder is installed beside the launchers. If it is missing, they work without entries.
 
-`axp98` uses it, see `alpha/launcher/src/axp98/menu.py`. `pc98run` has no such connection yet.
+`axp98` uses it in `alpha/launcher/src/axp98/menu.py`, and `pc98run` in `pc98run/src/pc98run/menu.py`.
 
 ## Rules that the code keeps
 

@@ -112,9 +112,9 @@ class WhichTitle(Folders):
                          ["1 one", "1 two", "2 one", "2 two"])
 
     def test_the_same_files_under_another_name(self):
-        one = self.game("CRW")
+        one = self.game("QZW")
         self.play(one)
-        two = os.path.join(self.games, "CRW Metal")
+        two = os.path.join(self.games, "QZW Stone")
         os.rename(one, two)
         self.assertEqual(self.play(two), ("2 Japanese", ""))
         shutil.copytree(two, self.games + "/copy")
@@ -280,7 +280,7 @@ class OfOlderVersions(Folders):
         self.assertEqual(self.play(two)[0], "2 English")
 
     def test_one_that_was_renamed(self):
-        one, two = self.game("CRW"), self.games + "/CRW Metal"
+        one, two = self.game("QZW"), self.games + "/QZW Stone"
         self.play(one)
         self.forget()
         os.rename(one, two)

@@ -74,6 +74,8 @@ class Job:
     boots: dict = field(default_factory=dict)     # disk -> how it starts
     settings: dict = field(default_factory=dict)  # those of player.SETTINGS
     control: str = ""                         # the socket for tests
+    app_id: str = APP_ID                      # what the desktop calls its
+    #                                           windows: the menu entry
 
 
 @dataclass
@@ -352,7 +354,7 @@ class Pc98Play(Engine):
         out = {
             "format": 1,
             "title": {"id": job.title_id, "name": player.line(job.name),
-                      "app_id": APP_ID},
+                      "app_id": job.app_id},
             "title_folder": job.title_folder,
             "machine": {"model": model, "boot": "dos"},
             "sound": {"board": job.sound},
@@ -520,7 +522,8 @@ class NekoProject(Engine):
         view = self.view(job)
         # GTK's own options set what a task bar uses to find the icon.
         return Plan(self.name, [self.command() or self.programs[0],
-                                "--name=" + APP_ID, "--class=" + APP_ID,
+                                "--name=" + job.app_id,
+                                "--class=" + job.app_id,
                                 "--config",
                                 os.path.join(job.folder, "np2rc")] + inserted,
                     job.folder, {"np2rc": text}, links, fonts,
@@ -630,8 +633,8 @@ class DosboxX(Engine):
                     job.folder,
                     environment={"XDG_CONFIG_HOME":
                                  os.path.join(job.folder, "settings"),
-                                 "SDL_VIDEO_X11_WMCLASS": APP_ID,
-                                 "SDL_VIDEO_WAYLAND_WMCLASS": APP_ID},
+                                 "SDL_VIDEO_X11_WMCLASS": job.app_id,
+                                 "SDL_VIDEO_WAYLAND_WMCLASS": job.app_id},
                     folders=["settings"], notes=notes + view.notes, view=view)
         if view.route:
             plan.environment["SDL_VIDEODRIVER"] = view.route

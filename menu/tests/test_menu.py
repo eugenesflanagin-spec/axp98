@@ -1845,14 +1845,17 @@ class Safe(Home):
 
 
 class Command(Home):
-    def test_the_help_promises_nothing_for_pc98(self):
-        """The pc98run that is there can be one that makes no entries."""
+    def test_the_help_promises_what_pc98run_can_do(self):
+        """The pc98run of this folder has the option that `add` needs."""
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             command.main(["--help"])
         self.assertRegex(out.getvalue(), r"add FILE +put a program into the "
-                         r"menu; also a disk image or folder\s+for PC-98, if "
-                         "this version of pc98run makes entries")
+                         r"menu; also a disk image or folder\s+for PC-98\n")
+        self.assertIn("--add", subprocess.run(
+            [sys.executable, "-B", os.path.join(
+                command.ROOT, "pc98run", "bin", "pc98run"), "--help"],
+            check=True, capture_output=True, text=True).stdout)
 
     def test_list_hide_show_rename(self):
         self.assertIn("no programs", self.command()[1])

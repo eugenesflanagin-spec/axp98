@@ -17,7 +17,7 @@ import threading
 import time
 
 from . import (__version__, ask, detect, display, engines, folders, images,
-               library, manifest, player, profiles, titles, workdir)
+               library, manifest, menu, player, profiles, titles, workdir)
 
 OK, FAILED, USAGE, NO_ANSWER, CANNOT = 0, 1, 2, 3, 4
 
@@ -73,6 +73,14 @@ def parser():
     p.add_argument("--no-ask", action="store_true",
                    help="never ask: stop, or give the disks saves of their "
                         "own when only the title is in question")
+    p.add_argument("--add", action="store_true",
+                   help="put the title into the menu of the desktop without "
+                        "starting it")
+    p.add_argument("--entry", metavar="ID",
+                   help="start the title of a menu entry")
+    p.add_argument("--uninstall", action="store_true",
+                   help="with --entry: take the title away; its saves are "
+                        "kept")
     p.add_argument("--dry-run", action="store_true",
                    help="show what would be done and change nothing")
     p.add_argument("--info", action="store_true",
@@ -123,12 +131,20 @@ def main(argv=None):
             return list_engines()
         if options.info and not options.files:
             return show_display(options)
-        if not options.files:
+        if bool(options.files) == bool(options.entry) or \
+                options.uninstall and not options.entry:
             parser().print_usage(sys.stderr)
             return USAGE
+        if options.uninstall:
+            menu.uninstall(options)
+            return OK
         if options.info:
             return show_info(options.files)
-        run = Run(options)
+        try:
+            run = Run(options)
+        except LookupError:
+            menu.gone(options)
+            return CANNOT
         try:
             return run.go()
         finally:
@@ -265,16 +281,25 @@ class Run:
     def __init__(self, options):
         self.options = options
         self.dry = options.dry_run
-        self.title = titles.from_paths(options.files,
-                                       not options.no_siblings)
+        self.entry = menu.Entry(options)
+        self.opened = []                 # its disks, see manifest.Opened
+        self.manifest = None
+        self.folder = None               # the same for a folder, folders.py
+        if options.entry:
+            self.title, known, self.opened = menu.open_title(options)
+            if self.title.root:
+                self.folder = known
+            else:
+                self.manifest = known
+        else:
+            self.title = titles.from_paths(options.files,
+                                           not options.no_siblings)
         self.common = profiles.common()
         self.sets = dict(options.sets)
         self.notes = list(self.title.notes)
         self.unsettled = []
         self.is_new = False              # a title that was never started
-        self.opened = []                 # its disks, see manifest.Opened
-        self.manifest = self.profile = self.work = None
-        self.folder = self.look = None   # the same for a folder, folders.py
+        self.profile = self.work = self.look = None
         self.in_place = False            # a folder without a private copy
         self.before = None               # the manifest before --reset-saves
         self.numbers = {}                # private copy -> number of the disk
@@ -292,8 +317,14 @@ class Run:
         answers, again = {}, self.options.choose_saves
         if self.title.root:
             self.look = folders.Look(self.title.root)
-        else:
+        elif not self.manifest:
             self.opened = manifest.look(self.title.reports)
+        known = self.manifest or self.folder
+        if known:                        # the menu entry says which title
+            self.profile = profiles.Profile(known.title_id)
+            self.work = workdir.Work(known.folder)
+            if not self.dry:
+                self.work.lock()
         while not self.profile:
             try:
                 with contextlib.nullcontext() if self.dry else \
@@ -382,7 +413,7 @@ class Run:
             job, engine, steps, plan = self.prepare()
             if self.dry:
                 return self.show(plan, engine, steps, job)
-            if not plan.view.route:
+            if not plan.view.route and not self.options.add:
                 raise engines.EngineError("no window can be opened. Display: "
                                           + plan.view.route_text)
             for step in steps:
@@ -399,6 +430,8 @@ class Run:
             raise
         for note in self.notes:
             ask.tell(note, only_print=engine.name == player.NAME)
+        if self.options.add:
+            return OK if self.entry.add() else FAILED
         try:
             return self.launch(plan, engine)
         finally:
@@ -436,6 +469,7 @@ class Run:
             self.look_at_disks(job)
         job.title_id, job.title_folder = self.profile.title_id, \
             self.work.folder
+        self.entry.settle(self.title, job)
         saves = self.setting("saves", "auto")
         if self.options.reset_saves:
             self.reset()
@@ -842,7 +876,8 @@ class Run:
             self.in_place = not os.path.isdir(title.copy)
             self.notes.append("changes go into the original folder")
             return []
-        differ = [] if self.options.reset_saves else \
+        # A menu entry can start the private copy without the original.
+        differ = [] if self.options.reset_saves or root == title.copy else \
             title.compared(self.look)
         if saves == "overlay":
             job.root, job.overlay = root, title.overlay
@@ -953,7 +988,7 @@ class Run:
 
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             signal.signal(number, stop)
-        code = process.wait()
+        code = self.entry.wait(process, stopped)
         if plan.explains:
             listener.join(2)
             # The user may have edited the profile in the meantime.
