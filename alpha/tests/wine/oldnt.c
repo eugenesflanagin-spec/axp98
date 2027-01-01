@@ -515,6 +515,25 @@ static void test_audit( const char *arg )
     LsaFreeMemory( info );
 }
 
+static void test_keys( const char *arg )
+{
+    static const struct { HKEY root; const char *name; } keys[] =
+    {
+        { HKEY_USERS, ".DEFAULT\\Control Panel\\Desktop" },
+        { HKEY_LOCAL_MACHINE, "Hardware\\ResourceMap" },
+    };
+    HKEY key;
+    LONG ret;
+    int i;
+
+    for (i = 0; i < ARRAY_SIZE(keys); i++)
+    {
+        ret = RegOpenKeyExA( keys[i].root, keys[i].name, 0, KEY_READ, &key );
+        check( !ret, "key %s: %s", keys[i].name, ret ? "missing" : "there" );
+        if (!ret) RegCloseKey( key );
+    }
+}
+
 static const struct
 {
     const char *name;
@@ -538,6 +557,7 @@ static const struct
     { "users", test_users },
     { "uptime", test_uptime },
     { "audit", test_audit },
+    { "keys", test_keys },
 };
 
 int main( int argc, char *argv[] )
