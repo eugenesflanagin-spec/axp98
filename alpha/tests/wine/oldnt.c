@@ -474,6 +474,28 @@ static void test_users( const char *arg )
     check( total && calls == 1, "list of users, asked again behind the last one: %lu users in %lu parts", total, calls );
 }
 
+static void test_uptime( const char *arg )
+{
+    LONG (WINAPI *open)(void *,DWORD_PTR,void **) = function( "pdh.dll", "PdhOpenQueryA" );
+    LONG (WINAPI *add)(void *,const char *,DWORD_PTR,void **) = function( "pdh.dll", "PdhAddCounterA" );
+    LONG (WINAPI *collect)(void *) = function( "pdh.dll", "PdhCollectQueryData" );
+    LONG (WINAPI *format)(void *,DWORD,DWORD *,void *) = function( "pdh.dll", "PdhGetFormattedCounterValue" );
+    struct { DWORD status, pad; union { double number; LONGLONG whole; LONG small; } u; } value, whole;
+    void *query, *counter;
+    LONG ret;
+
+    memset( &value, 0, sizeof(value) );
+    memset( &whole, 0, sizeof(whole) );
+    open( NULL, 0, &query );
+    ret = add( query, "\\System\\System Up Time", 0, &counter );
+    if (!ret) ret = collect( query );
+    if (!ret) ret = format( counter, 0x400 /* PDH_FMT_LARGE */, NULL, &whole );
+    if (!ret) ret = format( counter, 0x200 /* PDH_FMT_DOUBLE */, NULL, &value );
+    check( !ret && whole.u.whole > 0 && value.u.number >= whole.u.whole && value.u.number < whole.u.whole + 1.0,
+           "time since the start of the system: error %lx, %ld as a whole number, %ld as a floating point number",
+           ret, (LONG)whole.u.whole, value.u.number < 2e9 && value.u.number > -2e9 ? (LONG)value.u.number : -1 );
+}
+
 static const struct
 {
     const char *name;
@@ -495,6 +517,7 @@ static const struct
     { "placement", test_placement },
     { "services", test_services },
     { "users", test_users },
+    { "uptime", test_uptime },
 };
 
 int main( int argc, char *argv[] )

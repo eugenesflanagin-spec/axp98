@@ -56,4 +56,5 @@ t oldnt31.exe placement old
 t oldnt.exe placement new
 t oldnt.exe services
 t oldnt.exe users
+t oldnt.exe uptime
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]

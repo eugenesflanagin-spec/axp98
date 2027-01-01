@@ -131,6 +131,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | N12-window-placement | 1 | `SetWindowPlacement` for programs of NT 3.x |
 | N13-service-list | 1 | the list of services in parts |
 | N14-user-list | 1 | the list of users in parts |
+| N15-uptime | 1 | the time since the start of the system as a floating point number |
 
 A file can be in more than one patch.
 
