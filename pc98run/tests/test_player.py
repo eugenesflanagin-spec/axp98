@@ -3,14 +3,15 @@
 # Licensed under LGPL-2.1-or-later.
 """pc98run and pc98play: the job file, settings, saves, errors, questions.
 
-A small stand-in takes the place of pc98play. The real one is started by
-room.sh in this folder."""
+A small stand-in takes the place of pc98play, which is no part of a release
+yet."""
 
 import fcntl
 import json
 import os
 import stat
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -562,8 +563,10 @@ class Ends(Player):
 class Socket(Player):
     def setUp(self):
         super().setUp()
-        self.run_folder = self.base + "/run"
-        os.makedirs(self.run_folder)
+        # A socket has a short path, also when TMPDIR names a deep folder.
+        short = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(short.cleanup)
+        self.run_folder = short.name
         os.environ["XDG_RUNTIME_DIR"] = self.run_folder
 
     def test_a_new_place_each_time(self):

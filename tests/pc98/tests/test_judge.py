@@ -57,6 +57,11 @@ class Case(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
         self.count = 0
+        # The folder for temporary files may lie in somebody's repository,
+        # where private pictures are refused. Nobody looks above the home.
+        home = mock.patch.dict(os.environ, {"HOME": self.folder})
+        home.start()
+        self.addCleanup(home.stop)
 
     def save(self, picture, name=None):
         self.count += 1
