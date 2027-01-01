@@ -134,7 +134,7 @@ The tests in this table were run from 30 December 2026 to 1 January 2027. The 14
 | Starting games and programs in a window of their own | Works in some cases | 14 titles were tried with real emulators and 13 started. In 5 of them the game itself was seen running. The others got as far as a title picture, an introduction, a menu or a question. See the remarks below the table. | [6.7](#67-starting-a-title) |
 | Changing disks while a game runs | Works in some cases | One title went on correctly after a disk change in Neko Project II kai. The free test disks were changed in Neko Project II kai, Neko Project II and DOSBox-X, on two kinds of private screens. 0 wrong. | [6.8](#68-changing-disks-while-a-game-runs) |
 | Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 69 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
-| Finding your saves again, whichever disks of a title you open | Works | 133 tests with stand-ins, 0 wrong: 98 with disks and 35 with folders. A free test disk also saved inside each of the three emulators, found its save again, and went on with it in the next emulator. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
+| Finding your saves again, whichever disks of a title you open | Works | 134 tests with stand-ins, 0 wrong: 99 with disks and 35 with folders. A free test disk also saved inside each of the three emulators, found its save again, and went on with it in the next emulator. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Keeping settings and saves of the versions 0.1.0 and 0.1.1 | Works | Both versions wrote the folders of six made-up titles, and version 0.2.0 opened them, with stand-ins for the emulators, and the other way round. 107 checks for each of the two versions, 0 wrong. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Sound, game controllers, Japanese typing, copying text between windows | Not available yet (written, not tested) | No test. These things are the work of the emulators. | - |
 | Drawing with the graphics chip of your PC | Not available yet (written, not tested) | Tried only with a replacement that lets the processor draw, not with a real graphics card. | - |
@@ -1379,7 +1379,7 @@ python3 pc98run/tests/test_menu.py
 python3 pc98run/tests/test_player.py
 ```
 
-The results end with the lines `Ran 23 tests`, `Ran 69 tests`, `Ran 98 tests`, `Ran 35 tests`, `Ran 49 tests` and `Ran 37 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
+The results end with the lines `Ran 23 tests`, `Ran 69 tests`, `Ran 99 tests`, `Ran 35 tests`, `Ran 49 tests` and `Ran 37 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
 
 If you have emulators, `pc98run/tests/emulators.sh x11` tries them with free test disks in a closed box: 13 tests in about eight minutes. Nothing appears on your desktop, and your own titles and your menu are not touched. With `xwayland` in place of `x11` it uses a Wayland screen. The first lines of the script say what it needs.
 
