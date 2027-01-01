@@ -246,10 +246,11 @@ class Manifest:
     def settle_own(self):
         """Versions 0.1.0 and 0.1.1 noted only which disks were changed, and
         of a file with several disks only the first. When one of the files has
-        no such note, nobody knows the set."""
+        no such note, or a private copy may hold saves too, nobody knows."""
         noted = {line["source"] for line in self.disks if line.get("in_place")}
         self.data["own"] = only_places(self.disks) if noted == {
-            line["source"] for line in self.disks} else []
+            line["source"] for line in self.disks} and not self.changed() \
+            else []
         for line in self.disks if self.own else ():
             line["in_place"] = True
 
@@ -617,10 +618,10 @@ def from_old_folder(title_id, profile):
                 line["in_place"] = True
             found.disks.append(line)
     _number_old(found, now)
-    found.settle_own()
-    if not os.path.isfile(source) or not {
-            *siblings.find(source)}.issubset(found.own):
-        found.data["own"] = []           # there are more, or may be
+    if not copies and os.path.isfile(source):
+        found.settle_own()
+        if not {*siblings.find(source)}.issubset(found.own):
+            found.data["own"] = []           # there are more, or may be
     return found
 
 

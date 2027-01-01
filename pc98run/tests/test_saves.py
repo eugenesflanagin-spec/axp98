@@ -905,6 +905,23 @@ class OwnDisks(Played):
         self.as_version_011(title, own, backup)
         self.assertUnknown(title, own, backup)
 
+    @each_kind
+    def test_an_old_list_and_saves_in_a_private_copy(self, own):
+        """Nobody knows whether the title saves there or into its disks."""
+        title = self.begin(own)
+        private, _ = self.play("--saves", "copy", own[0])
+        self.assertInPlace(own, own[0])
+        self.as_version_011(title)
+        self.assertIn("/media/", private)
+        before = [read(path) for path in own]
+        for words in ("--entry", self.entry_of(title)), own:
+            self.assertPrivate(*words)
+            self.assertIn("does not know into which disks", self.said)
+            self.assertEqual(self.disks[-1], private)
+        self.assertEqual([read(path) for path in own], before)
+        self.assertInPlace(own, "--saves", "original", *own)
+        self.assertEntry(title, own)
+
     def test_an_old_list_for_a_file_with_two_disks(self):
         """Version 0.1.1 marked only the first, and the title saves on the
         second."""
@@ -1707,6 +1724,20 @@ class Version010(Played):
         self.assertPrivate(disk)
         self.assertIn("does not know into which disks", self.said)
         self.assertEqual(self.title(disk), old)
+
+    def test_title_that_saved_into_its_private_copy_before(self):
+        """Then once into the game disk alone. The user disk was never named
+        with --saves original."""
+        own = self.game("play", b.fat_floppy({"A": b"s" * 3000}))
+        old = self.full(own, 2, name="quest", settings="saves = original\n")
+        before = [read(path) for path in own]
+        for words in own, ("--entry", self.entry_of(old)):
+            self.assertPrivate(*words)
+            self.assertIn("does not know into which disks", self.said)
+            self.assertSaved(self.disks[-1])
+        self.assertEqual([read(path) for path in own], before)
+        self.assertInPlace(own, "--saves", "original", *own)
+        self.assertInPlace(own, *own)
 
     def test_title_that_saves_into_a_second_copy(self):
         """The private copy is of other files than those that it was opened
