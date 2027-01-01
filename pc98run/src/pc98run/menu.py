@@ -165,8 +165,7 @@ def open_title(options):
 
 def _from_disks(name, known, options, in_place):
     """`in_place`: the title saves into files of the user. When nobody knows
-    into which, it starts from its private copy, see
-    Run.may_change_originals()."""
+    into which, see Run.may_change_originals(), it uses its private copy."""
     lines = sorted((line for line in known.disks if not line.get("added")),
                    key=lambda line: (line.get("role") == manifest.HARD_DISK,
                                      line["n"]))

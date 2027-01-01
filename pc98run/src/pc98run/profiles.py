@@ -178,8 +178,7 @@ def common():
 
 
 def wants_originals(options):
-    """Did the user choose --saves original for this start, or for all
-    titles?"""
+    """Is --saves original chosen, for this start or for all titles?"""
     return "original" in (options.saves, common().get("saves"))
 
 

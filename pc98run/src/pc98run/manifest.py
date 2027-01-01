@@ -185,9 +185,8 @@ def places(line):
 def place_of(line):
     """Where the original is: at the place where it was opened last, or at an
     older one."""
-    first, *also = places(line)
-    last = line.get("last") or first
-    return next((path for path in [last, first] + also[::-1]
+    last = line.get("last") or line["source"]
+    return next((path for path in [last, line["source"]] + places(line)[::-1]
                  if path and os.path.isfile(path)), last)
 
 
@@ -195,12 +194,15 @@ def only_places(lines):
     """The files of these disks, or [] when nobody can know them: a disk was
     opened at several places, or two entries may be one disk, which are two
     disks for saves or two files of one name."""
-    found = {path: line for line in lines for path in places(line)}
-    names = {"" if line.get("role") in NOT_COUNTED else os.path.basename(path)
-             for path, line in found.items()}
-    is_clear = all(path and len(set(places(line))) == 1
-                   for path, line in found.items())
-    return list(found) if is_clear and len(names) == len(found) else []
+    found = {(_name(line), path): path
+             for line in lines for path in places(line)}
+    paths = list(dict.fromkeys(found.values()))
+    is_clear = len({name for name, _ in found}) == len(found) and all(paths)
+    return paths if is_clear else []
+
+
+def _name(line):
+    return os.path.basename(line["source"]) if counts(line) else ""
 
 
 def counts(line):
@@ -237,9 +239,8 @@ class Manifest:
 
     @property
     def own(self):
-        """The files of the user that the title saves into, as the user has
-        said it for all of them together, see Run.may_change_originals().
-        What a file holds never decides whether it is one of them."""
+        """The files of the user that the title saves into, all of one start,
+        see Run.may_change_originals(). What they hold decides nothing."""
         return self.data["own"]
 
     def owns(self, path):
@@ -247,9 +248,13 @@ class Manifest:
                    os.path.samefile(path, own) for own in self.own)
 
     def settle_own(self):
-        """Versions 0.1.0 and 0.1.1 noted only which disks were changed."""
-        self.data["own"] = only_places(
-            [line for line in self.disks if line.get("in_place")])
+        """Versions 0.1.0 and 0.1.1 noted only which disks were changed, and
+        of a file with several disks only the first."""
+        names = {_name(line) for line in self.disks if line.get("in_place")}
+        lines = [line for line in self.disks if _name(line) in names]
+        self.data["own"] = only_places(lines)
+        for line in lines if self.own else ():
+            line["in_place"] = True
 
     def choose_for(self, disks):
         """Remember that this title was chosen for exactly these disks."""

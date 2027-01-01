@@ -9,6 +9,7 @@ place, and the tests write into the private copies themselves."""
 import errno
 import functools
 import glob
+import itertools
 import json
 import os
 import re
@@ -677,6 +678,9 @@ class OwnDisks(Played):
             old, own = own, self.moved(own, folder)
             self.assertInPlace(own, own[0], answer="Yes")
             self.assertIn(old[0], self.asked[0])
+            # kdialog and zenity do not break long lines
+            self.assertLess(max(len(line) for line in self.asked[0].split(
+                "\n") + self.asked[1] if old[0] not in line), 90)
             self.assertIn("private copy", self.asked[1][0])
             self.assertEqual(self.own(title), own)
             self.assertInPlace(own, own[0])
@@ -878,6 +882,82 @@ class OwnDisks(Played):
         self.as_version_011(title, own, backup)
         self.assertUnknown(title, own, backup)
 
+    def test_an_old_list_for_a_file_with_two_disks(self):
+        """Version 0.1.1 marked only the first, and the title saves on the
+        second."""
+        own = [self.file("play/saga.d88", b.d88(floppy("one", True)) +
+                         b.d88(floppy("two")))]
+        title = self.begin(own)
+        self.as_version_011(title)
+        found = self.manifest(title)
+        del found["disks"][1]["in_place"]
+        with open(os.path.join(self.titles, title, "manifest.json"), "w",
+                  encoding="utf-8") as out:
+            json.dump(found, out)
+        data = read(own[0])
+        with open(own[0], "wb") as out:
+            out.write(data[:-1] + bytes([data[-1] ^ 1]))
+        for words in ("--no-ask", *own), own:
+            self.assertInPlace(own, *words)
+        self.assertEqual(self.folders(), [title])
+        self.assertEntry(title, own)
+
+    def test_another_file_in_the_place_of_one_that_was_used_once(self):
+        """Without --remember the title goes on in its private copy, so what
+        the file holds counts as for every other title."""
+        own = [self.file("play/saga.hdm", floppy("one", True))]
+        self.assertInPlace(own, "--saves", "original", *own)
+        self.assertPrivate(*own)
+        self.file("play/saga.hdm", floppy("another", True))
+        self.assertPrivate(*own, answer="Yes")
+        self.assertIn("is not the same file as before", self.asked[0])
+
+    def test_a_backup_that_was_changed_does_not_hide_the_moved_disks(self):
+        """What the title left in its own disk stays noted."""
+        own = [self.file("play/saga.hdm", floppy("one", True))]
+        self.assertPrivate(*own)                  # the copy is of these days
+        self.begin(own)
+        backup = self.copied(own, "backup")
+        self.assertRefused(backup[0], *backup)
+        with open(backup[0], "r+b") as out:
+            out.seek(PLACE)
+            out.write(b"CHANGED")
+        self.assertRefused(backup[0], *backup)
+        moved = self.moved(own, "moved")
+        self.assertInPlace(moved, *moved, answer="Yes")
+
+    def test_the_entry_when_only_a_disk_for_saves_is_in_the_list(self):
+        """Without it there is nothing to start."""
+        disk, user = self.game("play", floppy("user"))
+        title = self.begin([disk, user])
+        self.assertInPlace([user], "--saves", "original", "--no-siblings",
+                           user)
+        os.remove(user)
+        said = self.start("--entry", self.entry_of(title), code=cli.CANNOT)
+        self.assertIn(user + " is not there", said)
+
+    def test_a_backup_with_a_title_of_its_own(self):
+        """It was taken for these contents. But the disks of the first title
+        are at their place, so they and the entry belong to that one, until
+        the user says something else about these files."""
+        disk, user = self.game("play", self.USER)
+        own = [disk, user, self.file("play/quest_d2.hdm",
+                                     floppy("data", True))]
+        title = self.begin(own)
+        backup = self.copied(own, "backup")
+        self.assertPrivate("--no-ask", "--no-siblings", *backup[:0:-1])
+        other, = set(self.folders()) - {title}
+        self.assertPrivate(*backup)
+        self.assertIn(other + " is used", self.said)
+        self.assertInPlace(own, *own)
+        self.assertEntry(title, own)
+        for words in ("--choose-saves", *own), own:
+            self.assertPrivate(*words, answer="folder " + other
+                               if words != own else None)
+            self.assertEqual(self.title(*own), other)
+            self.assertEntry(title, own)
+        self.assertEqual(self.own(title), own)
+
     def assertUnknown(self, title, own, *others):
         """Until the user names these disks once with --saves original."""
         disks = [path for one in (own, *others) for path in one]
@@ -899,11 +979,14 @@ class OwnDisks(Played):
             self.assertRefused(one[0], *one)
 
     def test_an_old_list_with_two_entries_for_one_disk(self):
-        """The disk for saves was moved with version 0.1.1, which took it for
-        another one."""
-        for where in "moved/quest_us.hdm", "play/quest_new.hdm":
-            with self.subTest(where):
-                own = self.game("play", self.USER)
+        """A disk was changed and moved with version 0.1.1, which took it for
+        another one. --saves copy took the mark away from the first."""
+        for where, both in itertools.product((
+                "moved/quest_us.hdm", "play/quest_new.hdm",
+                "moved/quest_d2.hdm"), (True, False)):
+            with self.subTest(where, both=both):
+                own = self.game("play", floppy("data"), "d2") \
+                    if "d2" in where else self.game("play", self.USER)
                 title = self.begin(own)
                 found = self.manifest(title)
                 self.as_version_011(title)
@@ -912,6 +995,8 @@ class OwnDisks(Played):
                 line = {**found["disks"][1], "n": 3, "file": "Disk 03.hdm",
                         "source": other}
                 found = self.manifest(title)
+                if not both:
+                    del found["disks"][1]["in_place"]
                 found["disks"].append(line)
                 with open(os.path.join(self.titles, title, "manifest.json"),
                           "w", encoding="utf-8") as out:
@@ -1562,6 +1647,16 @@ class Version010(Played):
         self.assertInPlace(disks, "--saves", "original", disks[0])
         self.assertInPlace(disks, disks[0])
         self.assertInPlace(disks, "--entry", self.entry_of(old))
+
+    def test_title_with_a_copy_of_a_disk_that_nobody_knows(self):
+        disk, = self.set(names="1")
+        old = self.full([disk], settings="saves = original\n")
+        with open(os.path.join(self.titles, old, "media",
+                               "Disk 02 - lost.hdm"), "wb") as out:
+            out.write(floppy("lost"))
+        self.assertPrivate(disk)
+        self.assertIn("does not know into which disks", self.said)
+        self.assertEqual(self.title(disk), old)
 
     def test_title_that_saves_into_a_second_copy(self):
         """The private copy is of other files than those that it was opened

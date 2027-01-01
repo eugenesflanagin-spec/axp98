@@ -242,9 +242,11 @@ def _ids(fits):
     return [fit.title.title_id for fit in fits]
 
 
-def _set_of(opened):
-    """What is remembered when a title was chosen for these disks."""
-    return sorted(item.sectors for item in opened if item.counts) or \
+def _set_of(opened, by_place):
+    """What is remembered when a title was chosen for these disks. A title
+    changes the disks that it saves into, so their place counts."""
+    return not by_place and sorted(
+        item.sectors for item in opened if item.counts) or \
         sorted("%s %d" % (item.path, item.index) for item in opened)
 
 
@@ -379,17 +381,20 @@ def _ask_later(chosen, fits, answers, notes, text=""):
 
 # ------------------------------------------------------------- the decision
 
-def find(name, opened, answers, choose_again=False, fresh=False, dry=False):
-    """The title for these disks, with an entry for every one of them.
-    `fresh`: its private copies are about to be made again. `dry`: write
-    nothing. Otherwise the caller holds the short lock."""
-    notes, disks = [], _set_of(opened)
+def find(name, opened, answers, choose_again=False, fresh=False, dry=False,
+         wanted=""):
+    """The title for these disks, with an entry for every one of them. `fresh`:
+    its private copies are about to be made again. `dry`: write nothing.
+    Otherwise the caller holds the short lock. `wanted`: from a menu entry."""
+    notes = []
     fits = [fit for fit in (compare(title, opened)
                             for title in _titles(notes, dry)) if fit]
-    if not choose_again and not any(
-            fit.title.chosen_for(disks) for fit in fits):
-        fits = [fit for fit in fits if all(
-            fit.title.owns(item.path) for item in opened)] or fits
+    own = [fit for fit in fits if all(
+        fit.title.owns(item.path) for item in opened)]
+    disks = _set_of(opened, own)
+    if not choose_again:
+        fits = [fit for fit in fits if fit.title.title_id == wanted] or not any(
+            fit.title.chosen_for(disks) for fit in fits) and own or fits
     chosen = _choose(fits, disks, answers, choose_again, notes)
     if chosen in (NEW, UNASKED):
         found = Found(manifest.Manifest(_new_id(name, opened)), True, notes)

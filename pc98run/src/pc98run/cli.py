@@ -334,7 +334,9 @@ class Run:
                         self.title, self.look, answers, again)
                         if self.look else library.find(
                             self.title.name, self.opened, answers, again,
-                            self.options.reset_saves, self.dry))
+                            self.options.reset_saves, self.dry,
+                            self.options.entry and menu.title_id_of(
+                                self.options.entry)))
             except library.Question as asked:
                 # Nothing is locked while a person thinks.
                 answers[asked.key] = self.answer(asked)
@@ -789,16 +791,16 @@ class Run:
 
     def have_moved(self):
         """Nothing of the list is left: then only the user knows whether these
-        are the same disks or a backup. --add starts nothing and does not
-        ask."""
+        are the same disks or a backup. --add starts nothing, asks nothing."""
         own = self.manifest.own
         if not own or self.options.add or any(map(os.path.isfile, own)):
             return False
+        # kdialog and zenity do not break long lines.
         return self.answer(library.Question("moved", (
-            "The disks that this title saves into are not at their place: %s. "
-            "Have you moved them, and are the disks that you have opened now "
-            "the same ones? Another copy, such as a backup, is not the same."
-            % _first(own)), [
+            "The disks that this title saves into are not at their place:\n"
+            "%s\nHave you moved them, and are the disks that you have opened "
+            "now the same ones?\nAnother copy, such as a backup, is not the "
+            "same." % _first(own)), [
                 "No. They are not changed. The title uses its private copy, "
                 "which can hold older saves",
                 "Yes. From now on the title saves into the opened disks"],
