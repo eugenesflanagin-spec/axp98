@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 12:44:41 -0500
+Subject: [PATCH] winex11, winewayland: AXP98_APP_ID names the window class.
+
+The task bar then finds the menu entry of the program. Explorer keeps its own
+name, because one Explorer serves all programs of a Windows folder.
+---
+ dlls/winewayland.drv/waylanddrv_main.c | 9 +++++++++
+ dlls/winex11.drv/x11drv_main.c         | 6 +++++-
+ 2 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/winewayland.drv/waylanddrv_main.c b/dlls/winewayland.drv/waylanddrv_main.c
+index 275a390..6070b1c 100644
+--- a/dlls/winewayland.drv/waylanddrv_main.c
++++ b/dlls/winewayland.drv/waylanddrv_main.c
+@@ -61,6 +61,8 @@ static const struct user_driver_funcs waylanddrv_funcs =
+ 
+ static void wayland_init_process_name(void)
+ {
++    static const WCHAR explorerW[] = {'e','x','p','l','o','r','e','r','.','e','x','e',0};
++    const char *app_id = getenv( "AXP98_APP_ID" );
+     WCHAR *p, *appname;
+     WCHAR appname_lower[MAX_PATH];
+     DWORD appname_len;
+@@ -78,6 +80,13 @@ static void wayland_init_process_name(void)
+     for (i = 0; appname[i]; i++) appname_lower[i] = RtlDowncaseUnicodeChar(appname[i]);
+     appname_lower[i] = 0;
+ 
++    /* axp98: the window belongs to a menu entry. Explorer serves all programs of the prefix, so it keeps its own name. */
++    if (app_id && *app_id && wcscmp( appname_lower, explorerW ))
++    {
++        process_name = strdup( app_id );
++        return;
++    }
++
+     appnamez_size = (appname_len + 1) * sizeof(WCHAR);
+ 
+     if (!RtlUnicodeToUTF8N(NULL, 0, &utf8_size, appname_lower, appnamez_size) &&
+diff --git a/dlls/winex11.drv/x11drv_main.c b/dlls/winex11.drv/x11drv_main.c
+index 44fd8b6..3607709 100644
+--- a/dlls/winex11.drv/x11drv_main.c
++++ b/dlls/winex11.drv/x11drv_main.c
+@@ -433,12 +433,16 @@ static void setup_options(void)
+ 
+     if (len && len < MAX_PATH)
+     {
++        static const WCHAR explorerW[] = {'e','x','p','l','o','r','e','r','.','e','x','e',0};
++        const char *app_id = getenv( "AXP98_APP_ID" );
+         HKEY tmpkey;
+         int i;
+         for (i = 0; appname[i]; i++) buffer[i] = RtlDowncaseUnicodeChar( appname[i] );
+         buffer[i] = 0;
+         appname = buffer;
+-        if ((process_name = malloc( len * 3 + 1 )))
++        /* axp98: the window belongs to a menu entry. Explorer serves all programs of the prefix, so it keeps its own name. */
++        if (app_id && *app_id && wcscmp( appname, explorerW )) process_name = strdup( app_id );
++        else if ((process_name = malloc( len * 3 + 1 )))
+             ntdll_wcstoumbs( appname, len + 1, process_name, len * 3 + 1, FALSE );
+         memcpy( appname + i, x11driverW, sizeof(x11driverW) );
+         /* @@ Wine registry key: HKCU\Software\Wine\AppDefaults\app.exe\X11 Driver */
