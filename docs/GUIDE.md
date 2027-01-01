@@ -133,15 +133,15 @@ The tests in this table were run from 30 December 2026 to 1 January 2027. The 14
 | Showing what would be done, without doing it | Works | Tried by hand with small examples made for this guide. The plan was shown, nothing was started and no file was written. | [6.3](#63-what-would-happen) |
 | Starting games and programs in a window of their own | Works in some cases | 14 titles were tried with real emulators and 13 started. In 5 of them the game itself was seen running. The others got as far as a title picture, an introduction, a menu or a question. See the remarks below the table. | [6.7](#67-starting-a-title) |
 | Changing disks while a game runs | Works in some cases | One title went on correctly after a disk change in Neko Project II kai. The free test disks were changed in Neko Project II kai, Neko Project II and DOSBox-X, on two kinds of private screens. 0 wrong. | [6.8](#68-changing-disks-while-a-game-runs) |
-| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 58 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
-| Finding your saves again, whichever disks of a title you open | Works | 99 tests with stand-ins, 0 wrong: 64 with disks and 35 with folders. A free test disk also saved inside each of the three emulators, found its save again, and went on with it in the next emulator. Saving inside a real game was not checked. |
-| Keeping settings and saves of the versions 0.1.0 and 0.1.1 | Works | Both versions wrote the folders of six made-up titles, and version 0.2.0 opened them, with stand-ins for the emulators. 174 checks, 0 wrong. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
+| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 66 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
+| Finding your saves again, whichever disks of a title you open | Works | 101 tests with stand-ins, 0 wrong: 66 with disks and 35 with folders. A free test disk also saved inside each of the three emulators, found its save again, and went on with it in the next emulator. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
+| Keeping settings and saves of the versions 0.1.0 and 0.1.1 | Works | Both versions wrote the folders of six made-up titles, and version 0.2.0 opened them, with stand-ins for the emulators. 174 checks, 0 wrong. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Sound, game controllers, Japanese typing, copying text between windows | Not available yet (written, not tested) | No test. These things are the work of the emulators. | - |
 | Drawing with the graphics chip of your PC | Not available yet (written, not tested) | Tried only with a replacement that lets the processor draw, not with a real graphics card. | - |
 | The emulator Neetan | Not available yet (written, not tested) | `pc98run` was never tried with it. | - |
 | CD images, and games that must first be installed on a hard disk | Not available yet | `pc98run` recognises both and says that it cannot use them. | - |
 | Windows programs made for the PC-98, with our Wine | Works in some cases | 13 titles were tried on a private test screen. Four were stopped by faults in Wine. With our patches, two of these games install and reach the playing screen, one shows its pictures, and one installer opens. The other nine run as far as in Wine without the patches. Playing and sound were not tested. `pc98run` recognises a Windows program but does not start it. | [6.9](#69-windows-programs-for-the-pc-98) |
-| Entries in the menu of the desktop | Works in some cases | The free test disks, hard disk images and a small program in a folder were opened in real emulators, on private screens with X11 and with Wayland and Xwayland. Each got its entry, was started from it without its original files, and was uninstalled. A script did this. It read the entries as a desktop does, but no menu was on the screen. 39 more tests with stand-ins. 0 wrong. It was not tried with a real game or on a real desktop. | [7.9](#79-your-programs-in-the-menu) |
+| Entries in the menu of the desktop | Works in some cases | The free test disks, hard disk images and a small program in a folder were opened in real emulators, on private screens with X11 and with Wayland and Xwayland. Each got its entry, was started from it without its original files, and was uninstalled. A script did this. It read the entries as a desktop does, but no menu was on the screen. 45 more tests with stand-ins. 0 wrong. It was not tried with a real game or on a real desktop. | [7.9](#79-your-programs-in-the-menu) |
 | Questions and error messages in a window, when there is no terminal | Works in some cases | One message and two questions each with PySide6, kdialog and zenity, on the same private screens. 0 wrong. | [6.7](#67-starting-a-title) |
 | Opening a file with a double-click | Not available yet (written, not tested) | The files for it exist. Nothing installs them, and a double-click was not tried. | - |
 
@@ -772,7 +772,7 @@ You do not have to do anything. **Install an Alpha program with `axp98`, or open
 - **Its name:** it comes from the names of the disks or of their folder. The title bar shows the same name. `axp98-menu rename` changes both.
 - **To take a title away:** right-click its entry. *Remove from Menu* removes only the entry. *Uninstall* asks first. Then it removes the entry and moves the private copy with your saves into another folder. The question names this folder. Your original files are not touched.
 - **What gets no entry:** installation disks, disks that do not start, programs called SETUP or INSTALL, and a title that fails to start. A disk that only shows an error message does get an entry, because `pc98run` cannot see that.
-- **If you move the folder of axp98:** the entries name its place. Open any title once with `pc98run` at the new place, and all entries of PC-98 titles work again.
+- **If you move the folder of axp98:** the entries name its place. Open any title once with `pc98run` at the new place, and all entries of PC-98 titles work again. The name of the folder must not hold one of the signs `=`, `%`, `"`, `$`, `` ` `` and `\`. An entry in the menu cannot name such a folder, so there would be no entries. This is true for the Alpha programs, too.
 
 **Alpha programs:**
 
@@ -984,7 +984,7 @@ Sometimes this is not clear, for example when a file was changed or when only a 
 | `auto` (used if you choose nothing) | Into a copy. For a folder with more than 5,000 files or more than 512 **MB** (megabytes, millions of bytes), into an **overlay**. | For normal use. |
 | `copy` | Into a copy of the disks or of the whole folder. | You want a full copy of a big folder too. |
 | `overlay` | Only the files that change are stored, in a second folder. The program sees both folders as one. Your original folder stays as it is. Not possible for disk images. | You want to save disk space. |
-| `original` | Into your original files. | Another emulator should use the saves too. Make a backup first. |
+| `original` | Into your original files. You can move the disks: open them once at their new place. | Another emulator should use the saves too. Make a backup first. |
 
 ### 9.3 What axp98 writes when it starts an Alpha program
 
@@ -1039,7 +1039,7 @@ axp98 has no uninstaller. Type `axp98-menu off` first, or `menu/bin/axp98-menu o
 
 | What you see | Why | What to do |
 |---------------|---------------|---------------|
-| `no engine can run this:` | No installed emulator can open this title. Each line below the message says why. | Look at the output of `--list-engines` and install an emulator that can, see [6.4](#64-the-emulators). |
+| `no emulator can run this:` | No installed emulator can open this title. Each line below the message says why. | Look at the output of `--list-engines` and install an emulator that can, see [6.4](#64-the-emulators). |
 | `stopped at once, with an error` or `stopped at once, in a crash` | The emulator failed in the first five seconds. | Try another one with `--engine`. |
 | `ended with an error`, `ended in a crash` or `ended because another program stopped it`, and a time | The emulator failed while the title was running. | Start the title again. What it had saved by then is kept. If it happens again, try another emulator with `--engine`. |
 | `Is this the title that you have started before?` or `is not the same file as before` | It is not clear which saves belong to these disks. | Choose the title with your saves, or "No" for a new start. Nothing is deleted. See [9.2](#92-what-pc98run-writes-when-it-starts-a-title). |
@@ -1049,6 +1049,7 @@ axp98 has no uninstaller. Type `axp98-menu off` first, or `menu/bin/axp98-menu o
 | `left out:` and the name of a file | It looks like another version of one of the disks, for example a translation. | Nothing, if you want the version that you opened. For the other one, open that file. |
 | `nobody could be asked` | There is a question about your saves, but no terminal and no window for it. | Start `pc98run` in a terminal with the same disks. It asks then. Or install PySide6, kdialog or zenity. |
 | `needs its original files` | You started a menu entry whose private copy is not complete, or that works with the original files. They are not at their place. | Connect the drive with the files, or open the title once at its new place. |
+| `cannot put programs into the menu from the folder in which it lies` | The name of the folder of axp98 holds a sign that an entry in the menu cannot name: `=`, `%`, `"`, `$`, `` ` ``, `\` or a line break. | Give that folder another name, and open a title once. Everything except the menu works without this, too. |
 | `is no longer installed` | The private copy of this title is gone, but the entry was still there. | Choose *Remove from Menu*. |
 | `there is no room left on the drive` | The private copy does not fit on the drive that the message names. Nothing was started and no save was changed. | Make room there and try again. |
 | `pc98run may not write in` and a folder | The rights of this folder do not allow it. Nothing was changed. | Look at the rights of the folder in your file manager. |
@@ -1372,7 +1373,7 @@ python3 pc98run/tests/test_menu.py
 python3 pc98run/tests/test_player.py
 ```
 
-The results end with the lines `Ran 23 tests`, `Ran 58 tests`, `Ran 64 tests`, `Ran 35 tests`, `Ran 39 tests` and `Ran 37 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
+The results end with the lines `Ran 23 tests`, `Ran 66 tests`, `Ran 66 tests`, `Ran 35 tests`, `Ran 45 tests` and `Ran 37 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
 
 If you have emulators, `pc98run/tests/emulators.sh x11` tries them with free test disks in a closed box: 10 tests in about five minutes. Nothing appears on your desktop, and your own titles and your menu are not touched. With `xwayland` in place of `x11` it uses a Wayland screen. The first lines of the script say what it needs.
 

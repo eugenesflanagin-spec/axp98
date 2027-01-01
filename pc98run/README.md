@@ -17,7 +17,7 @@ pc98run contains no emulator, BIOS, font, game or disk image. The emulation is t
   - **DOSBox-X** (`dosbox-x`), for programs in a folder and for disks without DOS.
   - **Neetan** (`neetan`) is supported from its documentation and source code only. **This has never been tested.** See [Neetan and hard disk images](#neetan-and-hard-disk-images).
 - DOSBox-X also brings a free PC-98 font, which pc98run gives to the other emulators. Without it an installed Japanese font may be used.
-- For questions and error messages when pc98run was not started from a terminal: **PySide6**, **kdialog** or **zenity**. One of them is enough, and most desktops bring kdialog or zenity. Without any of them, messages go to the notifications of the desktop, and questions can only be answered in a terminal.
+- For questions and error messages when pc98run was not started from a terminal: **PySide6**, **kdialog** or **zenity**. One of them is enough, and most desktops bring kdialog or zenity. Without any of them, messages go to the notifications of the desktop, and questions can only be answered in a terminal. If the desktop takes no notification within five seconds, the message is printed.
 
 ## Using it
 
@@ -70,6 +70,8 @@ Open a title once. When it has run for ten seconds, or has ended earlier without
 
 The entry names the place of pc98run. So leave the source folder where it is. If you have moved it, open any title once with pc98run at its new place. That puts all entries right.
 
+An entry cannot name every folder. If pc98run lies in a folder whose name holds one of the signs `=`, `%`, `"`, `$`, `` ` `` or `\`, or a line break, there are no entries, and a message says so once. Everything else works. Give the folder another name, and open a title once. Names of titles and of their folders may hold any sign.
+
 ### Opening files with a double click
 
 `data/` holds a menu entry (`pc98run.desktop`), an icon and the file types. **Nothing installs them for you.** To install them for your own user, with `pc98run` in your `PATH`:
@@ -95,6 +97,10 @@ By default the files you open are **never changed**. Each title gets a private c
 | `original` | The program writes to your own files. |
 
 `--reset-saves` starts again from the originals. The old copy is kept under a dated name, not deleted.
+
+**Disks that you use with `--saves original` may be moved.** Their contents change with each save, so pc98run notes a new check sum when the title has ended. Open them once at their new place: it is the same title, and its entry in the menu works again. If pc98run could not make this note, for example because of a power failure, disks that you move are a new title with a new entry. Their saves are not lost, because they are in the disks themselves.
+
+**Links in a folder:** the private copy holds the file that a link leads to. Links to folders, links that lead nowhere, pipes and devices are left out. pc98run does not copy a folder that holds its own private copies, such as your whole home folder. Put the program and its files into a folder of their own.
 
 **All emulators use the same private copy**, so your saves go with the title when you change from one to another. A private copy, an overlay and the original are separate from each other. If a title has saves in another of these places than the one you use, pc98run tells you at every start where they are. A folder that was started with an overlay stays with it, until you choose `--saves copy --remember`.
 
@@ -128,7 +134,7 @@ pc98run knows such a title by **the files in the folder and by its place**. The 
 | The folder after you renamed or moved it, or a second copy of it | The same title with the same saves. For a second copy, `--choose-saves` can make a title of its own. |
 | A folder in which some files differ, such as a translation, while the first folder is still there | Two titles with two sets of saves, even when the names and the programs are the same |
 | The same, but the first folder is not there any more | pc98run asks whether it is the same title |
-| The same place, but most of the files that were there have gone | pc98run asks |
+| The same place, but most of the files that were there have gone, and the program that was started is gone or changed, too | pc98run asks |
 | The same place, and some files were changed, for example by a patch | The same title. The private copy is still the old one: pc98run says how many files differ and names one. `--reset-saves` takes the new files. |
 
 If nobody can be asked, the folder gets saves of its own for the time being, as with disks. Folders above 512 MB or 5000 files are compared by the sizes and times of the files only, because reading them would take too long.
@@ -196,7 +202,7 @@ last_engine = xnp21kai
 saves = copy              # where a folder title keeps its changes
 ```
 
-Write the values without the notes after them. A `[run]` section in `~/.config/pc98run/settings.ini` sets defaults for all titles.
+Write the values without the notes after them. A name that begins with `[`, `#` or `;`, or that holds `=` or a line break, stands in quotation marks under `[programs]`, with the signs of JSON, for example `"A\u003dB.EXE" = pc98` for `A=B.EXE`. pc98run writes it so by itself. A `[run]` section in `~/.config/pc98run/settings.ini` sets defaults for all titles.
 
 These names in `[run]` are kept free for later versions and do nothing yet: `cores`, `disk`, `dos`, `font`, `fullscreen`, `keys`, `language`, `machine`, `pad`, `panel_key`, `scale`, `shape`, `smooth`, `volume`.
 
@@ -227,6 +233,8 @@ With a hard disk image that has 512-byte sectors, Neetan needs a model of the PC
 pc98run reports every end with an error or a crash, at once or after hours, with the code or the name of the signal. It then ends with exit code 1. What a title had written to its disks by then is kept.
 
 When pc98run was not started from a terminal, a message that says why nothing runs stands in a window until you have read it. `--no-ask` prevents such windows.
+
+If pc98run itself is ended by force, the emulator may go on. As long as it does, the same title does not start a second time, so two emulators never write to the same disks.
 
 If there is no room on the drive, or pc98run may not write in its folder, it says which folder that is, starts nothing and ends with exit code 1. No save is changed, and nothing of the failed start is left. After `--reset-saves` the old copy is put back.
 

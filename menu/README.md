@@ -6,7 +6,7 @@ You do not have to do anything. Install an Alpha program with `axp98`, or open a
 
 > **State: a trial.** It is tested, but only with private test folders and in closed test boxes, not on a real desktop. In such boxes the application launcher of KDE Plasma, the application finder of Xfce and rofi showed the entries. A complete desktop was not tried, and GNOME, LXQt, Cinnamon and MATE were not run at all.
 >
-> `pc98run` makes entries since version 0.2.0. They were tried with free test disks in three emulators, not with titles that you can buy. Nothing installs `pc98run` yet, so its entries name the place of the source folder. Leave the folder where it is, or open any title once after you have moved it.
+> `pc98run` makes entries since version 0.2.0. They were tried with free test disks in three emulators, not with titles that you can buy. Nothing installs `pc98run` yet, so its entries name the place of the source folder. Leave the folder where it is, or open any title once after you have moved it. The signs that the name of this folder must not hold are under "If something is wrong".
 
 ## What gets an entry
 
@@ -65,6 +65,7 @@ If you set `XDG_DATA_HOME` or `XDG_CONFIG_HOME`, those folders are used.
 | an entry is gone after you deleted or hid it | That is meant to be so. `axp98-menu show NAME` brings it back. It also comes back when you install the program again |
 | "This version of pc98run does not make entries in the menu yet" | You used `axp98-menu add` with something for PC-98, and the `pc98run` that was found is older than 0.2.0. Nothing was changed |
 | "needs its original files" | The entry of a PC-98 title has no complete private copy, for example because it was opened with `--saves original`. Connect the drive with the files, or open the title once at its new place |
+| "cannot put programs into the menu from the folder in which it lies" | An entry holds the path of axp98, and the rules for entries do not allow every sign there. Move axp98 to a folder without the signs `=`, `%`, `"`, `$`, `` ` `` and `\`, and without a line break in its name. Names of programs and titles may hold any sign |
 | "could not ask you" | You chose `axp98-menu ask`, but there was no terminal, and neither `kdialog` nor `zenity` is installed. The message names the command that makes the entry |
 | "has no entry in your menu yet. Another program ran at the same time" | While two programs ran, something was installed, and axp98 cannot know by which of them. Start the program once more, or use the command in the message |
 | "programs have a shortcut but no entry in your menu" | axp98 reads the newest 1,000 shortcuts of a Windows folder. The message says how many programs are left over. `axp98-menu add FILE` makes an entry for one of them; FILE is its program file |

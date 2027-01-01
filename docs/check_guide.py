@@ -6,7 +6,7 @@
 usage: [PRIVATE_WORDS="WORD,WORD"] python3 docs/check_guide.py [--pc98run PATH]
 
 1. Every link inside the project leads somewhere, a chapter number in a link text is that of its target, and the
-   list of contents matches the headings.
+   list of contents matches the headings. Every row of a table has as many cells as its first row.
 2. Every glossary word in bold is in the glossary, which is in alphabetical order and has no unused words.
 3. Every command and option shown for pc98run and axp98 is accepted by its --help, and every option of --help is in
    the chapter about this command. This runs `pc98run --help` and `axp98 --help` and nothing else. --pc98run names a
@@ -98,6 +98,16 @@ def check_contents(text):
     if listed != chapters:
         problem(GUIDE, "the list of contents does not match the chapters: %s"
                 % (sorted(set(listed) ^ set(chapters)) or "another order"))
+
+
+def check_tables(path):
+    """A row with another number of cells than the head of its table shifts or loses text."""
+    wanted = 0
+    for line in FENCE.sub("", read(path)).splitlines():
+        cells = len(re.findall(r"(?<!\\)\|", line)) - 1 if line.startswith("|") else 0
+        if cells and wanted and cells != wanted:
+            problem(path, "a row with %d cells in a table with %d: %s" % (cells, wanted, line[:60]))
+        wanted = wanted or cells if cells else 0
 
 
 # -------------------------------------------------------------- 2 glossary
@@ -260,6 +270,7 @@ def main():
     guide = read(GUIDE)
     for path in (GUIDE, README):
         check_links(path)
+        check_tables(path)
     check_contents(guide)
     print("glossary: %d words" % check_glossary(guide))
     if not os.path.exists(program):

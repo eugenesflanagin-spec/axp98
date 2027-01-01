@@ -11,7 +11,12 @@
   - questions and error messages get a window with kdialog or zenity when PySide6 is not installed. An error message stays until you have read it;
   - for a disk without DOS, pc98run says what helps;
   - when the drive is full or a folder cannot be written, it names the folder, starts nothing and leaves every save as it was;
-  - a question that nobody can answer names the option that gives the answer;
+  - a question that nobody can answer names the option that gives the answer, and nothing is asked when no emulator could run the title;
+  - a desktop that takes no notification no longer stops a title or a message;
+  - disks that hold their own saves (`--saves original`) are found again after you have moved them;
+  - names of files and folders may hold any sign, such as `=`, `[` or a line break, and may be long;
+  - pipes, devices and links into nowhere in a folder are left out of the private copy. Before, pc98run could hang or fill the drive;
+  - when pc98run was ended by force and its emulator still runs, the title does not start a second time;
   - tested with free test disks in Neko Project II kai, Neko Project II and DOSBox-X in closed test boxes, not with titles that you can buy and not on a real desktop.
 - **Installed Alpha programs appear in the menu of the desktop**, with name and icon, like any other program, and go away again when they are uninstalled (`menu/`). You do not have to do anything for it:
   - it reads the shortcuts that Windows setup programs make, and finds the program when a setup makes none;
