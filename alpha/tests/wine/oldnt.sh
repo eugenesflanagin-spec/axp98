@@ -51,4 +51,5 @@ t oldnt.exe beep
 t oldnt.exe toolbar
 t oldnt.exe version
 t oldnt.exe samss
+t oldnt.exe netstatus
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]

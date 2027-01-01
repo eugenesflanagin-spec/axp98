@@ -375,6 +375,30 @@ static void test_samss( const char *arg )
     check( status.dwCurrentState == SERVICE_RUNNING, "it runs: state %lu", status.dwCurrentState );
 }
 
+static void test_netstatus( const char *arg )
+{
+    static const DWORD pairs[][2] =
+    {
+        { STATUS_SUCCESS, NERR_Success },
+        { STATUS_ACCESS_DENIED, ERROR_ACCESS_DENIED },
+        { STATUS_NO_SUCH_USER, NERR_UserNotFound },
+        { STATUS_NO_SUCH_GROUP, NERR_GroupNotFound },
+        { STATUS_USER_EXISTS, NERR_UserExists },
+        { STATUS_WRONG_PASSWORD, ERROR_INVALID_PASSWORD },
+        { STATUS_BAD_NETWORK_PATH, ERROR_BAD_NETPATH },
+        { STATUS_MEMBER_NOT_IN_GROUP, NERR_UserNotInGroup },
+    };
+    DWORD (WINAPI *convert)(NTSTATUS) = function( "netapi32.dll", "NetpNtStatusToApiStatus" );
+    DWORD i, ret;
+
+    check( convert != NULL, "NetpNtStatusToApiStatus is there" );
+    for (i = 0; convert && i < ARRAY_SIZE(pairs); i++)
+    {
+        ret = convert( pairs[i][0] );
+        check( ret == pairs[i][1], "status %lx: error %lu, expected %lu", pairs[i][0], ret, pairs[i][1] );
+    }
+}
+
 static const struct
 {
     const char *name;
@@ -392,6 +416,7 @@ static const struct
     { "toolbar", test_toolbar },
     { "version", test_version },
     { "samss", test_samss },
+    { "netstatus", test_netstatus },
 };
 
 int main( int argc, char *argv[] )
