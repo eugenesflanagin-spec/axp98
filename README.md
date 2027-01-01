@@ -2,7 +2,7 @@
 
 Run Windows programs made for **DEC Alpha** and programs and games made for the **NEC PC-98** on an ordinary x86-64 Linux PC, each in its own window, without setting up an emulated computer first.
 
-> **Status: early development (December 2026). There are no packages to install yet.** The PC-98 side has a first working part, [pc98run](pc98run/README.md), which opens PC-98 disk images and programs in a window with an emulator that you have installed. On the Alpha side, [a changed version of Wine](alpha/wine/README.md) runs the first programs with windows, such as Notepad and Solitaire of Windows NT 4 for Alpha. The command `axp98 PROGRAM.EXE` starts them. **You have to build this Wine yourself, together with a special compiler for Alpha.** It was tested almost only in a closed test box on one PC, and the command has not been tried on a real desktop yet.
+> **Status: early development (January 2027). There are no packages to install yet.** The PC-98 side has a first working part, [pc98run](pc98run/README.md), which opens PC-98 disk images and programs in a window with an emulator that you have installed. On the Alpha side, [a changed version of Wine](alpha/wine/README.md) runs the first programs with windows, such as Notepad and Solitaire of Windows NT 4 for Alpha. The command `axp98 PROGRAM.EXE` starts them. **You have to build this Wine yourself, together with a special compiler for Alpha.** It was tested almost only in a closed test box on one PC, and the command has not been tried on a real desktop yet.
 
 ## The goal
 
@@ -18,7 +18,7 @@ The PC-98 column, and everything that is not in the next table, may still change
 
 ## What works today
 
-Tested on 30 and 31 December 2026, on one PC with an AMD Ryzen processor:
+Tested from 30 December 2026 to 1 January 2027, on one PC with an AMD Ryzen processor:
 
 | Part | State |
 |---|---|
@@ -30,8 +30,8 @@ Tested on 30 and 31 December 2026, on one PC with an AMD Ryzen processor:
 | The same on a real desktop | Seen once: Minesweeper ran in its own window on one KDE desktop with Wayland, drawn by the processor. That was an earlier build, started without the command `axp98`. |
 | Sound of Alpha programs | The sound recorder of Windows NT 4 played a tone that arrived at a silent test device. More was not tried. |
 | Printing, 3D graphics, a real graphics card and a real sound device for Alpha programs | Not tested. The build contains them. |
-| PC-98 disk images and programs, with [pc98run](pc98run/README.md) | First version. 14 titles were tried and 13 started, in a window on a test screen. It needs an installed emulator (Neko Project II kai, Neko Project II or DOSBox-X). Sound, game controllers and double click have not been tested. |
-| Installed Alpha programs in the menu of the desktop, with [axp98-menu](menu/README.md) | `axp98` makes an entry for each of them. Tested in closed test boxes, not on a real desktop. PC-98 titles get no entry yet. |
+| PC-98 disk images and programs, with [pc98run](pc98run/README.md) | First version. 14 titles were tried and 13 started, in a window on a test screen. It needs an installed emulator (Neko Project II kai, Neko Project II or DOSBox-X). Its version of today, 0.2.0, was tried with free test disks only. Sound, game controllers and double click have not been tested. |
+| Your programs in the menu of the desktop, with [axp98-menu](menu/README.md) | `axp98` makes an entry for each installed Alpha program, and `pc98run` for each PC-98 title that you have opened once. Tested in closed test boxes, not on a real desktop. |
 | Our own PC-98 player (`pc98/`) | Not usable yet. The window, disk images, saves and settings panel each pass their tests, but they are not connected and the engine that runs PC-98 programs is not in the repository yet. |
 
 To build the engine and run its tests you need a C compiler and GNU make: `make -C alpha test`. The test tool is then `build/alpha/axprun`. The larger comparison tests also need Python 3 and `qemu-alpha`: `bash alpha/tests/run-all.sh quick`. **To run Alpha programs with windows,** follow the six steps in [alpha/wine/README.md](alpha/wine/README.md), from the source code to `axp98 PROGRAM.EXE`.

@@ -2,13 +2,24 @@
 
 ## Unreleased
 
+- **pc98run 0.2.0: PC-98 titles appear in the menu of the desktop**, like any other program. Settings, profiles and saves of versions 0.1.0 and 0.1.1 are kept:
+  - a title gets its entry when it has run for ten seconds. The entry starts the private copy with your saves, so the original files may be moved or deleted. *Uninstall* in the menu of the entry takes the title away and keeps its saves;
+  - `--add` makes an entry without starting the title. `axp98-menu` lists, renames, hides and removes the entries of PC-98 titles too;
+  - the window has the same name as the entry, and the same ID where the emulator allows it, so the task bar shows both together;
+  - a folder with a program is recognised by its files and its place, not by its name. An original and its translation no longer share one private copy, and a folder that was renamed or moved keeps its saves;
+  - disks that are only called `1`, `2`, `3` or `A`, `B`, `C` are taken for one set when none is missing;
+  - questions and error messages get a window with kdialog or zenity when PySide6 is not installed. An error message stays until you have read it;
+  - for a disk without DOS, pc98run says what helps;
+  - when the drive is full or a folder cannot be written, it names the folder, starts nothing and leaves every save as it was;
+  - a question that nobody can answer names the option that gives the answer;
+  - tested with free test disks in Neko Project II kai, Neko Project II and DOSBox-X in closed test boxes, not with titles that you can buy and not on a real desktop.
 - **Installed Alpha programs appear in the menu of the desktop**, with name and icon, like any other program, and go away again when they are uninstalled (`menu/`). You do not have to do anything for it:
   - it reads the shortcuts that Windows setup programs make, and finds the program when a setup makes none;
   - it tells uninstallers from programs whose names sound alike, and says so when a program gets no entry and which command makes one;
   - a damaged icon cannot keep axp98 from starting;
   - `axp98-menu` lists, hides, shows, renames and removes entries, and switches them off;
   - entries of other programs, and files that you have changed, stay as they are;
-  - `axp98` makes these entries itself. `--add FILE` makes one without starting the program. `pc98run` does not make entries yet; the rules for its titles are in `menu/` already;
+  - `axp98` makes these entries itself. `--add FILE` makes one without starting the program;
   - the windows of a program carry the ID of its entry, so the task bar shows them together. This needs the new Wine patch `L3-axp98-app-id`;
   - programs for Intel processors on drive C: of axp98 run in the Wine of axp98, and not in the program that your desktop has for them;
   - a shortcut that asks for more than Windows programs can take gives a message before the start;
@@ -57,7 +68,7 @@
   - `pc98/media`: reads, converts and patches disk images, and makes a hard disk from a folder and back;
   - `pc98/store`: writes saves so that a crash or a power failure leaves the old or the new state, and keeps earlier states;
   - `pc98/panel`: disks, saves, settings and questions, in English and Japanese. Player, media, store and panel are not connected with each other yet;
-  - `pc98/contract`: what these parts and an engine expect of each other;
+  - `pc98/contract`: what these parts and an engine expect of each other. Two things are in it that the player does not do yet: keeping the window open when a program has ended, and noting settings that were changed in the window;
   - `tests/pc98`: free test disks, a judge that compares screens with pictures that a person approved, and a check for parts that must not be in the repository.
 - **pc98run 0.1.1**, which cures two faults with saves:
   - a save made with one disk open is found when the full set is opened, and the other way round. Before, the private copy got another name;

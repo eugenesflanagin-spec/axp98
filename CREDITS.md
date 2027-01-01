@@ -181,7 +181,7 @@ pc98run is a launcher. The emulation is entirely the work of these projects. The
 ## Libraries
 
 - [Python](https://www.python.org/) and its standard library (PSF licence).
-- [PySide6](https://doc.qt.io/qtforpython-6/) (Qt for Python, LGPL-3.0), only if it is installed, for the question window.
+- [PySide6](https://doc.qt.io/qtforpython-6/) (Qt for Python, LGPL-3.0), only if it is installed, for the question window. Without it, [kdialog](https://apps.kde.org/kdialog/) or [zenity](https://gitlab.gnome.org/GNOME/zenity), whichever is installed.
 
 ## File formats
 

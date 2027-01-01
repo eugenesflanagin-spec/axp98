@@ -1,12 +1,12 @@
 # axp98 guide
 
-First edition, 30 December 2026, last changed on 31 December 2026. The project began on 30 December 2026.
+First edition, 30 December 2026, last changed on 1 January 2027. The project began on 30 December 2026.
 
 Project page: <https://github.com/eugenesflanagin-spec/axp98>
 
 axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU Lesser General Public License, version 2.1 or later.
 
-> **Read this first:** axp98 is at its very beginning. There is no package to install yet, and you type commands to use it. The PC-98 half can already start games and programs for the PC-98, if you have a PC-98 emulator on your PC: 14 were tried and 13 started. On the Alpha side, a first version runs some programs with windows, such as Notepad and Solitaire of Windows NT 4.0. The command `axp98` starts them. **But this needs a special version of Wine that you must build yourself.** [Section 7.2](#72-build-wine-for-alpha-programs) shows the way. So far it was tested almost only in a closed test box and not on a real desktop. [Chapter 2](#2-what-works-today) says exactly what works. Everything else is marked **Not available yet** in this guide.
+> **Read this first:** axp98 is at its very beginning. There is no package to install yet, and you type commands to use it. The PC-98 half can already start games and programs for the PC-98, if you have a PC-98 emulator on your PC: 14 were tried and 13 started. A title that you have opened once is then in the menu of your desktop. On the Alpha side, a first version runs some programs with windows, such as Notepad and Solitaire of Windows NT 4.0. The command `axp98` starts them. **But this needs a special version of Wine that you must build yourself.** [Section 7.2](#72-build-wine-for-alpha-programs) shows the way. So far it was tested almost only in a closed test box and not on a real desktop. [Chapter 2](#2-what-works-today) says exactly what works. Everything else is marked **Not available yet** in this guide.
 
 <!-- contents: start (build_guide.py makes its own list, with page numbers, for the PDF) -->
 ## Contents
@@ -74,7 +74,7 @@ It is for people who enjoy old computers and want to know what axp98 can do. You
 
 ## 2. What works today
 
-**In plain words:** on the PC-98 side, the command `pc98run` tells you what a file is, finds the other disks of the same game and starts it with an emulator that you have installed. 13 of 14 titles started in the first tests. Sound was not tested. On the Alpha side, the part that carries out Alpha instructions is called the **engine**. It exists and passes all its tests. Together with a version of Wine that you must build yourself, it runs the first programs with windows. Seven of them from Windows NT 4.0 were tried, and all seven started. The command `axp98` starts such a program and explains errors. It was tested on private test screens, but not yet on a real desktop. Without Wine it runs three tiny test programs and some small tools that only print text.
+**In plain words:** on the PC-98 side, the command `pc98run` tells you what a file is, finds the other disks of the same game and starts it with an emulator that you have installed. 13 of 14 titles started in the first tests. After that a title has an entry in the menu of your desktop. Sound was not tested. On the Alpha side, the part that carries out Alpha instructions is called the **engine**. It exists and passes all its tests. Together with a version of Wine that you must build yourself, it runs the first programs with windows. Seven of them from Windows NT 4.0 were tried, and all seven started. The command `axp98` starts such a program and explains errors. It was tested on private test screens, but not yet on a real desktop. Without Wine it runs three tiny test programs and some small tools that only print text.
 
 The words in the column "State" have a fixed meaning:
 
@@ -125,29 +125,31 @@ The tests in this table were run on 30 and 31 December 2026. See also the remark
 
 ### 2.2 PC-98: what works
 
-All tests in this table were run on 30 December 2026.
+The tests in this table were run from 30 December 2026 to 1 January 2027. The 14 titles were tried with version 0.1.0 of `pc98run`. Everything else was tested with version 0.2.0. "The free test disks" are disks that this project made itself.
 
 | Feature | State | How it was tested | Try it |
 |---------------|------------|-----------------------|-------|
 | Telling what a **disk image** (a file that holds a whole disk) or a program is | Works | 23 tests with small disk images and programs made for the purpose, some of them damaged on purpose. 0 wrong. | [6.2](#62-what-is-this-file) |
 | Showing what would be done, without doing it | Works | Tried by hand with small examples made for this guide. The plan was shown, nothing was started and no file was written. | [6.3](#63-what-would-happen) |
 | Starting games and programs in a window of their own | Works in some cases | 14 titles were tried with real emulators and 13 started. In 5 of them the game itself was seen running. The others got as far as a title picture, an introduction, a menu or a question. See the remarks below the table. | [6.7](#67-starting-a-title) |
-| Changing disks while a game runs | Works in some cases | One title went on correctly after a disk change in Neko Project II kai. More was not recorded. | [6.8](#68-changing-disks-while-a-game-runs) |
-| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 48 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
-| Finding your saves again, whichever disks of a title you open | Works | 64 tests with stand-ins, 0 wrong. A test disk made for the purpose also saved inside each of the three emulators and found its save again. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
+| Changing disks while a game runs | Works in some cases | One title went on correctly after a disk change in Neko Project II kai. The free test disks were changed in Neko Project II kai, Neko Project II and DOSBox-X, on two kinds of private screens. 0 wrong. | [6.8](#68-changing-disks-while-a-game-runs) |
+| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 58 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
+| Finding your saves again, whichever disks of a title you open | Works | 99 tests with stand-ins, 0 wrong: 64 with disks and 35 with folders. A free test disk also saved inside each of the three emulators, found its save again, and went on with it in the next emulator. Saving inside a real game was not checked. |
+| Keeping settings and saves of the versions 0.1.0 and 0.1.1 | Works | Both versions wrote the folders of six made-up titles, and version 0.2.0 opened them, with stand-ins for the emulators. 174 checks, 0 wrong. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Sound, game controllers, Japanese typing, copying text between windows | Not available yet (written, not tested) | No test. These things are the work of the emulators. | - |
 | Drawing with the graphics chip of your PC | Not available yet (written, not tested) | Tried only with a replacement that lets the processor draw, not with a real graphics card. | - |
 | The emulator Neetan | Not available yet (written, not tested) | `pc98run` was never tried with it. | - |
 | CD images, and games that must first be installed on a hard disk | Not available yet | `pc98run` recognises both and says that it cannot use them. | - |
 | Windows programs made for the PC-98 | Not available yet (planned) | No test. `pc98run` recognises a Windows program but does not start it. | - |
-| Entries in the menu of the desktop | Not available yet (planned) | Alpha programs have them, see [7.9](#79-your-programs-in-the-menu). `pc98run` does not make any. | - |
+| Entries in the menu of the desktop | Works in some cases | The free test disks, hard disk images and a small program in a folder were opened in real emulators, on private screens with X11 and with Wayland and Xwayland. Each got its entry, was started from it without its original files, and was uninstalled. A script did this. It read the entries as a desktop does, but no menu was on the screen. 39 more tests with stand-ins. 0 wrong. It was not tried with a real game or on a real desktop. | [7.9](#79-your-programs-in-the-menu) |
+| Questions and error messages in a window, when there is no terminal | Works in some cases | One message and two questions each with PySide6, kdialog and zenity, on the same private screens. 0 wrong. | [6.7](#67-starting-a-title) |
 | Opening a file with a double-click | Not available yet (written, not tested) | The files for it exist. Nothing installs them, and a double-click was not tried. | - |
 
 **About the 14 titles:** they were tried by the project on the same day and not again for this guide. Each was started from a private copy, on a test screen without sound, and judged by pictures of that screen. 12 of the 13 ran in Neko Project II kai. One of these 12 also ran in Neko Project II and in DOSBox-X. The last one, a folder with a DOS program, ran in DOSBox-X. Nobody has played a title from start to end, and saving inside a game was not checked. The title that did not start stopped at a line of text in both Neko Project programs.
 
 ### 2.3 Where these results come from
 
-All tests except those with the 14 titles were run for this guide on one x86-64 Linux PC. Those without Wine used the main version of the project with the short code `70594b3`, except for the first test in [11.3](#113-build-and-test-the-alpha-engine), which was run again later and has more checks now. By such a code, **Git** names one exact version of all files. Git is the program that keeps the project's files and their history. The tests of `pc98run` in [11.7](#117-test-pc98run) were run again with version 0.1.1 on the same PC. The 14 titles were tried with version 0.1.0.
+All tests except those with the 14 titles were run for this guide on one x86-64 Linux PC. Those without Wine used the main version of the project with the short code `70594b3`, except for the first test in [11.3](#113-build-and-test-the-alpha-engine), which was run again later and has more checks now. By such a code, **Git** names one exact version of all files. Git is the program that keeps the project's files and their history. The tests of `pc98run` in [11.7](#117-test-pc98run) were run again with version 0.2.0 on the same PC. The 14 titles were tried with version 0.1.0.
 
 The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. Python is a programming language. `pc98run` and the test scripts are written in it. The test with code from a compiler needs a special compiler for Alpha, which hardly anyone has. Without it that one test is left out. The tests with Wine used Wine 12.0-rc3 with the patches of this project. They ran on the same PC, in a closed box without network, sound card and graphics card.
 
@@ -338,7 +340,7 @@ cd ~/axp98
 pc98run/bin/pc98run --version
 ```
 
-The answer is `pc98run 0.1.1`. If you see an error instead, look at [10.1](#101-troubleshooting-tables).
+The answer is `pc98run 0.2.0`. If you see an error instead, look at [10.1](#101-troubleshooting-tables).
 
 A **command** is a line that you type to start a program. A word in it that begins with `--` is an **option**. It changes what the command does. After the options come the files: one program, one folder, one disk image, or several disk images of the same title.
 
@@ -508,7 +510,12 @@ pc98run/bin/pc98run "$HOME/Games/Hello (Disk 1 of 2).fdi"
 3. `pc98run` looks for the other disks in the same folder and puts them in order. It makes a private copy of them ([9.2](#92-what-pc98run-writes-when-it-starts-a-title)).
 4. If it is not clear which program starts the title, whether a program is for the PC-98 or for a normal PC, or which saves belong to the disks, `pc98run` asks you. It remembers the answer.
 5. The emulator opens its window. Remarks from `pc98run` appear in the terminal.
-6. To end the title, close the window of the emulator. Save inside the game first.
+6. When the title has run for ten seconds, it is in the menu of your desktop, under Games. From then on you can start it there ([7.9](#79-your-programs-in-the-menu)).
+7. To end the title, close the window of the emulator. Save inside the game first.
+
+If you did not start `pc98run` from a terminal, its questions and error messages come in a window. For this, one of the programs PySide6, kdialog or zenity must be installed. Most desktops bring kdialog or zenity.
+
+**A program on a disk image.** A disk that starts by itself decides what runs. You cannot start another program on it directly. If the disk leads to the prompt of DOS (a line such as `A:\>`), type the name of the program there. A disk that does not start by itself needs DOSBox-X. Or copy its files into a folder and open the program there, which needs DOSBox-X too.
 
 This is how you give it other things than disks:
 
@@ -549,7 +556,7 @@ pc98run/bin/pc98run --dry-run --speed slow --sound 26k "Hello (Disk 1 of 2).fdi"
 
 ### 6.8 Changing disks while a game runs
 
-**State:** works in some cases. One title went on after a disk change in Neko Project II kai. `pc98run` shows these hints when it starts a title with more than one disk.
+**State:** works in some cases. One title went on after a disk change in Neko Project II kai, and the free test disks in both Neko Projects and in DOSBox-X. `pc98run` shows these hints when it starts a title with more than one disk.
 
 | Emulator | How to change a disk |
 |---------------|--------------------------|
@@ -558,7 +565,7 @@ pc98run/bin/pc98run --dry-run --speed slow --sound 26k "Hello (Disk 1 of 2).fdi"
 | Neetan (never tried) | Hold down the right Ctrl key and press 1 for drive 1, or 2 for drive 2. |
 
 <!-- To complete later: a first title from start to end with screenshots of free programs, keyboard and mouse,
-     full screen, a menu entry for a title, sound. -->
+     full screen, sound. -->
 
 ## 7. Using it: Alpha programs
 
@@ -729,33 +736,42 @@ The tests of this project run in closed boxes. A program in such a box has no ne
 
 ### 7.9 Your programs in the menu
 
-**State:** works in some cases, see [2.1](#21-alpha-what-works). It was tested in closed test boxes, not on a real desktop.
+**State:** works in some cases, see [2.1](#21-alpha-what-works) and [2.2](#22-pc-98-what-works). It was tested in closed test boxes, not on a real desktop.
 
-You do not have to do anything. **Install an Alpha program with `axp98`, and it is in the menu of your desktop.** It has a name and an icon there, like any other program, and one click starts it.
+You do not have to do anything. **Install an Alpha program with `axp98`, or open a PC-98 title once with `pc98run`, and it is in the menu of your desktop.** It has a name and an icon there, like any other program, and one click starts it.
 
-> **Not available yet:** entries for PC-98 titles. `pc98run` does not make any.
+**PC-98 titles:**
+
+- **When the entry comes:** when the title has run for ten seconds, or has ended earlier without an error. It is under *Games*.
+- **What it starts:** the private copy with your saves. You can move or delete the original disk images. Only if you let a title work with its original files ([9.2](#92-what-pc98run-writes-when-it-starts-a-title), the choices `original` and `overlay`), they must stay where they are.
+- **Its name:** it comes from the names of the disks or of their folder. The title bar shows the same name. `axp98-menu rename` changes both.
+- **To take a title away:** right-click its entry. *Remove from Menu* removes only the entry. *Uninstall* asks first. Then it removes the entry and moves the private copy with your saves into another folder. The question names this folder. Your original files are not touched.
+- **What gets no entry:** installation disks, disks that do not start, programs called SETUP or INSTALL, and a title that fails to start. A disk that only shows an error message does get an entry, because `pc98run` cannot see that.
+- **If you move the folder of axp98:** the entries name its place. Open any title once with `pc98run` at the new place, and all entries of PC-98 titles work again.
+
+**Alpha programs:**
 
 - **To install a program:** start its setup program, for example with `axp98 ~/Games/alpha/quest/setup.exe`. The **menu entry** comes while the setup is still running, or right after it. If the setup made no shortcut, axp98 looks for the new program itself. When it is not clear which program is the right one, the first click asks you once.
 - **To take an entry away:** right-click it. *Remove from Menu* removes only the entry. *Uninstall* removes the program. If axp98 is not sure which uninstaller belongs to it, the list of installed programs opens.
 - **A program without a setup:** it gets its entry after its first run. You can move or rename its file: start it once at its new place, and the entry works again. If you delete the file, the entry goes away at the next start of axp98.
-- **What gets no entry by itself:** text programs, manuals, uninstallers, and programs in a temporary folder, in the Trash or on a CD.
+- **What gets no entry by itself:** text programs, manuals, uninstallers, and programs without a setup in a temporary folder, in the Trash or on a CD.
 - **A program that its setup did not copy to drive C:** it still needs the folder of the setup program. You can move this folder to another disk if you leave a link at its old place. Start the program once from the menu after that.
 
 axp98 never changes entries of other programs or of your own Wine.
 
-The command `axp98-menu` shows and changes the entries. If it is not found, make the second link in step 6 of [alpha/wine/README.md](../alpha/wine/README.md), or type its full name: `~/.local/lib/axp98/menu/bin/axp98-menu`.
+The command `axp98-menu` shows and changes the entries. If it is not found, make the second link in step 6 of [alpha/wine/README.md](../alpha/wine/README.md), or type its full name: `~/.local/lib/axp98/menu/bin/axp98-menu`. If you use only `pc98run`, type `menu/bin/axp98-menu` in the project's folder.
 
 | What you type | What it does | When you would use it |
 |-------------|------------------------|-------------------|
 | `axp98-menu` | Lists all entries, also hidden ones. | You look for a name. |
-| `axp98-menu add FILE` | Puts a program into the menu. It does not start it. | Something is missing in the menu. |
+| `axp98-menu add FILE` | Puts a program, a PC-98 disk image or a folder into the menu. It does not start it. | Something is missing in the menu. |
 | `axp98-menu hide NAME` | Takes an entry out of the menu. The program stays. | You do not want to see it. |
 | `axp98-menu show NAME` | Puts it back. `all` in place of the name puts all of them back. | You want to see it again. |
 | `axp98-menu rename NAME NEW` | Gives it another name. Put a name with spaces in quotation marks. | The name does not suit you. |
-| `axp98-menu remove NAME` | Uninstalls the program. | You do not need it any more. |
+| `axp98-menu remove NAME` | Uninstalls the program. A PC-98 title keeps its saves in another folder. | You do not need it any more. |
 | `axp98-menu off` | Takes all entries away and makes no new ones. | You do not want entries, or you remove axp98. |
 | `axp98-menu on` | Makes entries again. This is the usual state. | After `off` or `ask`. |
-| `axp98-menu ask` | axp98 asks before a program without a setup gets an entry. | You try many single programs. |
+| `axp98-menu ask` | axp98 asks before a program without a setup or a PC-98 title gets an entry. | You try many single programs or titles. |
 
 The page [menu/README.md](../menu/README.md) has more about it, also what each message means.
 
@@ -907,13 +923,16 @@ The emulators' own settings are not read and not changed. Each title gets its ow
 
 ### 9.2 What pc98run writes when it starts a title
 
-In the tests with stand-ins, the original files stayed as they were, unless `original` was chosen. With real emulators this was checked only with test disks. So keep a backup of old disks and saves.
+In the tests with stand-ins, the original files stayed as they were, unless `original` was chosen. With real emulators this was checked only with the free test disks. So keep a backup of old disks and saves.
 
 | Place | What is in it | Can you delete it? |
 |--------------|--------------------|---------------|
 | `~/.config/pc98run/titles/` | One small text file for each title: its profile ([8.5](#85-pc-98-settings-that-stay)) | Yes. The settings of the title are lost, the saves are not. |
 | `~/.config/pc98run/settings.ini` | Your settings for all titles, if you made this file | Yes. Then the usual values count again. |
 | `~/.local/share/pc98run/titles/` | One folder for each title, with copies of its disks or files. **Your saved games are in there.** | Only if you no longer need the saves. |
+| `~/.local/share/pc98run/titles/.removed-` and a date | A title that you have uninstalled, with its saves and its profile | Yes, when you no longer need the saves. |
+| `~/.local/share/applications/`, files whose names begin with `axp98-pc98-`, and their icons in `~/.local/share/icons/hicolor/` | The entries in the menu ([7.9](#79-your-programs-in-the-menu)) | Better with `axp98-menu hide` or `axp98-menu off`. |
+| `~/.local/share/axp98/menu/` | What axp98 remembers about the entries | Only after `axp98-menu off`. |
 
 **If you cannot see these folders:** folders whose names begin with a dot are hidden. In most file managers, Ctrl and H together, or a menu item such as Show Hidden Files, makes them visible.
 
@@ -924,6 +943,12 @@ Some people have moved these folders with the settings `XDG_CONFIG_HOME` and `XD
 Both versions can lie in one folder, for example `game_1.hdm`, `game_1_en.hdm` and a second disk `game_2.hdm` for both. `pc98run` then takes only the version of disk 1 that you open, and names the file that it left out. It knows the versions by their names. If the names are very different, put each version in a folder of its own.
 
 Sometimes this is not clear, for example when a file was changed or when only a part of the disks was moved. Then `pc98run` asks you once. For each possible title the question shows the name, how many disks hold saves, and the date of the last one. If you are not sure, choose "No": the title then starts from the beginning, and the earlier saves stay as they are. `--choose-saves` lets you choose again. No answer deletes a save.
+
+**Which saves belong to a folder with a program?** `pc98run` knows such a folder by the files in it and by its place. You can rename or move such a folder, and the title keeps its saves. An original and a translation in two folders are two titles. If you change some files in the folder, for example with a patch, the private copy is still the old one. `pc98run` then says so, and `--reset-saves` takes the new files. The versions 0.1.0 and 0.1.1 could take an original and a translation for one title. If `pc98run` says that a folder does not fit its private copy, `--choose-saves` gives it a title of its own.
+
+**All emulators use the same private copy.** So your saves go with the title when you choose another emulator.
+
+**To get the saves of an uninstalled title back:** open the folder `.removed-` with the right date. Move the folder in it back to `~/.local/share/pc98run/titles/`, and the file that ends in `.ini` to `~/.config/pc98run/titles/`.
 
 **If you used version 0.1.0:** it could happen that a save was gone when you opened more or fewer disks than before. The save was not lost, it was only in another file. Version 0.1.1 finds these saves. If there are two copies of a disk, it uses the one with the save and keeps the other one. The name of that one then ends with `.old-` and the date. If both copies hold a save, it asks, and `--choose-saves` can bring the other one back.
 
@@ -957,12 +982,12 @@ For Alpha programs, axp98 never uses `~/.wine`, your Proton or their settings. T
 
 ### 9.4 Removing everything
 
-axp98 has no uninstaller. If you used Alpha programs, type `axp98-menu off` first. It takes their entries out of the menu of your desktop. These are all the places. Copy your saved games and other files first if you want to keep them.
+axp98 has no uninstaller. Type `axp98-menu off` first, or `menu/bin/axp98-menu off` in the project's folder. It takes all entries of axp98 out of the menu of your desktop. These are all the places. Copy your saved games and other files first if you want to keep them.
 
 | What you used | What you delete |
 |--------------|--------------------|
 | anything | the project's folder, `~/axp98` |
-| `pc98run` | `~/.config/pc98run` and `~/.local/share/pc98run`. **Your saved games are in the second one.** |
+| `pc98run` | `~/.config/pc98run`, `~/.local/share/pc98run`, `~/.config/axp98` and `~/.local/share/axp98/menu`. **Your saved games are in the second one.** |
 | Alpha programs with Wine | `~/.local/lib/axp98`, the links `~/.local/bin/axp98` and `~/.local/bin/axp98-menu`, `~/.config/axp98` and `~/.local/share/axp98`. **What your programs saved on drive C: is in the last one.** Also `~/alpha-wine` and `~/alpha-compiler`, if you still have them. |
 
 ## 10. Troubleshooting, questions and answers
@@ -997,7 +1022,12 @@ axp98 has no uninstaller. If you used Alpha programs, type `axp98-menu off` firs
 | `These disks were started as more than one title` or `There are 2 private copies of one disk` | There is more than one copy of the same disks, and each holds saves. Mostly version 0.1.0 made them. | Choose the one with the right date. The others are kept. |
 | `This title was started with two versions of one disk` | Version 0.1.0 took an original and a translated disk for one title. Now they are two. | Choose "Yes" if the saves were made with the version that you open now. Otherwise choose "No". |
 | `left out:` and the name of a file | It looks like another version of one of the disks, for example a translation. | Nothing, if you want the version that you opened. For the other one, open that file. |
-| `nobody could be asked` | There is a question about your saves, but no terminal and no window for it. | Start `pc98run` in a terminal with the same disks. It asks then. |
+| `nobody could be asked` | There is a question about your saves, but no terminal and no window for it. | Start `pc98run` in a terminal with the same disks. It asks then. Or install PySide6, kdialog or zenity. |
+| `needs its original files` | You started a menu entry whose private copy is not complete, or that works with the original files. They are not at their place. | Connect the drive with the files, or open the title once at its new place. |
+| `is no longer installed` | The private copy of this title is gone, but the entry was still there. | Choose *Remove from Menu*. |
+| `there is no room left on the drive` | The private copy does not fit on the drive that the message names. Nothing was started and no save was changed. | Make room there and try again. |
+| `pc98run may not write in` and a folder | The rights of this folder do not allow it. Nothing was changed. | Look at the rights of the folder in your file manager. |
+| `differ from the private copy` or `differs from the private copy` | Files in the folder were changed after the private copy was made, for example by a patch. | Nothing, if you want to go on with the old files. `--reset-saves` takes the new ones. |
 | `the number means MHz` | The number after `--speed` or in `speed` is too small or too large. | Use a number from 1 to 1000, see [8.3](#83-pc-98-speed-and-sound). |
 | `no window can be opened` | There is no X11 or Wayland desktop here, or the emulator cannot use it. | Start `pc98run` from a terminal on your desktop. If the message names Xwayland, install Xwayland. |
 | `does not exist`, or `No such file or directory:` and the name of your file | The name is wrong, or the file is in another folder. | Put a name with spaces in quotation marks. Pay attention to capital letters: for Linux, `Game.fdi` and `game.fdi` are two different files. |
@@ -1008,7 +1038,7 @@ axp98 has no uninstaller. If you used Alpha programs, type `axp98-menu off` firs
 | `These disks look like an installation set` | The game must first be installed on a hard disk. | `pc98run` cannot do that yet. If you have a hard disk image on which the game is already installed, use that. |
 | `unknown` after the name of a program | There are too few clues, often because the program is packed. | Go by where the program came from, see [6.2](#62-what-is-this-file). |
 | `needs-dos` or `data`, but it should be a game | You probably gave the second disk, or the game must be installed on a hard disk first. | Try the first disk of the game. |
-| `None of these disks starts by itself` | The disk that starts the title is missing. | Give the first disk of the title as well. |
+| `None of these disks starts by itself` | The disk that starts the title is missing, or these disks were made for a PC-98 that starts from another disk. | Give the first disk of the title as well. For a disk without DOS, install DOSBox-X. |
 | `this title is already running` | You started the same title twice. | Close the first window. |
 | The screen stays empty or asks `How many files` | It is probably a disk in N88-BASIC format that needs the ROM of a real PC-98. | There is no way around it today, see [5.2](#52-other-things-you-may-wonder-about). |
 
@@ -1306,15 +1336,20 @@ build/tests/pe_run build/tests/programs/callback.exe
 
 ### 11.7 Test pc98run
 
-Nothing has to be built. The first command tests how `pc98run` recognises disk images and programs. The second tests how it finds disks, makes copies and calls the emulators. The third tests whether it finds saves again.
+Nothing has to be built. The first command tests how `pc98run` recognises disk images and programs. The second tests how it finds disks, makes copies and calls the emulators. The third tests whether it finds saves again. The fourth does this for folders, the fifth tests the entries in the menu, and the last one tests a part for the project's own player, which cannot run a title yet.
 
 ```sh
 python3 pc98run/tests/test_detect.py
 python3 pc98run/tests/test_launcher.py
 python3 pc98run/tests/test_saves.py
+python3 pc98run/tests/test_folders.py
+python3 pc98run/tests/test_menu.py
+python3 pc98run/tests/test_player.py
 ```
 
-The results end with the lines `Ran 23 tests`, `Ran 48 tests` and `Ran 64 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
+The results end with the lines `Ran 23 tests`, `Ran 58 tests`, `Ran 64 tests`, `Ran 35 tests`, `Ran 39 tests` and `Ran 37 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
+
+If you have emulators, `pc98run/tests/emulators.sh x11` tries them with free test disks in a closed box: 10 tests in about five minutes. Nothing appears on your desktop, and your own titles and your menu are not touched. With `xwayland` in place of `x11` it uses a Wayland screen. The first lines of the script say what it needs.
 
 ### 11.8 Tests with Wine
 
@@ -1509,7 +1544,7 @@ Some rules that Alpha programs follow are in no public document. They were first
 - [DOSBox-X](https://github.com/joncampbell123/dosbox-x) by Jonathan Campbell and the DOSBox-X team (GPL-2.0-or-later), for its PC-98 settings. It is based on DOSBox by the DOSBox team.
 - [Neetan](https://github.com/neetandev/neetan) by its developers (BSD-3-Clause), for its options.
 
-`pc98run` starts these emulators and [Neko Project II](http://nonakap.org/np2) for X11 (BSD licence). The imitation of the PC-98 is entirely their work. `pc98run` also uses the free font that comes with DOSBox-X, or another Japanese font on your PC. If [PySide6](https://doc.qt.io/qtforpython-6/) (LGPL-3.0) is installed, it shows questions in a window. None of this is included.
+`pc98run` starts these emulators and [Neko Project II](http://nonakap.org/np2) for X11 (BSD licence). The imitation of the PC-98 is entirely their work. `pc98run` also uses the free font that comes with DOSBox-X, or another Japanese font on your PC. If [PySide6](https://doc.qt.io/qtforpython-6/) (LGPL-3.0) is installed, it shows questions in a window, otherwise [kdialog](https://apps.kde.org/kdialog/) or zenity does. None of this is included.
 
 **This guide:** it is turned into a PDF with [pandoc](https://pandoc.org/) (GPL-2.0-or-later) and [WeasyPrint](https://weasyprint.org/) (BSD-3-Clause). The shapes of the letters in the PDF are from the [DejaVu fonts](https://dejavu-fonts.github.io/), which are based on Bitstream Vera and Arev. The file CREDITS.md names their makers and licence.
 

@@ -65,7 +65,7 @@ the one of `pc98run` (`manifest.sector_sum`), and `tools/compare_sums.py` compar
 differ in three places, and there this crate is right:
 
 - **DCP and DCU:** many of these files hold every track, although their list marks only some. The length of the file
-  tells. `pc98run` 0.1.1 then takes the wrong tracks from the middle of the disk on, also when it converts it.
+  tells. `pc98run` 0.2.0 still takes the wrong tracks from the middle of the disk on, also when it converts it.
 - **FIM with an N88-BASIC disk:** the first track is only half as long as its place. When the rest is filled with
   something else than zeros, `pc98run` counts it as data.
 - **2HD with a `.dat`:** `pc98run` does not read it.
