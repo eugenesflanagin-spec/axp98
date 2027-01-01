@@ -299,14 +299,13 @@ class SameTitle(Lists):
 
     def test_saves_in_the_original_are_found_after_a_move(self):
         """The disks are known by what the title left in them, also when it
-        wrote nothing, and a backup of the first state is known as well."""
+        wrote nothing."""
         for script in ("exit 0", "printf SAVED | /bin/dd conv=notrunc bs=1 "
                        "seek=%d of=%s/saga/saga_2.hdm 2>/dev/null"
                        % (PLACE, self.games)):
             with self.subTest(script):
                 self.install("xnp21kai", script=script)
                 disks = self.set()
-                backup = self.set("backup")
                 self.start("--saves", "original", "--remember", disks[0])
                 title = self.title(disks[0])
                 self.install("xnp21kai")
@@ -314,12 +313,26 @@ class SameTitle(Lists):
                 moved = [path.replace("/saga/", "/moved/") for path in disks]
                 self.unasked(moved[0])
                 self.assertEqual(self.title(moved[0]), title)
-                self.assertEqual(self.title(backup[0]), title)
+                self.assertEqual(self.folders(), [title])
+                os.symlink(self.games + "/moved", self.games + "/link")
+                self.unasked(self.games + "/link/saga_1.hdm")
                 self.assertEqual(self.folders(), [title])
                 subprocess.run(["/bin/rm", "-r", self.base + "/data",
-                                self.base + "/config", *map(
-                                    os.path.dirname, (moved[0], backup[0]))],
-                               check=True)
+                                self.base + "/config", self.games + "/link",
+                                self.games + "/moved"], check=True)
+
+    def test_a_file_that_got_shorter_while_the_title_ran(self):
+        """Only the first of its two disks is left."""
+        first = b.d88(floppy("one", True))
+        path = self.file("two.d88", first + b.d88(floppy("two")))
+        self.start("--saves", "original", "--remember", path)
+        title = self.title(path)
+        self.install("xnp21kai", script="/usr/bin/truncate -s %d %s" % (
+            len(first), path))
+        self.start(path)
+        self.assertEqual(len(read(path)), len(first))
+        self.assertEqual(self.title(path), title)
+
 
     def test_back_from_the_original_to_a_private_copy(self):
         """The copy is made of the disk with the save, and nothing has been
@@ -361,6 +374,160 @@ class SameTitle(Lists):
         os.remove(self.bin + "/dosbox-x")
         self.start(one, code=cli.CANNOT)
         self.assertEqual(self.folders(), [])
+
+
+class SecondCopies(Lists):
+    """A title saves into its own disks (--saves original), and there is a
+    second copy of them, such as an archive. Nothing is written into that."""
+
+    def setUp(self):
+        super().setUp()
+        self.number = 0
+
+    def play(self, *arguments):
+        """Start; the title saves into the last disk that it got. Returns
+        (that disk, what it saved)."""
+        self.number += 1
+        saved = b"SAVE %d" % self.number
+        self.install("xnp21kai", script='for f in "$@"; do :; done; '
+                     "/usr/bin/realpath \"$f\" > %s/last; printf '%s' | "
+                     '/bin/dd conv=notrunc bs=1 seek=%d of="$f" 2>/dev/null'
+                     % (self.base, saved.decode(), PLACE + 8 * self.number))
+        self.said = self.unasked(*arguments)
+        return read(self.base + "/last").decode().strip(), saved
+
+    def saves(self, path):
+        """The numbers of the saves in a disk."""
+        found = read(path)[PLACE:PLACE + 400]
+        return [int(one) for one in re.findall(rb"SAVE (\d+)", found)]
+
+    def entry_of(self, title):
+        return "axp98-pc98-" + title
+
+    def test_an_archive_stays_as_it_is(self):
+        for number, (names, ending, starts) in enumerate((
+                ("12", ".hdm", 3), ("1", ".hdm", 3), ("1", ".hdm", 1),
+                ("12", ".hdm", 1))):
+            for how in ((), ("--saves", "copy"), ("--add",)):
+                with self.subTest(names=names, starts=starts, how=how):
+                    self.number = 0
+                    place = "%d%s" % (number, "".join(how))
+                    marks = {name: place + name for name in names}
+                    archive = self.set(place + "/archive", names, marks=marks)
+                    own = self.set(place + "/play", names, marks=marks)
+                    before = [read(path) for path in archive]
+                    used, _ = self.play("--saves", "original", "--remember",
+                                        own[0])
+                    for _ in range(starts - 1):
+                        self.play(own[0])
+                    self.assertEqual((used, self.saves(used)),
+                                     (own[-1], [*range(1, starts + 1)]))
+                    title = self.title(own[0])
+                    if how == ("--add",):
+                        self.unasked(*how, archive[0])
+                    else:
+                        used, saved = self.play(*how, archive[0])
+                        self.assertIn("/media/", used)
+                        self.assertIn(saved, read(used))
+                    self.assertNotEqual(self.title(archive[0]), title)
+                    # the entry goes on with the disks that are played
+                    used, _ = self.play("--entry", self.entry_of(title))
+                    self.assertEqual(used, own[-1])
+                    self.assertEqual(self.play(own[0])[0], own[-1])
+                    self.assertEqual(self.title(own[0]), title)
+                    self.assertEqual([read(path) for path in archive], before)
+
+    def test_a_hard_disk(self):
+        data = b.hdi(b.hard_disk_body({"GAME.EXE": b"x"}))
+        archive, own = (self.file(name + "/game.hdi", data)
+                        for name in ("archive", "play"))
+        self.install("xnp21kai")
+        self.start("--saves", "original", "--remember", own)
+        title = self.title(own)
+        self.start(archive)
+        self.assertNotEqual(self.title(archive), title)
+        self.assertEqual(self.title(own), title)
+        self.assertNotIn("in_place", self.manifest(self.title(archive))[
+            "disks"][0])
+
+    def test_the_archive_was_opened_before(self):
+        """Then it has a private copy with saves, and goes on with that."""
+        archive, own = (self.set(name, "12") for name in ("archive", "play"))
+        before = [read(path) for path in archive]
+        private, _ = self.play(archive[0])
+        title = self.title(archive[0])
+        self.play("--saves", "original", "--remember", own[0])
+        self.assertEqual(self.title(own[0]), title)
+        for _ in range(2):
+            self.assertEqual(self.play(archive[0])[0], private)
+            self.assertIn("another copy of", self.said)
+            self.assertEqual(self.play("--entry", self.entry_of(title))[0],
+                             own[-1])
+            self.assertEqual(self.play(own[0])[0], own[-1])
+        self.assertEqual(self.saves(private), [1, 3, 6])
+        self.assertEqual(self.saves(own[1]), [2, 4, 5, 7, 8])
+        self.assertEqual([read(path) for path in archive], before)
+        # the user may still choose the other one
+        self.assertEqual(self.play("--saves", "original", archive[0])[0],
+                         archive[1])
+
+    def test_a_start_with_a_private_copy_in_between(self):
+        archive, own = (self.set(name, "12") for name in ("archive", "play"))
+        before = [read(path) for path in archive]
+        self.install("xnp21kai")
+        self.start("--saves", "original", "--remember", own[0])
+        title = self.title(own[0])
+        self.start("--saves", "copy", own[0])
+        for _ in range(2):
+            self.assertIn("/media/", self.play(archive[0])[0])
+            self.assertEqual(self.play("--entry", self.entry_of(title))[0],
+                             own[-1])
+        self.assertEqual([read(path) for path in archive], before)
+
+    def test_the_drive_with_the_own_disks_is_away(self):
+        """An archive without the saves is not what was moved."""
+        archive, own = (self.set(name, "1") for name in ("archive", "play"))
+        before = read(archive[0])
+        self.play("--saves", "original", "--remember", own[0])
+        title = self.title(own[0])
+        os.rename(self.games + "/play", self.base + "/away")
+        self.assertIn("/media/", self.play(archive[0])[0])
+        os.rename(self.base + "/away", self.games + "/play")
+        self.assertEqual(self.play("--entry", self.entry_of(title))[0],
+                         own[0])
+        self.assertEqual(read(archive[0]), before)
+
+    def test_own_disks_that_hold_no_save_yet(self):
+        """The second copy is the same disk, and only its title has saves."""
+        archive, own = (self.set(name, "1") for name in ("archive", "play"))
+        self.install("xnp21kai")
+        self.start("--saves", "original", "--remember", own[0])
+        title = self.title(own[0])
+        self.play(archive[0])
+        self.assertEqual(self.title(own[0]), title)
+        self.assertEqual(self.play(own[0])[0], own[0])
+
+    def test_lists_of_version_011(self):
+        """They do not say into which of two places the title saves."""
+        archive, own = (self.set(name, "1") for name in ("archive", "play"))
+        self.install("xnp21kai")
+        self.start("--saves", "original", "--remember", own[0])
+        title = self.title(own[0])
+        path = os.path.join(self.titles, title, "manifest.json")
+        found = self.manifest(title)
+        line = found["disks"][0]
+        for key in ("last", "in_place_sha256"):
+            line.pop(key, None)
+        with open(path, "w", encoding="utf-8") as out:
+            json.dump(found, out)
+        self.assertNotEqual(self.title(archive[0]), title)
+        line["also"] = [{"source": archive[0], "index": 0}]
+        with open(path, "w", encoding="utf-8") as out:
+            json.dump(found, out)
+        self.assertEqual(self.play(archive[0])[0], archive[0])
+        before = read(own[0])
+        self.assertIn("/media/", self.play(own[0])[0])
+        self.assertEqual(read(own[0]), before)
 
 
 class TwoTitles(Lists):

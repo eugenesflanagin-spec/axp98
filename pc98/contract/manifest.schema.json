@@ -56,10 +56,10 @@
             "type": "boolean"
           },
           "in_place_sha256": {
-            "description": "Of the sectors of the original after a title wrote into it, so it is found again at another place. Missing when they are those of sectors_sha256.",
+            "description": "Of the sectors of the original after a title wrote into it, so it is found again at another place. Another file with the sum sectors_sha256 is then a copy of its first state, and not this disk.",
             "$ref": "#/$defs/sum"
           },
-          "last": {"description": "Where the original was opened last. Missing when that was never another place than source.", "$ref": "#/$defs/source"},
+          "last": {"description": "Where the original was opened last. With in_place it is the file that holds the saves, and another copy of it does not change this. Missing when that was never another place than source.", "$ref": "#/$defs/source"},
           "kept": {
             "description": "Other private copies of this disk in media that hold saves. They were put aside when there were two.",
             "type": "array",

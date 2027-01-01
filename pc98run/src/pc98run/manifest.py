@@ -178,14 +178,37 @@ def is_at(item, line):
 
 def place_of(line, only_last=False):
     """Where the original is: at the place where it was opened last, or at an
-    older one. `only_last`: the title saves into it, and another copy of it
-    does not have these saves."""
+    older one. `only_last`: the title saves into it, see own_place(), and
+    another copy of it does not have these saves."""
     last = line.get("last", "")
     places = [last, line["source"]] + [
         place["source"] for place in reversed(line.get("also", []))]
     return last if last and only_last else next(
         (path for path in places if path and os.path.isfile(path)),
         last or line["source"])
+
+
+def own_place(line):
+    """The disk of the user that the title saves into, or "". Version 0.1.1
+    did not note which of several places that was: one that is there."""
+    if not line.get("in_place") and not line.get("in_place_sha256"):
+        return ""
+    places = [line["last"]] if line.get("last") else [line["source"]] + [
+        place["source"] for place in line.get("also", [])]
+    return next(filter(os.path.isfile, places), places[0])
+
+
+def is_other_copy(item, line):
+    """Does the title save into a disk of the user, and is this another copy
+    of that disk? A disk that was moved is none: it is not at its old place
+    any more, and it holds what the title has saved."""
+    own = own_place(line)
+    if not own or not line.get("last") and is_at(item, line):
+        return False
+    if os.path.isfile(own):
+        return not os.path.samefile(own, item.path)
+    return own != item.path and item.sectors == line["sectors_sha256"] != \
+        line.get("in_place_sha256", item.sectors)
 
 
 def counts(line):
@@ -254,11 +277,9 @@ class Manifest:
         known again by what they hold now when they get another place."""
         for item in opened:
             image = images.open_image(item.path)
-            now = sector_sum(image.hard_disk or image.disks[item.index])
-            if now != item.line["sectors_sha256"]:
-                item.line["in_place_sha256"] = now
-            else:
-                item.line.pop("in_place_sha256", None)
+            disks = [image.hard_disk] if image.hard_disk else image.disks
+            if item.index < len(disks):       # the file may be shorter now
+                item.line["in_place_sha256"] = sector_sum(disks[item.index])
         self.save()
 
     def _free_name(self, name, ending):

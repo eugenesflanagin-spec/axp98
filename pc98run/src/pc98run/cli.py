@@ -472,6 +472,8 @@ class Run:
             self.work.folder
         self.entry.settle(self.title, job)
         saves = self.setting("saves", "auto")
+        if saves == "original" and self.opens_another_copy():
+            saves = "copy"
         if self.options.reset_saves:
             self.reset()
         steps = self.prepare_folder(job, saves) if self.title.root else \
@@ -756,6 +758,21 @@ class Run:
 
     # ---- working copies
 
+    def opens_another_copy(self):
+        """`saves = original` in the profile of a title means the disks that
+        it saves into, and not every copy of them that is opened."""
+        if self.options.saves or self.common.get("saves") == "original":
+            return False
+        for disk in self.opened:
+            if disk.counts and manifest.is_other_copy(disk, disk.line):
+                self.notes.append(
+                    "%s is another copy of a disk of this title, which saves "
+                    "into %s. So it is not changed, and the private copy is "
+                    "used. --saves original changes it" % (
+                        disk.path, manifest.own_place(disk.line)))
+                return True
+        return False
+
     def prepare_disks(self, job, saves):
         if saves == "overlay":
             raise engines.EngineError("an overlay is only possible for a "
@@ -788,9 +805,11 @@ class Run:
             else:
                 job.floppies.append(item.target)
             # Later starts find a disk that changes itself by its place.
-            disk.line.pop("in_place", None)
             if saves == "original":
-                disk.line["in_place"] = True
+                disk.line.update(in_place=True, last=disk.path,
+                                 in_place_sha256=disk.sectors)
+            elif not manifest.is_other_copy(disk, disk.line):
+                disk.line.pop("in_place", None)
         self.add_disks(job)
         self.choose_drives(job)
         job.numbers = self.numbers

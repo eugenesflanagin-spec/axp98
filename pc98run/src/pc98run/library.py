@@ -15,6 +15,8 @@ alone:
     each set has a disk that the other lacks          two titles
     only one set has two versions of one disk         two titles; ask when a
                                                       title has such saves
+    the title saves into its own disks, and these
+        are a second copy of them                     two titles
 
 `find()` only reads. It returns what is to be done, or raises Question when a
 person has to decide. No save is ever joined with another or deleted.
@@ -54,6 +56,7 @@ class Fit:
     versions: tuple = ()                  # names of two versions of one disk,
     #                                       of which only one is open now
     for_now: bool = False                 # chosen, but not by the user
+    is_own: bool = False                  # the title saves into these disks
 
 
 @dataclass
@@ -86,10 +89,18 @@ def short_lock():
 
 # --------------------------------------------------------------- comparing
 
-def _pair(disks, opened):
+def _pair(title, opened):
     """Find each opened disk in the list: by content, then by its place when
     the content may have changed."""
-    pairs, left = {}, list(disks)
+    pairs, left = {}, list(title.disks)
+
+    def is_same(item, line):
+        """A title without a private copy has nothing for a second copy of
+        its disks: only what it saves into the first one."""
+        return manifest.is_same(item, line) and not (
+            item.counts and not manifest.is_at(item, line) and
+            not os.path.isfile(title.path_of(line)) and
+            manifest.is_other_copy(item, line))
 
     def match(test):
         for number, item in enumerate(opened):
@@ -101,10 +112,10 @@ def _pair(disks, opened):
 
     match(lambda item, line: manifest.is_same(item, line) and
           manifest.is_at(item, line))
-    match(lambda item, line: manifest.is_same(item, line) and
+    match(lambda item, line: is_same(item, line) and
           item.label == line.get("label"))
     # Two blank disks are equal, but they are not one disk.
-    match(lambda item, line: manifest.is_same(item, line) and
+    match(lambda item, line: is_same(item, line) and
           item.counts and manifest.counts(line))
     match(lambda item, line: manifest.is_at(item, line) and (
         line.get("in_place") or line.get("same_place") or
@@ -134,7 +145,7 @@ def _versions(title, opened, left):
 
 def compare(title, opened):
     """How well these disks fit a title, or None when they are another one."""
-    pairs, left = _pair(title.disks, opened)
+    pairs, left = _pair(title, opened)
     for number, line in pairs.items():
         if manifest.is_unknown(line):         # now it is known again
             line["sectors_sha256"] = opened[number].sectors
@@ -152,7 +163,10 @@ def compare(title, opened):
               (opened[n].counts or manifest.counts(line))]
     if shared and not (left and new):
         if not left and not new:
-            return Fit(title, SAME, pairs)
+            return Fit(title, SAME, pairs, is_own=any(
+                line.get("in_place") and manifest.is_at(item, line) and
+                not manifest.is_other_copy(item, line)
+                for item, line in shared))
         if any(siblings.are_versions(item.path, other.path, [
                 one.path for one in opened]) for item in new
                 for other in opened):
@@ -281,6 +295,7 @@ def _choose(fits, disks, answers, choose_again, notes):
     before = [fit for fit in sure if fit.title.chosen_for(disks)]
     if before:
         sure = [max(before, key=lambda fit: fit.title.chosen_for(disks))]
+    sure = [fit for fit in sure if fit.is_own] or sure
     if len(sure) > 1:
         # Version 0.1.0 could make several titles from one set of disks. And
         # two versions of a game share the disks that a patch left alone.
@@ -453,14 +468,18 @@ def _take(fit, opened, notes):
         if line is None:
             _tell_about_user_disk(title, item, left, notes)
             continue
+        is_other = manifest.is_other_copy(item, line)
+        if is_other:
+            line["last"] = manifest.own_place(line)
         if not manifest.is_at(item, line):
             line.setdefault("also", []).append(
                 {"source": item.path, "index": item.index})
-        if line.get("also"):
+        if line.get("also") and not is_other:
             line["last"] = item.path
         if item.counts and not manifest.is_same(item, line):
             if line.get("in_place"):      # it was changed after the last run
-                line["in_place_sha256"] = item.sectors
+                if not is_other:
+                    line["in_place_sha256"] = item.sectors
                 continue
             line["sectors_sha256"] = item.sectors
             line["container_sha256"] = item.container
