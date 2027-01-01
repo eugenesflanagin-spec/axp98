@@ -128,6 +128,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | N09-imagehlp-version | 1 | `imagehlp.dll` has a version |
 | N10-samss-start | 1 | the service `SamSs` starts by itself |
 | N11-net-errors | 2 | `NetpNtStatusToApiStatus`, which was only a stub |
+| N12-window-placement | 1 | `SetWindowPlacement` for programs of NT 3.x |
 
 A file can be in more than one patch.
 

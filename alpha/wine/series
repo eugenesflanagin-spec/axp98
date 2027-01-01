@@ -24,3 +24,4 @@ N08-toolbar-records.patch
 N09-imagehlp-version.patch
 N10-samss-start.patch
 N11-net-errors.patch
+N12-window-placement.patch

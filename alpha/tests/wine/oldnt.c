@@ -399,6 +399,34 @@ static void test_netstatus( const char *arg )
     }
 }
 
+/* NT 3.x did not look at the length. Programs made for it may leave it out. */
+static void test_placement( const char *arg )
+{
+    static const UINT lengths[] = { 0, 36, 60, sizeof(WINDOWPLACEMENT) };
+    BOOL old = arg && !strcmp( arg, "old" );
+    WINDOWPLACEMENT placement;
+    HWND window;
+    RECT rect;
+    BOOL ret;
+    int i;
+
+    window = CreateWindowA( "STATIC", "x", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, 0, 0 );
+    for (i = 0; i < ARRAY_SIZE(lengths); i++)
+    {
+        BOOL expect = old || lengths[i] == sizeof(placement);
+
+        memset( &placement, 0, sizeof(placement) );
+        placement.length = lengths[i];
+        placement.showCmd = SW_HIDE;
+        SetRect( &placement.rcNormalPosition, 10, 10, 210 + i, 200 );
+        ret = SetWindowPlacement( window, &placement );
+        GetWindowRect( window, &rect );
+        check( ret == expect && (rect.right - rect.left == 200 + i) == expect, "SetWindowPlacement, length %u: %s, width %ld",
+               lengths[i], ret ? "accepted" : "refused", rect.right - rect.left );
+    }
+    DestroyWindow( window );
+}
+
 static const struct
 {
     const char *name;
@@ -417,6 +445,7 @@ static const struct
     { "version", test_version },
     { "samss", test_samss },
     { "netstatus", test_netstatus },
+    { "placement", test_placement },
 };
 
 int main( int argc, char *argv[] )
