@@ -1025,6 +1025,9 @@ class OwnDisks(Played):
                           "w", encoding="utf-8") as out:
                     json.dump(found, out)
                 self.assertUnknown(title, [own[0], other])
+                # Version 0.1.1 reads these marks. They stay as it left them.
+                line = self.manifest(title)["disks"][1]
+                self.assertEqual("in_place" in line, both)
                 self.forget("games")
 
 
