@@ -17,7 +17,18 @@ CHOICES = {
     "speed": ("slow", "normal", "fast"),       # or a number of MHz
     "sound": ("26k", "86", "86+26k", "none"),
     "display": ("auto", "x11", "wayland"),
-    "drawing": ("auto", "gpu", "software"),
+    "drawing": ("auto", "gpu", "opengl", "software"),
+    # Only pc98play uses the following; see player.SETTINGS.
+    "machine": ("pc9801vm", "pc9801vx", "pc9801rs", "pc9801ra", "pc9821as",
+                "pc9821ap"),
+    "dos": ("3.10", "6.20"),
+    "disk": ("fast", "real"),
+    "shape": ("square", "4:3"),
+    "fullscreen": ("on", "off"),
+    "smooth": ("on", "off"),
+    "language": ("auto", "en", "ja"),
+    "keys": ("position", "character"),
+    "pad": ("joystick", "keys", "off"),
 }
 
 
@@ -120,10 +131,6 @@ def _parser():
         delimiters=("=",), comment_prefixes=("#", ";"), strict=False)
     parser.optionxform = str                    # keep upper and lower case
     return parser
-
-
-# Words in [run] that later versions will use: cores, scale, shape, keys, pad,
-# disk, dos, machine, font. Do not give them another meaning.
 
 
 def load(title_id, source):

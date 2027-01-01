@@ -5,15 +5,17 @@
 import argparse
 import configparser
 import contextlib
+import io
 import os
 import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from . import (__version__, ask, detect, display, engines, images, library,
-               manifest, profiles, titles, workdir)
+               manifest, player, profiles, titles, workdir)
 
 OK, FAILED, USAGE, NO_ANSWER, CANNOT = 0, 1, 2, 3, 4
 
@@ -23,6 +25,7 @@ BASIC_NOTE = ("This is a disk in N88-BASIC format. It may need the BASIC ROM "
 
 
 def parser():
+    has_player = bool(player.find())
     p = argparse.ArgumentParser(
         prog="pc98run", description="Open PC-98 disk images, DOS programs and "
         "folders in their own window.",
@@ -31,7 +34,8 @@ def parser():
     p.add_argument("files", nargs="*", metavar="FILE",
                    help="disk images, one program (.EXE .COM .BAT) or one "
                         "folder")
-    p.add_argument("--engine", choices=sorted(engines.BY_NAME),
+    p.add_argument("--engine", choices=sorted(
+        engine.name for engine in engines.offered()),
                    help="use this emulator")
     p.add_argument("--platform", choices=profiles.CHOICES["platform"],
                    help="what the program was written for")
@@ -45,10 +49,15 @@ def parser():
                         "most), an overlay over a folder, or the original")
     p.add_argument("--display", choices=profiles.CHOICES["display"],
                    help="use this display system instead of choosing one")
-    p.add_argument("--drawing", choices=profiles.CHOICES["drawing"],
+    p.add_argument("--drawing", choices=[
+        way for way in profiles.CHOICES["drawing"]
+        if has_player or way != "opengl"],      # the others mean gpu by it
                    help="draw with the graphics driver or with the processor")
     p.add_argument("--drives", metavar="N[,N]",
                    help="numbers of the disks to insert at the start")
+    p.set_defaults(sets=[], control=False)
+    if has_player:
+        _add_player_options(p)
     p.add_argument("--no-siblings", action="store_true",
                    help="use only the disks named here")
     p.add_argument("--remember", action="store_true",
@@ -75,8 +84,38 @@ def parser():
     return p
 
 
+def _add_player_options(p):
+    """They mean something only where pc98play is installed."""
+    p.add_argument("--set", metavar="KEY=VALUE", action="append",
+                   type=_setting, dest="sets",
+                   help="another setting of pc98play, for example scale=3; "
+                        "the keys are: %s" % ", ".join(sorted(
+                            player.SETTINGS)))
+    p.add_argument("--control", action="store_true",
+                   help="for tests and tools: let pc98play open a control "
+                        "socket, and print its path")
+
+
+def _setting(text):
+    """KEY=VALUE. A key with a dot goes into the job file as it is."""
+    key, equals, value = text.partition("=")
+    key, value = key.strip(), value.strip()
+    if not equals or not value:
+        raise argparse.ArgumentTypeError("write it as KEY=VALUE")
+    if key not in player.SETTINGS and "." not in key:
+        raise argparse.ArgumentTypeError("%s is not known; use one of: %s" % (
+            key, ", ".join(sorted(player.SETTINGS))))
+    allowed = profiles.CHOICES.get(key)
+    if allowed and value not in allowed:
+        raise argparse.ArgumentTypeError("%s can be: %s" % (
+            key, ", ".join(allowed)))
+    return key, value
+
+
 def main(argv=None):
     options = parser().parse_args(argv)
+    # A window with a message waits for somebody who reads it.
+    may_wait = not (options.dry_run or options.no_ask or options.info)
     try:
         if options.list_engines:
             return list_engines()
@@ -87,21 +126,26 @@ def main(argv=None):
             return USAGE
         if options.info:
             return show_info(options.files)
-        return Run(options).go()
+        run = Run(options)
+        try:
+            return run.go()
+        finally:
+            run.close()
     except ask.NoAnswer as error:
         ask.tell("stopped, nothing was started: %s" % error)
         return NO_ANSWER
     except (titles.TitleError, engines.EngineError, workdir.WorkError,
-            detect.ImageError, configparser.Error) as error:
-        ask.tell(str(error))
+            detect.ImageError, player.PlayerError,
+            configparser.Error) as error:
+        ask.stop(str(error), may_wait)
         return CANNOT
     except OSError as error:
-        ask.tell("%s" % error)
+        ask.stop("%s" % error, may_wait)
         return FAILED
 
 
 def list_engines():
-    for engine in engines.ENGINES:
+    for engine in engines.offered():
         print("%-9s %-36s %s%s" % (
             engine.name, engine.label,
             engine.command() or "not installed",
@@ -115,7 +159,7 @@ def show_display(options):
     common = profiles.common()
     print("session:       " + (", ".join(offered) or "none"))
     print("OpenGL driver: %s" % display.driver())
-    for engine in engines.ENGINES:
+    for engine in engines.offered():
         job = engines.Job(engine.name, "")
         job.display = options.display or common.get("display", "auto")
         job.drawing = options.drawing or common.get("drawing", "auto")
@@ -181,6 +225,7 @@ class Run:
         self.title = titles.from_paths(options.files,
                                        not options.no_siblings)
         self.common = profiles.common()
+        self.sets = dict(options.sets)
         self.notes = list(self.title.notes)
         self.unsettled = []
         self.is_new = False              # a title that was never started
@@ -188,6 +233,11 @@ class Run:
         self.manifest = self.profile = self.work = None
         self.numbers = {}                # private copy -> number of the disk
         self.links = {}
+        self.fresh = set()               # private copies that this run makes
+
+    def close(self):
+        if self.work:
+            self.work.unlock()
 
     # ---- which title is it?
 
@@ -243,7 +293,7 @@ class Run:
     def setting(self, key, default=""):
         """Command line first, then the title's profile, then settings.ini,
         then the default."""
-        value = getattr(self.options, key, None)
+        value = getattr(self.options, key, None) or self.sets.get(key)
         if value:
             if self.options.remember:
                 self.profile.set(key, value)
@@ -272,6 +322,7 @@ class Run:
             self.refuse_other_computers()
         self.open_title()
         try:
+            self.take_changes()
             job, engine, steps, plan = self.prepare()
             if self.dry:
                 return self.show(plan, engine, steps, job)
@@ -284,11 +335,17 @@ class Run:
             raise
         for step in steps:
             step[1]()
-        plan.write()
+        if engine.name == player.NAME:
+            plan = self.settle_for_player(job, engine)
         self.remember_title(engine)
+        plan.write()
         for note in self.notes:
-            ask.tell(note)
-        return self.launch(plan, engine)
+            ask.tell(note, only_print=engine.name == player.NAME)
+        try:
+            return self.launch(plan, engine)
+        finally:
+            if job.control:
+                player.remove_socket(job.control)
 
     def prepare(self):
         """Settle everything before the first file is written."""
@@ -301,6 +358,8 @@ class Run:
             self.choose_platform(job)
         else:
             self.look_at_disks(job)
+        job.title_id, job.title_folder = self.profile.title_id, \
+            self.work.folder
         saves = self.setting("saves", "auto")
         if self.options.reset_saves:
             self.reset()
@@ -309,8 +368,15 @@ class Run:
         engine = engines.pick(job, self.setting("engine"))
         job.folder = os.path.join(self.work.folder, "engine-" + engine.name)
         self.set_speed(job, engine)
+        self.set_player(job, engine)
+        if engine.name == player.NAME and not job.in_place:
+            wrong = sorted(job.formats & engine.CONVERTS)
+            if wrong:
+                steps.append((
+                    "put the copies of %s images into a form that pc98play "
+                    "can save into" % ", ".join(wrong), lambda: None))
         if not self.title.root and saves == "original":
-            self.link_originals(job)
+            self.link_originals(job, engine)
         elif engine.may_rewrite(job) and self.profile.get(
                 "last_engine", section="state") != engine.name:
             steps += [self.keep_before(path, engine)
@@ -322,6 +388,93 @@ class Run:
         if help_text:
             self.notes.append("%d disks: %s" % (len(job.floppies), help_text))
         return job, engine, steps, plan
+
+    def set_player(self, job, engine):
+        """The settings that only pc98play has. For another emulator they mean
+        nothing, so a strange value must not stop the title."""
+        for key in player.SETTINGS:
+            if engine.name != player.NAME and key not in self.sets:
+                continue
+            value = self.setting(key)
+            if value:
+                job.settings[key] = value
+        for key in [key for key in self.sets if "." in key]:
+            job.extras[key] = self.sets[key]
+            if self.options.remember:
+                self.profile.set(key, self.sets[key], player.NAME)
+        before = self.profile.get("last_engine", section="state")
+        if engine.name != player.NAME:
+            if self.sets:
+                self.notes.append("%s does not use: %s" % (
+                    engine.label, ", ".join(sorted(self.sets))))
+            if self.options.control:
+                self.notes.append("--control works only with pc98play")
+        elif before in engines.BY_NAME and before != engine.name and \
+                not self.setting("engine"):
+            self.notes.insert(0, "This title now runs in pc98play, with the "
+                              "same saves. To go back: --engine %s --remember"
+                              % before)
+
+    def settle_for_player(self, job, engine):
+        """What can only be settled when the private copies are there. The
+        notes are shown in the window of pc98play."""
+        if not job.root and not job.in_place:
+            self.convert_copies(job)
+        if self.options.control:
+            job.control = player.new_socket(job.title_id)
+            print("pc98run: control socket: " + job.control, file=sys.stderr)
+        plan = engine.plan(job)
+        engine.add_notes(plan, self.notes)
+        return plan
+
+    def convert_copies(self, job):
+        """pc98play saves into a few common kinds of image. A copy of another
+        kind is put into one of these. The other emulators can open them as
+        well, so all go on using the same saves."""
+        came_from_other = self.profile.get(
+            "last_engine", section="state") != player.NAME
+        temporary = os.path.join(self.work.folder, ".converted")
+        moved = {}
+        for path in job.floppies + job.hard_disks:
+            if path in job.hard_disks and not came_from_other and \
+                    path not in self.fresh and \
+                    path.lower().endswith((".hdi", ".nhd")):
+                continue                 # it was looked at, and can be large
+            for kind in images.ENDINGS.values():
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(temporary + kind)
+            try:
+                ending = player.convert(path, temporary)
+            except player.PlayerError as error:
+                raise engines.EngineError("%s cannot use %s: %s" % (
+                    player.NAME, os.path.basename(path), error)) from None
+            if not ending:
+                continue
+            keep = "" if path in self.fresh else os.path.join(
+                self.work.media, workdir.dated_name(
+                    self.work.media, os.path.basename(path),
+                    "before-" + player.NAME))
+            moved[path] = self.manifest.exchange(path, temporary + ending,
+                                                 ending, keep)
+            if keep:
+                self.notes.append("the copy of a disk was put into another "
+                                  "form; the old file is now " + keep)
+        self.move_paths(job, moved)
+
+    def take_changes(self):
+        """What the user changed in the window of pc98play becomes part of
+        the profile. After a forced end that happens at the next start."""
+        path = os.path.join(self.work.folder, "engine-" + player.NAME,
+                            "changed.json")
+        changed = player.read_changed(path)
+        for key, value in changed.items():
+            if value in profiles.CHOICES.get(key, (value,)):
+                with contextlib.suppress(ValueError):
+                    player.value_of(key, value)
+                    self.profile.set(key, value)
+        if changed and not self.dry:
+            self.profile.save()
+            os.unlink(path)
 
     def set_speed(self, job, engine):
         """The speed, and the user's own entries for this engine."""
@@ -344,7 +497,9 @@ class Run:
             return
         with contextlib.suppress(engines.EngineError):
             engine = engines.pick(job, self.profile.get("engine") or
-                                  self.common.get("engine", ""))
+                                  self.common.get("engine", ""),
+                                  [one for one in engines.ENGINES
+                                   if one.name != player.NAME])
         self.profile.remove("speed")
         if engine.clock_key and engine.clock_key not in \
                 self.profile.extras(engine.name):
@@ -433,6 +588,11 @@ class Run:
                               "the first disk of the title as well.")
         if job.starts == detect.NEEDS_DOS:
             self.choose_from_disk(job)
+        elif self.options.start:
+            self.notes.append(
+                "%s cannot be started directly, because this disk starts by "
+                "itself. If it leads to the prompt of DOS, type the name of "
+                "the program there" % self.options.start)
 
     def choose_from_disk(self, job):
         """Files on a disk without DOS: DOSBox-X has a DOS of its own."""
@@ -469,12 +629,19 @@ class Run:
                                            saves == "original")
         self.notes += notes
         self.items = items
+        job.in_place = saves == "original"
         for item in items:
             disk = next(disk for disk in opened if (disk.path, disk.index) ==
                         (item.source, item.disk))
             job.formats.add(images.BY_ENDING.get(
                 os.path.splitext(item.target)[1], disk.report.format))
             self.numbers[item.target] = disk.line["n"]
+            job.labels[item.target] = disk.line.get("label") or disk.label
+            job.boots[item.target] = disk.report.disks[disk.index].start
+            if job.in_place and disk.count > 1:
+                job.several = disk.path
+            if not os.path.exists(item.target):
+                self.fresh.add(item.target)
             if disk.shape:
                 job.hard_disks.append(item.target)
                 job.shapes.append(disk.shape)
@@ -484,9 +651,16 @@ class Run:
             disk.line.pop("in_place", None)
             if saves == "original":
                 disk.line["in_place"] = True
+        self.add_disks(job)
         self.choose_drives(job)
+        job.numbers = self.numbers
         if saves == "original":
             self.notes.append("changes go into the original disk images")
+            if self.manifest.changed():
+                self.notes.append(
+                    "the private copy of this title also holds saves. They "
+                    "are separate, stay as they are, and are used again "
+                    "without --saves original")
             return []
         sources = [report.path for report in self.title.reports]
         for path in self.work.changed_sources(sources):
@@ -500,6 +674,21 @@ class Run:
             if not os.path.exists(item.target))
         return [(text or "use the working copy in %s" % self.work.media,
                  lambda: self.work.copy_images(items))]
+
+    def add_disks(self, job):
+        """Disks that came to the title in the window of pc98play."""
+        if self.profile.get("last_engine", section="state") != player.NAME \
+                and not any(line.get("added") for line in self.manifest.disks):
+            return
+        for line in self.manifest.added():
+            path = self.manifest.path_of(line)
+            if self.options.no_siblings or path in self.numbers:
+                continue
+            job.floppies.append(path)
+            job.formats.add(images.BY_ENDING.get(
+                os.path.splitext(path)[1], "D88"))
+            self.numbers[path] = line["n"]
+            job.labels[path] = line["label"]
 
     def choose_drives(self, job):
         wanted = self.setting("drives")
@@ -516,17 +705,27 @@ class Run:
                 "opened disks have the numbers %s" % ", ".join(
                     map(str, sorted(disks)))) from None
 
-    def link_originals(self, job):
-        """Give each original a link with the ending that fits its content."""
+    def link_originals(self, job, engine):
+        """Give each original a link with the ending that fits its content.
+        pc98play looks at the content and gets the file itself."""
+        if engine.name == player.NAME:
+            self.move_paths(job, {item.target: item.source
+                                  for item in self.items})
+            return
         moved = {}
         for item in self.items:
             name = os.path.join("original", os.path.basename(item.target))
             self.links[name] = item.source
             moved[item.target] = os.path.join(job.folder, name)
+        self.move_paths(job, moved)
+
+    def move_paths(self, job, moved):
+        """Some disks have another path than before."""
         for group in (job.floppies, job.hard_disks, job.drives):
-            group[:] = [moved[path] for path in group]
-        self.numbers = {moved[path]: number
-                        for path, number in self.numbers.items()}
+            group[:] = [moved.get(path, path) for path in group]
+        for facts in (self.numbers, job.labels, job.boots):
+            for old, new in moved.items():
+                facts[new] = facts.pop(old)
 
     def keep_before(self, path, engine):
         """An engine that may change the layout of a hard disk image gets it
@@ -538,7 +737,7 @@ class Run:
                 lambda: workdir.copy_file(path, target))
 
     def prepare_folder(self, job, saves):
-        root = self.title.root
+        root = job.source = self.title.root
         copy = os.path.join(self.work.folder, "drive_c")
         overlay = os.path.join(self.work.folder, "overlay")
         if saves == "auto":
@@ -549,9 +748,14 @@ class Run:
             else:
                 saves = "copy"
         if saves == "original":
-            job.root = root
+            job.root, job.in_place = root, True
             self.notes.append("changes go into the original folder")
             return []
+        first, second = (overlay, copy) if saves == "overlay" else \
+            (copy, overlay)
+        if os.path.isdir(second) and not os.path.isdir(first):
+            self.notes.append("the changes that were kept so far are "
+                              "separate and stay in " + second)
         if saves == "overlay":
             job.root, job.overlay = root, overlay
             return [("keep changes to %s in %s" % (root, overlay),
@@ -606,10 +810,15 @@ class Run:
         return OK
 
     def launch(self, plan, engine):
-        started, stopped = time.monotonic(), []
-        process = subprocess.Popen(plan.command, cwd=plan.folder,
-                                   env=plan.full_environment(),
-                                   stdin=subprocess.DEVNULL)
+        started, stopped, said = time.monotonic(), [], []
+        process = subprocess.Popen(
+            plan.command, cwd=plan.folder, env=plan.full_environment(),
+            stdin=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if plan.explains else None)
+        listener = threading.Thread(target=_pass_on, daemon=True,
+                                    args=(process.stderr, said))
+        if plan.explains:
+            listener.start()
 
         def stop(number, _frame):
             stopped.append(number)
@@ -618,10 +827,52 @@ class Run:
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             signal.signal(number, stop)
         code = process.wait()
+        if plan.explains:
+            listener.join(2)
+            # The user may have edited the profile in the meantime.
+            self.profile = profiles.Profile(self.profile.title_id)
+            self.take_changes()
+        self.work.unlock()
         if not code or stopped:
             return OK
-        ask.tell(end_text(engine.label, code, time.monotonic() - started))
-        return FAILED
+        if plan.explains and code > 0:
+            text, was_shown = player_text(code, player.last_words(said))
+        else:
+            was_shown = not plan.explains
+            text = end_text(engine.label, code, time.monotonic() - started)
+        if was_shown:
+            ask.tell(text)
+        else:
+            ask.stop(text, not self.options.no_ask)
+        return CANNOT if plan.explains and code == CANNOT else FAILED
+
+
+def _pass_on(stream, said):
+    """What pc98play writes goes to the terminal, and the last lines are kept
+    for the message at the end."""
+    with stream:
+        for line in io.TextIOWrapper(stream, "utf-8", "replace"):
+            said.append(line.rstrip())
+            del said[:-20]
+            with contextlib.suppress(OSError, ValueError):
+                sys.stderr.write(line)
+                sys.stderr.flush()
+
+
+def player_text(code, words):
+    """One sentence for each exit code of pc98play, and whether its window
+    has said the same already."""
+    words = (words or "it did not say why").rstrip(".")
+    if code == CANNOT:
+        return ("pc98play cannot run this title: %s. Another emulator may be "
+                "able to, see --list-engines and --engine" % words, True)
+    if code == USAGE:
+        return ("pc98play does not accept what pc98run gave it: %s. Look at "
+                "the values given with --set and in the profile. If they are "
+                "right, the two programs do not belong together: take both "
+                "from the same version of axp98" % words, False)
+    return ("pc98play ended because something failed: %s. What it had saved "
+            "by then is kept" % words, True)
 
 
 def end_text(name, code, seconds):

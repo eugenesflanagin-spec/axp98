@@ -143,6 +143,34 @@ class Work:
             if error.errno in (errno.EAGAIN, errno.EACCES):
                 raise WorkError("this title is already running") from error
             raise
+        if not self._is_player_gone():
+            self._lock.close()
+            self._lock = None
+            raise WorkError("this title is already running")
+
+    def unlock(self):
+        """The title may be started again."""
+        if self._lock:
+            self._lock.close()
+            self._lock = None
+
+    def _is_player_gone(self):
+        """pc98play goes on when pc98run was ended by force, and it still
+        writes into the copies. It has a lock of its own."""
+        try:
+            handle = open(os.path.join(self.folder, "writer.lock"), "rb")
+        except OSError:
+            return True
+        with handle:
+            for _ in range(20):              # it may be ending right now
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return True
+                except BlockingIOError:
+                    time.sleep(0.05)
+                except OSError:
+                    return True
+        return False
 
     def discard(self):
         """Take a new folder away again when nothing was started. A folder

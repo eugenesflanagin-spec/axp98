@@ -448,7 +448,7 @@ def _take(fit, opened, notes):
 
 def _tell_about_user_disk(title, item, left, notes):
     kept = [title.path_of(line) for line in left if not item.counts and
-            not manifest.counts(line)]
+            not manifest.counts(line) and not line.get("added")]
     if kept:
         notes.append("%s is another user disk than before. The earlier one "
                      "is kept with its saves: %s" % (

@@ -8,12 +8,14 @@ into the title's own folder, so the emulators' normal settings are neither
 read nor changed.
 """
 
+import contextlib
+import json
 import os
 import re
 import shutil
 from dataclasses import dataclass, field
 
-from . import detect, display
+from . import detect, display, player
 
 CLOCK = {"slow": 4, "normal": 8, "fast": 20}           # x 2.4576 MHz
 CLOCK_STEP = 2.4576
@@ -53,6 +55,7 @@ class Job:
     formats: set = field(default_factory=set)
     drives: list = field(default_factory=list)    # disks inserted at start
     root: str = ""                            # host folder that becomes C:
+    source: str = ""                          # what it is a copy of
     overlay: str = ""                         # where writes to C: go instead
     program: str = ""                         # start this, relative to C:
     arguments: str = ""
@@ -60,7 +63,17 @@ class Job:
     sound: str = "86"
     extras: dict = field(default_factory=dict)
     display: str = "auto"                     # or "x11", "wayland"
-    drawing: str = "auto"                     # or "gpu", "software"
+    drawing: str = "auto"                     # or "gpu", "opengl", "software"
+    in_place: bool = False                    # saves go into the originals
+    several: str = ""                         # a file with more than one disk
+    #                                           that is used in place
+    title_id: str = ""                        # and its folder:
+    title_folder: str = ""
+    numbers: dict = field(default_factory=dict)   # disk -> number of the disk
+    labels: dict = field(default_factory=dict)    # disk -> its name
+    boots: dict = field(default_factory=dict)     # disk -> how it starts
+    settings: dict = field(default_factory=dict)  # those of player.SETTINGS
+    control: str = ""                         # the socket for tests
 
 
 @dataclass
@@ -78,13 +91,15 @@ class Plan:
     engine: str
     command: list
     folder: str
-    files: dict = field(default_factory=dict)     # name -> text
+    files: dict = field(default_factory=dict)     # name -> text; only the
+    #                                               user can read them
     links: dict = field(default_factory=dict)     # name -> target
     fonts: dict = field(default_factory=dict)     # name -> bitmap font file
     folders: list = field(default_factory=list)
     environment: dict = field(default_factory=dict)
     notes: list = field(default_factory=list)
     view: View = field(default_factory=View)
+    explains: bool = False                    # it says itself why it ends
 
     def write(self):
         for name in [self.folder] + self.folders:
@@ -104,14 +119,18 @@ class Plan:
                     out.write(data)
         for name, text in self.files.items():
             path = os.path.join(self.folder, name)
-            with open(path, "w", encoding="utf-8",
-                      errors="surrogateescape") as out:
+            with open(path, "w", encoding="utf-8", errors="surrogateescape",
+                      opener=_private) as out:
                 out.write(text)
 
     def full_environment(self):
         env = dict(os.environ)
         env.update(self.environment)
         return env
+
+
+def _private(path, flags):
+    return os.open(path, flags, 0o600)
 
 
 def complete_bitmap(data):
@@ -215,14 +234,14 @@ class Engine:
         if not self.can_use_gpu:
             view.drawing_text = "software: %s draws and scales with the " \
                 "processor; it has no GPU output" % self.label
-            if job.drawing == "gpu":
+            if job.drawing in ("gpu", "opengl"):
                 view.notes.append(view.drawing_text)
             return view
         if job.drawing == "software":
             view.drawing_text = "software, as asked"
             return view
         found = display.driver()
-        view.gpu = found.usable or job.drawing == "gpu"
+        view.gpu = found.usable or job.drawing in ("gpu", "opengl")
         view.drawing_text = ("OpenGL: %s" if view.gpu else
                              "software; OpenGL driver: %s") % found
         if not found.usable:
@@ -236,6 +255,201 @@ class Engine:
         wrong = sorted(job.formats - self.formats)
         return "%s cannot open %s images" % (self.label, ", ".join(wrong)) \
             if wrong else ""
+
+
+# ---------------------------------------------------------------- pc98play
+
+class Pc98Play(Engine):
+    """The player of this project. It gets everything in one job file and
+    looks for nothing itself. See `pc98/contract`."""
+
+    name, label = player.NAME, "pc98play (the player of axp98)"
+    programs = (player.NAME,)
+    clock_key, own_example = "machine.mhz", "machine.bios = rom"
+    READS = frozenset({"D88", "FDI", "HDM", "NFD", "HDI", "NHD"})
+    # These are turned into one of the others when the private copy is made.
+    CONVERTS = frozenset({"VFDD", "DCP", "FIM", "HDB", "THD"})
+    formats = READS | CONVERTS
+    MACHINE = {"slow": "pc9801vx", "normal": "pc9801ra", "fast": "pc9821ap"}
+    CLOCKS = (("pc9801vx", 8), ("pc9801vx", 10), ("pc9801rs", 16),
+              ("pc9801ra", 20), ("pc9821as", 33), ("pc9821ap", 66))
+    CLASS_9821 = ("pc9821as", "pc9821ap")
+    LARGEST = 512 * 1024 * 1024
+    # A folder becomes a hard disk. With more than this it gets one with
+    # 512-byte sectors.
+    SMALL_FOLDER, ROOM = 41_000_000, 4 << 20
+
+    def command(self):
+        return player.find()
+
+    def refuses(self, job):
+        if job.root:
+            if job.platform != detect.PC98:
+                return "%s is a PC-98, and this is a program for the IBM PC" \
+                    % player.NAME
+            if job.overlay:
+                return ("%s needs a private copy of the whole folder, and "
+                        "this title keeps only what has changed. --saves "
+                        "copy makes a copy, which starts without the changes "
+                        "that were kept so far" % player.NAME)
+            return ""
+        if job.starts == detect.NEEDS_DOS:
+            return ("%s cannot start a program that is on a disk without "
+                    "DOS. Copy the files of the disk into a folder and open "
+                    "the program there: for folders it has a DOS of its own%s"
+                    % (player.NAME, ". Or start it without \"--engine "
+                       "pc98play\": DOSBox-X can start it from the disk"
+                       if BY_NAME["dosbox-x"].command() else ""))
+        if any(shape[0] * shape[1] * shape[2] * shape[3] > self.LARGEST
+               for shape in job.shapes):
+            return "%s takes hard disks up to 512 MB" % player.NAME
+        if job.in_place:
+            wrong = sorted(job.formats & self.CONVERTS)
+            if wrong or job.several:
+                return ("%s cannot save into %s. Start it without \"--saves "
+                        "original\": then it uses a private copy" % (
+                            player.NAME, "%s images" % ", ".join(wrong)
+                            if wrong else "a file with several disks, such "
+                            "as " + os.path.basename(job.several)))
+        return self._formats(job)
+
+    def machine(self, job):
+        """The computer: the disk decides first, then the user's word.
+        Returns (model, MHz or None, notes)."""
+        named, notes = job.settings.get("machine", ""), []
+        large = "This disk image" if any(
+            shape[0] == 512 for shape in job.shapes) else ""
+        folder = job.root if os.path.isdir(job.root) else job.source
+        if folder and _disk_space(folder) + self.ROOM > self.SMALL_FOLDER:
+            large = "This large folder"
+        wanted = None if job.speed in self.MACHINE else \
+            megahertz(job.speed, self)
+        if named:
+            if large and named not in self.CLASS_9821:
+                notes.append("%s needs the PC-9821 class, so it will "
+                             "probably not open with machine = %s, which was "
+                             "chosen for this title" % (large, named))
+            return named, wanted, notes
+        if wanted is None:
+            model = self.MACHINE[job.speed]
+            if large and model not in self.CLASS_9821:
+                model = "pc9821as"
+        else:
+            model, clock = min(
+                (one for one in self.CLOCKS
+                 if not large or one[0] in self.CLASS_9821),
+                key=lambda one: abs(one[1] - wanted))
+            if clock != wanted:
+                notes.append("speed: %s MHz becomes %d MHz, the nearest that "
+                             "pc98play has" % (job.speed, clock))
+        if large:
+            notes.append("%s needs the PC-9821 class." % large)
+        return model, wanted, notes
+
+    def plan(self, job):
+        model, clock, notes = self.machine(job)
+        view = self.view(job)
+        out = {
+            "format": 1,
+            "title": {"id": job.title_id, "name": player.line(job.name),
+                      "app_id": APP_ID},
+            "title_folder": job.title_folder,
+            "machine": {"model": model, "boot": "dos"},
+            "sound": {"board": job.sound},
+            "saves": "original" if job.in_place else "copy",
+            "settings_file": os.path.join(job.folder, "changed.json"),
+            "window": {"display": job.display, "drawing": job.drawing}}
+        if clock is not None:
+            out["machine"]["mhz"] = clock
+        if job.control:
+            out["control"] = {"socket": job.control}
+        if job.root:
+            self._folder(job, out)
+        else:
+            self._disks(job, out)
+        try:
+            for key, text in job.settings.items():
+                player.put(out, player.SETTINGS[key],
+                           player.value_of(key, text))
+            out["machine"]["model"] = model
+            for place, text in job.extras.items():
+                player.put(out, place, player.raw_value(text))
+        except ValueError as error:
+            raise EngineError(str(error)) from None
+        return Plan(self.name, [self.command() or self.name, "--job",
+                                os.path.join(job.folder, "job.json")],
+                    job.folder, {"job.json": json.dumps(out, indent=1)},
+                    notes=notes + view.notes, view=view, explains=True)
+
+    def add_notes(self, plan, notes):
+        """They are shown in the window. It has room for three."""
+        out = json.loads(plan.files["job.json"])
+        out["notes"] = [player.line(note) for note in notes[:3]]
+        plan.files["job.json"] = json.dumps(out, indent=1)
+
+    def _folder(self, job, out):
+        out["folder"] = job.root
+        path, arguments = job.program, job.arguments.strip()
+        if "\\" in path or re.search(r"[\x00-\x1f\x7f]", path + arguments):
+            raise EngineError("cannot start a program with the name %r" % path)
+        if len(arguments.encode("cp932", "replace")) > 126:
+            raise EngineError("the arguments of the program are longer than "
+                              "the 126 letters that DOS allows")
+        # Its last words stay on the screen until a key is pressed.
+        out["program"] = {"on": "folder", "path": path,
+                          "arguments": arguments, "at_end": "wait"}
+
+    def _disks(self, job, out):
+        inserted = (job.drives or job.floppies)[:2]
+        disks = []
+        for path in job.floppies:
+            disk = {"number": job.numbers[path], "file": path,
+                    "label": player.line(job.labels.get(path, ""), "Disk")}
+            if path in inserted:
+                disk["drive"] = "fdd%d" % (inserted.index(path) + 1)
+            disks.append(disk)
+        if disks:
+            out["floppies"] = disks
+        if job.hard_disks:
+            out["hard_disks"] = [
+                {"file": path, "label": player.line(
+                    job.labels.get(path, ""), "Disk"), "drive": drive}
+                for path, drive in zip(job.hard_disks, ("hdd1", "hdd2"))]
+        # A real PC-98 looks into the floppy drives first.
+        starts = (detect.DOS, detect.LOADER)
+        first = next((path for path in inserted
+                      if job.boots.get(path) in starts), "")
+        out["machine"]["boot"] = \
+            "fdd%d" % (inserted.index(first) + 1) if first else \
+            "hdd1" if job.hard_disks else "fdd1"
+
+    def routes(self):
+        return display.WAYLAND, display.X11
+
+    def view(self, job):
+        view = super().view(job)
+        view.notes = []
+        view.drawing_text = {
+            "auto": "chosen by pc98play: Vulkan, OpenGL or the processor, "
+                    "the first that works",
+            "gpu": "Vulkan, as asked; if it does not work, OpenGL or the "
+                   "processor",
+            "opengl": "OpenGL, as asked; if it does not work, the processor",
+            "software": "software, as asked"}[job.drawing]
+        return view
+
+
+def _disk_space(root):
+    """How much room the files of a folder need on a DOS disk, in the largest
+    units that such a disk can have."""
+    unit, total = 16384, 0
+    for folder, folders, files in os.walk(root):
+        total += unit * len(folders)
+        for name in files:
+            with contextlib.suppress(OSError):
+                size = os.path.getsize(os.path.join(folder, name))
+                total += -(-size // unit) * unit
+    return total
 
 
 # --------------------------------------------------------- Neko Project II
@@ -602,28 +816,57 @@ class Neetan(Engine):
                "for drive 2."
 
 
-ENGINES = [Xnp21kai(), Xnp2(), Neetan(), DosboxX()]
+ENGINES = [Pc98Play(), Xnp21kai(), Xnp2(), Neetan(), DosboxX()]
 BY_NAME = {engine.name: engine for engine in ENGINES}
 
 
-def pick(job, wanted=""):
-    """The engine for a job. `wanted` is the user's own choice."""
+def offered():
+    """The engines that a user is told about. Everybody can install the other
+    ones; pc98play is named only where it is."""
+    return [engine for engine in ENGINES
+            if engine.name != player.NAME or engine.command()]
+
+
+def pick(job, wanted="", known=None):
+    """The engine for a job. `wanted` is the user's own choice, `known` are
+    the engines to choose from, the best one first."""
     if wanted:
         engine = BY_NAME.get(wanted)
         if not engine:
             raise EngineError("unknown engine '%s'; known: %s"
-                              % (wanted, ", ".join(BY_NAME)))
-        reason = engine.refuses(job)
+                              % (wanted, ", ".join(
+                                  one.name for one in offered())))
+        reason = engine in offered() and engine.refuses(job)
         if reason:
             raise EngineError(reason)
         if not engine.command():
             raise EngineError("%s is not installed" % engine.label)
         return engine
     reasons = []
-    for engine in ENGINES:
+    for engine in known or offered():
         reason = engine.refuses(job) or engine.refuses_unasked(job)
         if not reason and engine.command():
             return engine
         reasons.append(reason or "%s could do it but is not installed"
                        % engine.label)
+    if job.starts == detect.NEEDS_DOS and not job.root and not job.in_place:
+        raise EngineError(
+            "%s is on a disk without DOS, so it cannot start by itself. %s" % (
+                job.program or "The program", _way_without_dos(job)))
     raise EngineError("no engine can run this:\n  " + "\n  ".join(reasons))
+
+
+def _way_without_dos(job):
+    """What the user can do about a program on a disk without DOS."""
+    dosbox = BY_NAME["dosbox-x"]
+    folder = "copy the files of the disk into a folder and open the program " \
+        "there"
+    wrong = dosbox.refuses(job)
+    if dosbox.command() and wrong:
+        return "%s. What helps: %s" % (wrong, folder)
+    install = "install DOSBox-X, which has a DOS of its own"
+    if BY_NAME[player.NAME].command():
+        return "There are two ways: %s; or %s" % (install, folder)
+    if wrong:
+        return "What helps: %s, %s" % (install, folder)
+    return "What helps: %s" % install

@@ -59,6 +59,8 @@ def tree(folder):
 class Home(unittest.TestCase):
     """A scratch home, and stand-ins for the emulators."""
 
+    has_player = False              # test_player.py has a stand-in for it
+
     def setUp(self):
         no_core_dumps()
         scratch = tempfile.TemporaryDirectory()
@@ -71,7 +73,11 @@ class Home(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {
             "XDG_CONFIG_HOME": self.base + "/config",
             "XDG_DATA_HOME": self.base + "/data", "HOME": self.base,
-            "PATH": self.bin, "DISPLAY": ":pc98run-test"})
+            "PATH": self.bin, "DISPLAY": ":pc98run-test",
+            # Without this a program could find your own Wayland desktop.
+            "XDG_RUNTIME_DIR": self.base,
+            # Never a player that was built in this source folder.
+            "AXP98_PC98PLAY": "pc98play"})
         patch.start()
         self.addCleanup(patch.stop)
         for name in ("WAYLAND_DISPLAY",):
@@ -95,6 +101,8 @@ class Home(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(list(arguments))
+        if not self.has_player:     # then nobody is told about it
+            self.assertNotIn("pc98play", out.getvalue() + err.getvalue())
         return code, out.getvalue(), err.getvalue()
 
 
@@ -675,6 +683,89 @@ for row in range(choices.count()):
 """
 
 
+class WithoutOurPlayer(Home):
+    """pc98play is no part of a release yet. pc98run does everything with the
+    emulators that can be installed, and speaks of no other."""
+
+    def refused(self, *arguments):
+        """What the command line says to words that it does not know."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as found:
+            cli.main(list(arguments))
+        self.assertEqual(found.exception.code, cli.USAGE)
+        return err.getvalue()
+
+    def test_help_and_lists(self):
+        text = cli.parser().format_help()
+        for word in ("pc98play", "--set", "--control", "opengl"):
+            self.assertNotIn(word, text)
+        self.install("xnp21kai")
+        for words in (("--list-engines",), ("--info",)):
+            code, out, _ = self.run_cli(*words)
+            self.assertEqual(code, 0)
+            self.assertIn("Neko Project 21/W kai", out)
+
+    def test_its_options_are_not_there(self):
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.install("xnp21kai")
+        self.assertIn("unrecognized arguments: --set",
+                      self.refused("--set", "scale=3", path))
+        self.assertIn("unrecognized arguments: --control",
+                      self.refused("--control", path))
+        self.assertIn("invalid choice: 'pc98play'",
+                      self.refused("--engine", "pc98play", path))
+
+    def test_settings_of_a_title_that_has_run_in_it(self):
+        """They stay in the profile, and the other emulators start. Before
+        version 0.2.0 these names were free, so any value can stand there."""
+        self.install("xnp21kai")
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.run_cli("--no-ask", path)
+        folder = self.base + "/config/pc98run/titles/"
+        profile = folder + os.listdir(folder)[0]
+        with open(profile, "a", encoding="utf-8") as out:
+            out.write("[run]\nscale = 3\nmachine = VX\nkeys = mine\n"
+                      "drawing = opengl\n"
+                      "[state]\nlast_engine = pc98play\n")
+        self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+        with open(profile, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("scale = 3", text)
+        self.assertIn("last_engine = xnp21kai", text)
+
+    def test_a_profile_that_asks_for_it(self):
+        self.install("xnp21kai")
+        self.has_player = True                   # the profile names it
+        self.file("../config/pc98run/settings.ini",
+                  b"[run]\nengine = pc98play\n")
+        code, _, err = self.run_cli("--no-ask", self.file(
+            "a.hdm", b.fat_floppy(DOS, b.LOADER)))
+        self.assertEqual(code, cli.CANNOT)
+        self.assertIn("is not installed", err)
+
+    def test_a_disk_without_dos(self):
+        """Only DOSBox-X helps, and the message says what there is to do."""
+        path = self.file("a.hdm", b.fat_floppy({"TOOL.COM": b"\xCD\x20"}))
+        other = self.file("b/b.fdd", b.vfdd(b.fat_floppy({
+            "TOOL.COM": b"\xCD\x20\x90"})))
+        self.install("xnp21kai")
+        for name, words in (
+                (path, "itself. What helps: install DOSBox-X, which has a "
+                 "DOS of its own\n"),
+                (other, "itself. What helps: install DOSBox-X, which has a "
+                 "DOS of its own, copy the files")):
+            code, _, err = self.run_cli("--no-ask", name)
+            self.assertEqual(code, cli.CANNOT)
+            self.assertIn(words, err)
+        self.install("dosbox-x")
+        self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+        code, _, err = self.run_cli("--no-ask", other)
+        self.assertEqual(code, cli.CANNOT)
+        self.assertIn("DOSBox-X cannot open VFDD images. What helps: copy "
+                      "the files of the disk into a folder", err)
+
+
 CHOOSE = """
 import os, sys
 sys.path.insert(0, sys.argv[1])
@@ -749,6 +840,110 @@ class Question(Home):
                 with self.assertRaises(ask.NoAnswer) as found:
                     ask.choose("T", "?", ["a", "b"])
                 self.assertIs(type(found.exception), wanted)
+
+    def small_program(self, name, script):
+        """Only this program can show a window."""
+        for path in ("kdialog", "zenity"):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove("%s/%s" % (self.bin, path))
+        self.install(name, script='printf "%%s\\n" "$@" > %s/words\n%s' % (
+            self.base, script))
+
+    def words(self):
+        with open(self.base + "/words", encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_kdialog_and_zenity(self):
+        """What they get, and what each of their ends means. They stand in
+        for PySide6, which is not there."""
+        with mock.patch.object(ask, "_terminal", return_value=False), \
+                mock.patch.object(ask, "_choose_window",
+                                  side_effect=ImportError):
+            with self.assertRaises(ask.NoAnswer):        # neither is there
+                ask.choose("T", "?", ["a", "b"])
+            for name in ("kdialog", "zenity"):
+                for script, wanted in (
+                        ("echo 2", 1), ("echo", ask.Cancelled),
+                        ("exit 1", ask.Cancelled), ("echo 3", ask.NoAnswer),
+                        ("exit 134", ask.NoAnswer),
+                        (crash(signal.SIGABRT), ask.NoAnswer)):
+                    self.small_program(name, script)
+                    with self.subTest(name=name, script=script):
+                        if isinstance(wanted, int):
+                            self.assertEqual(ask.choose(
+                                "T", "Which?", ["a", "b"]), wanted)
+                            self.assertIn("\n1\na\n2\nb\n", self.words())
+                            continue
+                        with self.assertRaises(ask.NoAnswer) as found:
+                            ask.choose("T", "Which?", ["a", "b"])
+                        self.assertIs(type(found.exception), wanted)
+                for options in (["Go"], ["Go", "Cancel"]):
+                    self.small_program(name, "exit 0")
+                    self.assertEqual(ask.choose("T", "?", options), 0)
+                    self.assertIn("Go", self.words())
+                    self.small_program(name, "exit 1")
+                    with self.assertRaises(ask.Cancelled):
+                        ask.choose("T", "?", options)
+            self.small_program("zenity", "echo Failed to open display >&2\n"
+                               "exit 1")
+            with self.assertRaises(ask.NoAnswer) as found:
+                ask.choose("T", "?", ["a", "b"])
+            self.assertIs(type(found.exception), ask.NoAnswer)
+
+    def test_names_with_signs_in_kdialog_and_zenity(self):
+        odd = "<b>a</b>\\nb & c"
+        with mock.patch.object(ask, "_terminal", return_value=False), \
+                mock.patch.object(ask, "_choose_window",
+                                  side_effect=ImportError):
+            self.small_program("kdialog", "echo 1")
+            ask.choose("T", odd, [odd, "x"])
+            self.assertIn("&lt;b&gt;a&lt;/b&gt;\\\\nb &amp; c", self.words())
+            self.assertIn("\n<b>a</b>\\\\nb & c\n", self.words())
+            self.small_program("zenity", "echo 1")
+            ask.choose("T", odd, [odd, "x"])
+            self.assertIn("--text=&lt;b&gt;a", self.words())
+            self.assertIn("\n" + odd + "\n", self.words())
+            self.small_program("zenity", "exit 0")
+            ask.choose("T", odd, ["x"])
+            self.assertIn("--no-markup", self.words())
+            self.assertIn("--text=" + odd, self.words())
+
+    def test_why_nothing_runs_stays_in_a_window(self):
+        """Without a terminal it is shown until it was read, by what is
+        there. Nobody waits for it after --no-ask."""
+        bad = self.file("bad.d88", b"no disk")
+        with mock.patch.object(ask, "_terminal", return_value=False):
+            with mock.patch.object(ask, "_choose_window",
+                                   return_value=0) as shown:
+                code, _, err = self.run_cli(bad)
+                self.assertEqual((code, shown.call_count), (4, 1))
+                self.assertEqual(shown.call_args.args[2], [])
+                self.assertIn("bad.d88", shown.call_args.args[1])
+                self.assertIn("bad.d88", err)
+                self.run_cli("--no-ask", bad)
+                self.assertEqual(shown.call_count, 1)
+            with mock.patch.object(ask, "_choose_window",
+                                   side_effect=ImportError):
+                for name in ("kdialog", "zenity"):
+                    self.small_program(name, "exit 0")
+                    self.assertEqual(self.run_cli(bad)[0], 4)
+                    self.assertIn("bad.d88", self.words())
+            self.install("notify-send", script="echo x >> %s/notified"
+                         % self.base)
+            with mock.patch.object(ask, "_choose_window",
+                                   side_effect=ask.NoAnswer):
+                self.assertEqual(self.run_cli(bad)[0], 4)
+            self.assertTrue(os.path.exists(self.base + "/notified"))
+
+    def test_without_pyside6(self):
+        """The process for the window says so, and it is not an error."""
+        os.makedirs(self.base + "/PySide6")
+        with open(self.base + "/PySide6/__init__.py", "w",
+                  encoding="ascii") as out:
+            out.write("raise ImportError\n")
+        with mock.patch.object(sys, "path", [self.base] + sys.path), \
+                self.assertRaises(ImportError):
+            ask._choose_window("T", "?", ["a", "b"])
 
     def test_long_choices_can_be_read_in_the_window(self):
         names = [os.path.join(folder, "PySide6") for folder in sys.path]

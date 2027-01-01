@@ -5,8 +5,8 @@
 
 It remembers what was decided once: which disks belong to the title, what the
 private copy of each one is called, and a check sum of the sectors that the
-original had. A name in it never changes, so a save is found again whatever
-disks are opened and in whatever order.
+original had. A name in it stays as long as the copy does, so a save is
+found again whatever disks are opened and in whatever order.
 
 Version 0.1.0 had no such file. `from_old_folder()` makes the list from what
 it left behind. Nothing in this module changes a disk image.
@@ -296,10 +296,58 @@ class Manifest:
 
     # ---- the private copies
 
+    def added(self):
+        """The disks that came to the title while it ran: a new save disk, or
+        an image that was dropped on the window. The emulator has put them
+        beside the other copies, and here they get their entries. One whose
+        file is gone is forgotten."""
+        self.data["disks"] = [
+            line for line in self.disks if not line.get("added") or
+            os.path.isfile(self.path_of(line))]
+        known = {name for line in self.disks
+                 for name in [line["file"]] + line.get("kept", [])}
+        for name in _copies(self.media):
+            if name in known or name[0] == ".":
+                continue
+            try:
+                image = images.open_image(os.path.join(self.media, name))
+            except (images.ImageError, OSError):
+                continue
+            if image.hard_disk or len(image.disks) != 1:
+                continue
+            self.disks.append({
+                "n": max((line["n"] for line in self.disks), default=0) + 1,
+                "file": name, "label": plain_name(name), "role": USER,
+                "source": "", "index": 0, "container_sha256": "",
+                "sectors_sha256": sector_sum(image.disks[0]), "added": True})
+        return [line for line in self.disks if line.get("added")]
+
+    def exchange(self, path, new, ending, keep_as):
+        """Put `new` in the place of a private copy: the same disk in another
+        form. The old file is kept as `keep_as`, or removed when that is
+        empty. At every moment the list names a whole copy. Returns the path
+        of the new one."""
+        line = next(line for line in self.disks
+                    if line["file"] == os.path.basename(path))
+        stem, old = os.path.splitext(line["file"])
+        if old.lower() == ending:
+            if keep_as:
+                workdir.copy_file(path, keep_as)
+            os.replace(new, path)
+            return path
+        line["file"] = self._free_name(stem, ending)
+        os.rename(new, self.path_of(line))
+        self.save()
+        if keep_as:
+            os.rename(path, keep_as)
+        else:
+            os.remove(path)
+        return self.path_of(line)
+
     def changed(self):
         """The disks whose private copy differs from the original: these
-        copies hold saves."""
-        return [line for line in self.disks if any(
+        copies hold saves. A disk without an original counts as well."""
+        return [line for line in self.disks if line.get("added") or any(
             copy_sum(os.path.join(self.media, name)) != line["sectors_sha256"]
             for name in line.get("_copies") or [line["file"]]
             if os.path.isfile(os.path.join(self.media, name)))]
