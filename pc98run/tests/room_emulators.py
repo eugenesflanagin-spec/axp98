@@ -431,10 +431,72 @@ class Windows(Case):
         self.close(None, "Two Programs")
         self.uninstall(entry, way + "-uninstall")
 
-    def test_pyside6(self):
+    def moved_disks(self, way):
+        """A title that saves into the disk of the user, and the disk was
+        moved. A backup of it looks the same, so only Yes may change it."""
+        self.only(way)
+        engine = next(filter(shutil.which, ("xnp21kai", "dosbox-x", "xnp2")),
+                      None) or self.skipTest("no emulator is installed")
+
+        def save(path):
+            """Save in the running title, and end it. Returns the number."""
+            before = number(path)
+            self.press_until("1", lambda: number(path) > before,
+                             "nothing was saved into " + path)
+            self.close(None, "")
+            return number(path)
+
+        disk = self.disks("Moon Drives", "drives-a") + "/drives-a.hdm"
+        first = self.open("--engine", engine, "--saves", "original",
+                          "--remember", disk)
+        self.window("")
+        entry, = until(entries, 30, "no entry")
+        saved = save(disk)
+        self.assertEqual(first.wait(20), 0)
+        self.assertEqual(glob.glob(TITLES + "/*/media/*"), [])
+        os.makedirs(GAMES + "/Moved")
+        moved = shutil.move(disk, GAMES + "/Moved")
+
+        ident = os.path.basename(entry)[:-8]
+        process = self.open("--entry", ident)
+        until(desk.windows, 30, "no message")
+        time.sleep(1.5)
+        self.picture(way + "-moved-entry")
+        desk.key("Return")
+        self.assertEqual(process.wait(20), 4)
+        self.assertIn(disk + " is not there", self.said(process))
+
+        # Nothing, No, and Yes. The first choice is the one that changes
+        # nothing.
+        for keys in ("Escape",), ("Down", "Up", "Return"), ("Down", "Return"):
+            process = self.open(moved)
+            until(desk.windows, 30, "no question")
+            time.sleep(1.5)
+            self.picture(way + "-moved-question")
+            for key in keys:
+                desk.key(key)
+                time.sleep(0.5)
+            if keys[0] == "Escape":
+                self.assertEqual(process.wait(20), 3)
+                continue
+            self.window("")
+            if "Up" in keys:
+                copy, = glob.glob(TITLES + "/*/media/*")
+                self.assertGreater(save(copy), saved)
+                self.assertEqual(number(moved), saved)
+            else:
+                saved = save(moved)
+            self.assertEqual(process.wait(20), 0)
+        self.from_the_menu(entry, "")
+        self.assertGreater(save(moved), saved)
+
+    def pyside6(self):
         if importlib.util.find_spec("PySide6") is None:
             self.skipTest("PySide6 is not installed")
-        self.whole_way("PySide6")
+        return "PySide6"
+
+    def test_pyside6(self):
+        self.whole_way(self.pyside6())
 
     def test_kdialog(self):
         self.needs("kdialog")
@@ -443,6 +505,17 @@ class Windows(Case):
     def test_zenity(self):
         self.needs("zenity")
         self.whole_way("zenity")
+
+    def test_moved_disks_with_pyside6(self):
+        self.moved_disks(self.pyside6())
+
+    def test_moved_disks_with_kdialog(self):
+        self.needs("kdialog")
+        self.moved_disks("kdialog")
+
+    def test_moved_disks_with_zenity(self):
+        self.needs("zenity")
+        self.moved_disks("zenity")
 
 
 if __name__ == "__main__":
