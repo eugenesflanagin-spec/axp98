@@ -13,7 +13,7 @@
   - when the drive is full or a folder cannot be written, it names the folder, starts nothing and leaves every save as it was;
   - a question that nobody can answer names the option that gives the answer, and nothing is asked when no emulator could run the title;
   - a desktop that takes no notification no longer stops a title or a message;
-  - disks that hold their own saves (`--saves original`) are found again after you have moved them. A second copy of them, such as a backup, is not changed;
+  - disks that hold their own saves (`--saves original`) are found again after you have moved them. A second copy of them, such as a backup, is not changed while the disks themselves are at their place. Versions 0.1.0 and 0.1.1 wrote into every copy that you opened. Now a title saves into the disks that you opened last;
   - names of disk images, of folders that you open and of titles may hold any sign, such as `=`, `[` or a line break, and may be long;
   - a DOS program in a folder needs a name that DOS knows. pc98run says so at once. Before, DOSBox-X opened and closed without a word;
   - quotation marks around the value of `start`, or around the name of a program, in the profile of a title are read as in JSON. Before, they counted as a part of the name;

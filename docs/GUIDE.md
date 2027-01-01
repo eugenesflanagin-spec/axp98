@@ -134,7 +134,7 @@ The tests in this table were run from 30 December 2026 to 1 January 2027. The 14
 | Starting games and programs in a window of their own | Works in some cases | 14 titles were tried with real emulators and 13 started. In 5 of them the game itself was seen running. The others got as far as a title picture, an introduction, a menu or a question. See the remarks below the table. | [6.7](#67-starting-a-title) |
 | Changing disks while a game runs | Works in some cases | One title went on correctly after a disk change in Neko Project II kai. The free test disks were changed in Neko Project II kai, Neko Project II and DOSBox-X, on two kinds of private screens. 0 wrong. | [6.8](#68-changing-disks-while-a-game-runs) |
 | Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 69 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
-| Finding your saves again, whichever disks of a title you open | Works | 110 tests with stand-ins, 0 wrong: 75 with disks and 35 with folders. A free test disk also saved inside each of the three emulators, found its save again, and went on with it in the next emulator. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
+| Finding your saves again, whichever disks of a title you open | Works | 119 tests with stand-ins, 0 wrong: 84 with disks and 35 with folders. A free test disk also saved inside each of the three emulators, found its save again, and went on with it in the next emulator. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Keeping settings and saves of the versions 0.1.0 and 0.1.1 | Works | Both versions wrote the folders of six made-up titles, and version 0.2.0 opened them, with stand-ins for the emulators, and the other way round. 107 checks for each of the two versions, 0 wrong. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Sound, game controllers, Japanese typing, copying text between windows | Not available yet (written, not tested) | No test. These things are the work of the emulators. | - |
 | Drawing with the graphics chip of your PC | Not available yet (written, not tested) | Tried only with a replacement that lets the processor draw, not with a real graphics card. | - |
@@ -984,7 +984,7 @@ Sometimes this is not clear, for example when a file was changed or when only a 
 | `auto` (used if you choose nothing) | Into a copy. For a folder with more than 5,000 files or more than 512 **MB** (megabytes, millions of bytes), into an **overlay**. | For normal use. |
 | `copy` | Into a copy of the disks or of the whole folder. | You want a full copy of a big folder too. |
 | `overlay` | Only the files that change are stored, in a second folder. The program sees both folders as one. Your original folder stays as it is. Not possible for disk images. | You want to save disk space. |
-| `original` | Into your original files. You can move the disks: open them once at their new place. A second copy of them, such as a backup, is not changed. | Another emulator should use the saves too. Make a backup first. |
+| `original` | Into your original files. You can move the disks: open them once, all together, at their new place. A second copy of them, such as a backup, is not changed while the disks themselves are at their place. | Another emulator should use the saves too. Make a backup first. |
 
 ### 9.3 What axp98 writes when it starts an Alpha program
 
@@ -1055,7 +1055,7 @@ axp98 has no uninstaller. Type `axp98-menu off` first, or `menu/bin/axp98-menu o
 | `pc98run may not write in` and a folder | The rights of this folder do not allow it. Nothing was changed. | Look at the rights of the folder in your file manager. |
 | `is no name that DOS knows` | The name of a program in a folder, or of a folder around it, is too long or has signs that DOS does not know. | Give the file or the folder a name such as `GAME.EXE`: up to 8 Latin letters or digits, a dot and up to 3 more. |
 | `not in the private copy:` and names | The folder holds links to other folders, links that lead nowhere, pipes or devices. They are not copied. | Nothing, if the program does not need them. Otherwise put the real folder in the place of the link, and use `--reset-saves`. |
-| `is another copy of a disk of this title` | The title saves into your own disks, and you opened a second copy of one of them. That copy is not changed. | Open the disks that hold your saves, or start the title from the menu. |
+| `another copy of a disk of this title` | The title saves into your own disks, and you opened a second copy of one of them. That copy is not changed. | Open the disks that hold your saves, or start the title from the menu. If these are your disks and you have moved them, start them once with `--saves original`. |
 | `differ from the private copy` or `differs from the private copy` | Files in the folder were changed after the private copy was made, for example by a patch. | Nothing, if you want to go on with the old files. `--reset-saves` takes the new ones. |
 | `the number means MHz` | The number after `--speed` or in `speed` is too small or too large. | Use a number from 1 to 1000, see [8.3](#83-pc-98-speed-and-sound). |
 | `no window can be opened` | There is no X11 or Wayland desktop here, or the emulator cannot use it. | Start `pc98run` from a terminal on your desktop. If the message names Xwayland, install Xwayland. |
@@ -1376,7 +1376,7 @@ python3 pc98run/tests/test_menu.py
 python3 pc98run/tests/test_player.py
 ```
 
-The results end with the lines `Ran 23 tests`, `Ran 69 tests`, `Ran 75 tests`, `Ran 35 tests`, `Ran 49 tests` and `Ran 37 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
+The results end with the lines `Ran 23 tests`, `Ran 69 tests`, `Ran 84 tests`, `Ran 35 tests`, `Ran 49 tests` and `Ran 37 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
 
 If you have emulators, `pc98run/tests/emulators.sh x11` tries them with free test disks in a closed box: 10 tests in about five minutes. Nothing appears on your desktop, and your own titles and your menu are not touched. With `xwayland` in place of `x11` it uses a Wayland screen. The first lines of the script say what it needs.
 
