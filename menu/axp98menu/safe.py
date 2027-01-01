@@ -43,8 +43,11 @@ class Entries:
         except Exception as error:      # pylint: disable=broad-except
             if self.look_only:
                 return None
-            self.trouble = " ".join(str(error).split()) or \
-                type(error).__name__
+            self.trouble = "%s in %s" % (
+                error.strerror, os.path.dirname(error.filename)) \
+                if isinstance(error, OSError) and error.strerror and \
+                isinstance(error.filename, str) else \
+                " ".join(str(error).split()) or type(error).__name__
             with contextlib.suppress(Exception):
                 records.write(
                     os.path.join(records.Store().folder, ERROR),

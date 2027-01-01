@@ -210,8 +210,8 @@ class WithoutOurPlayer(Entries):
                 mock.patch.object(ask.subprocess, "run") as notified:
             said = self.start(path)
         self.assertTrue(self.started())
-        self.assertIn('"a" got no entry in the menu: ', said)
-        self.assertIn("Permission denied", said)
+        self.assertIn('"a" got no entry in the menu: Permission denied in '
+                      + self.apps + "\n", said)
         notified.assert_not_called()
         self.assertIn('"a" got no entry', self.start("--add", path, code=1))
         os.chmod(self.apps, 0o700)

@@ -8,8 +8,9 @@ are not enough: an original and its translation often differ only in their
 data files, and nothing of a Japanese name is left in an id.
 
     the same place                                    the same title
-    the same place, but most names of files are
-        new                                           ask
+    the same place, but most files are gone, and
+        the program that was started is gone or
+        changed as well                               ask
     the same files, under any name in any place       the same title
     some files differ, and the known folder
         is still there                                two titles
