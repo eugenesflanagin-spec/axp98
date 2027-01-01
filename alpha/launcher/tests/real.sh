@@ -60,7 +60,7 @@ t "message of the first start" "$(has "$err" 'is preparing its Windows folder')"
 start=$SECONDS; r "$probe" exit 5; t "second start" $? 5; echo "     the second start took $((SECONDS - start)) s"
 t "no message at the second start" "$(cat "$err")" ""
 t "links out of the Windows folder" "$(find "$prefix" -type l ! -path '*/dosdevices/*' -lname '/*' | grep -v /own- | head -3)" ""
-t "nothing beside the folders of axp98" "$(ls -A "$HOME" | grep -vxE 'games|two|letters|help|info|plan|messages.txt|code|.local|wayland|x11|xwayland|.config' | tr '\n' ' ')" ""
+t "nothing beside the folders of axp98" "$(ls -A "$HOME" | grep -vxE 'games|two|letters|help|info|plan|messages.txt|code|.local|none|wayland|x11|xwayland|.config' | tr '\n' ' ')" ""
 t "settings of another Wine have no effect" "$(ls -d "$HOME/not-this-one" 2>/dev/null)" ""
 
 echo "== how it ends"

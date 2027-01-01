@@ -23,7 +23,8 @@ frame() { xprop -id $W _NET_FRAME_EXTENTS | grep -oE '[0-9]+, [0-9]+, [0-9]+, [0
 click() { xdotool mousemove $((X+$1)) $((Y+$2)); sleep 0.1; xdotool click ${3:-1}; sleep 0.3; }
 key() { xdotool key "$@"; sleep 0.4; }
 closebutton() { geo; echo "$X $Y $WIDTH"; xdotool mousemove $((X+WIDTH-12)) $((Y-20)) click 1; }
-waitend() { for i in $(seq 40); do kill -0 $PID 2>/dev/null || { wait $PID; echo "ended $?"; return; }; sleep 0.25; done; echo running; }
+# sets END. Not in $( ): a shell of its own cannot ask for the exit code of a program that this shell has started
+waitend() { END=running; for i in $(seq 40); do kill -0 $PID 2>/dev/null || { wait $PID; END="ended $?"; return; }; sleep 0.25; done; }
 
 $WINE wineboot >/dev/null 2>&1    # Wine itself starts here, so that this time isn't lost when waiting for the first window
 
@@ -34,7 +35,7 @@ xdotool type --delay 30 'second line'; shot notepad1
 key alt+f; shot notepad2; key a; sleep 1.5; shot notepad3
 key Home; key shift+End; xdotool type --delay 40 'C:\typed.txt'; sleep 0.3; shot notepad4; key Return; sleep 1.5; shot notepad5
 check "$(cat $C/typed.txt 2>/dev/null | od -c | head -20)" "$(printf 'Alpha typed this: 0123456789 (a+b)*c = "x"; Umlaut no, TAB:\tend\r\nsecond line' | od -c)" "notepad saved what was typed"
-closebutton; check "$(waitend)" "ended 0" "notepad ends by its close button"
+closebutton; waitend; check "$END" "ended 0" "notepad ends by its close button"
 
 # --- calc
 start calc.exe Calculator; shot calc1
@@ -42,10 +43,10 @@ A=$X,$Y; xdotool mousemove $((X+80)) $((Y-20)) mousedown 1; for i in 1 2 3 4 5 6
 check "$X,$Y" "$((${A%,*}+160)),$((${A#*,}+80))" "calc moves with its title bar"
 xdotool type --delay 60 '1234*5678='; shot calc2
 key ctrl+c; sleep 0.5; check "$(xclip -o -selection clipboard 2>/dev/null | tr -d ' ')" "7006652" "calc calculates, result through the clipboard"
-closebutton; check "$(waitend)" "ended 0" "calc ends by its close button"
+closebutton; waitend; check "$END" "ended 0" "calc ends by its close button"
 
 # --- winmine
 start winmine.exe Minesweeper; shot winmine1
 click 20 70; shot winmine2; click 100 150; click 60 120; click 36 150 3; shot winmine3
-echo "winmine size $WIDTH x $HEIGHT"; closebutton; check "$(waitend)" "ended 0" "winmine ends by its close button"
+echo "winmine size $WIDTH x $HEIGHT"; closebutton; waitend; check "$END" "ended 0" "winmine ends by its close button"
 echo "$((n-bad)) of $n passed"; exit $bad

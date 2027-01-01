@@ -19,7 +19,8 @@ start() {
 }
 geo() { eval $(xdotool getwindowgeometry --shell $W); }
 key() { xdotool key "$@"; sleep 0.6; }
-waitend() { for i in $(seq 40); do kill -0 $PID 2>/dev/null || { wait $PID; echo "ended $?"; return; }; sleep 0.25; done; echo running; }
+# sets END. Not in $( ): a shell of its own cannot ask for the exit code of a program that this shell has started
+waitend() { END=running; for i in $(seq 40); do kill -0 $PID 2>/dev/null || { wait $PID; END="ended $?"; return; }; sleep 0.25; done; }
 save() { key Home; key shift+End; xdotool type --delay 40 "$1"; sleep 0.4; shot "$2"; key Return; sleep 2; }
 rm -f $C/word.rtf $C/paint.bmp
 $WINE wineboot >/dev/null 2>&1    # Wine itself starts here, so that this time isn't lost when waiting for the first window
@@ -29,7 +30,7 @@ xdotool type --delay 40 'Second line'; shot wordpad1; key ctrl+s; sleep 1.5; sav
 check "$(head -c 5 $C/word.rtf 2>/dev/null)" '{\rtf' "wordpad saved an RTF file"
 check "$(grep -c '\\b[ \\].*Bold words' $C/word.rtf 2>/dev/null)" 1 "bold text"
 check "$(grep -c 'Second line' $C/word.rtf 2>/dev/null)" 1 "second line"
-key alt+F4; check "$(waitend)" "ended 0" "wordpad ends"
+key alt+F4; waitend; check "$END" "ended 0" "wordpad ends"
 
 start mspaint.exe Paint; shot paint0; key ctrl+n; sleep 0.5
 for d in "20 60 140 160" "140 60 20 160"; do set -- $d; xdotool mousemove $((X+80+$1)) $((Y+40+$2)) mousedown 1; for i in $(seq 10); do xdotool mousemove $((X+80+$1+($3-$1)*i/10)) $((Y+40+$2+($4-$2)*i/10)); sleep 0.05; done; xdotool mouseup 1; sleep 0.3; done
@@ -37,5 +38,5 @@ shot paint1; key ctrl+s; sleep 1.5; save 'C:\paint.bmp' paint2; shot paint3
 k=$(magick $C/paint.bmp -alpha off -fuzz 10% -fill white +opaque black -negate -format '%[fx:int(mean*w*h+0.5)]' info: 2>/dev/null); echo "black points in the saved picture: $k"
 # each line has 121 points, and they share one or two where they cross
 check "$([ "${k:-0}" -ge 240 ] && [ "${k:-0}" -le 242 ] && echo yes)" yes "two lines are in the saved picture"
-key alt+F4; check "$(waitend)" "ended 0" "mspaint ends"
+key alt+F4; waitend; check "$END" "ended 0" "mspaint ends"
 echo "$((n-bad)) of $n passed"; exit $bad
