@@ -146,7 +146,8 @@ it here. It must stay readable for years. Therefore unknown keys are kept, and a
 new number.
 
 A title that is a folder with a program has `folder.json` there instead: the files of the original with size, time and
-check sum, and the places where the folder was opened. It is a matter of `pc98run` alone and no part of this contract.
+check sum, the places where the folder was opened, and the same list `own` as in the manifest, here with at most one
+entry, the folder. It is a matter of `pc98run` alone and no part of this contract.
 
 ## Changing the contract
 

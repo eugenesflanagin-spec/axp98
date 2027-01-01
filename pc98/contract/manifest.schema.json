@@ -13,7 +13,7 @@
     },
     "title": {"description": "The id of the title, the same as the name of the folder.", "$ref": "job.schema.json#/properties/title/properties/id"},
     "own": {
-      "description": "The files of the user that the title saves into when its profile says saves = original. They were all opened in one start, with --saves original or with the answer that the disks were moved to them, and the list is only ever written as a whole. No other file of the user is written. Empty when the title never saved into files of the user, or when nobody knows into which. Missing in lists of version 0.1.1 and older.",
+      "description": "The files of the user that the title saves into when its profile says saves = original. They were all opened in one start, with --saves original or with the answer that the disks were moved to them, and the list is only ever written as a whole. No other file of the user is written. Empty when the title never saved into files of the user, or when nobody knows into which. A title in a folder has the same list in folder.json, with the folder as its only entry. Missing in lists of version 0.1.1 and older.",
       "type": "array",
       "items": {"$ref": "#/$defs/source"}
     },
