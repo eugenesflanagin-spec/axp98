@@ -16,6 +16,7 @@ it is in [../docs/settings.md](../docs/settings.md). How to build and install it
 | `src/axp98/result.py` | exit codes, reports |
 | `src/axp98/files.py` | reads and writes the small files of axp98 itself; safe against links, pipes and a full disk |
 | `src/axp98/ui.py`, `messages.json` | messages in a terminal, or with kdialog, zenity or notify-send |
+| `src/axp98/menu.py` | connection to the folder `menu/`, which puts programs into the menu of the desktop |
 | `src/axp98/cli.py` | puts it together |
 | `axpcon/` | helper inside Wine: all 32 bits of the exit code, console window, new drive letters |
 
@@ -30,6 +31,9 @@ It needs only Python 3 and its standard library (tested with 3.14). The helper i
     FOLDER/launcher/{bin,src,axpcon,messages.json}
     FOLDER/wine/{bin,lib,share}
     FOLDER/tools/axpdlls
+    FOLDER/menu/{bin,axp98menu,icons}
+
+Without the folder `menu/` everything else works, and no menu entries are made.
 
 The launcher in this folder of the repository finds no Wine, unless the variable `AXP98_WINE` names one.
 
@@ -56,5 +60,14 @@ have the programs, it also opens `winmine.exe`, `notepad.exe` and `calc.exe` of 
     $box /axp98/alpha/launcher/tests/guest/build.sh src build run/probes
     $box $s/session.sh x11 /axp98/alpha/launcher/tests/real.sh axp98 run/probes /orig
     $box $s/session.sh wayland /axp98/alpha/launcher/tests/real.sh axp98 run/probes /orig
+
+`tests/menu.sh` tests the menu entries in the same session. `build.sh` also makes `setup.exe` for it: a setup program, its
+uninstaller and the installed program in one, with an icon of its own. The test installs it in six ways (shell links, a
+second program that makes them later, a program group, a program that stays on the drive of the setup and needs a file
+beside its own folder, no shortcut, two programs and no shortcut), starts the entry with `gio launch`, compares the name of
+the window with the entry, and uninstalls again. Its home folder in `run` takes about 840 MB and is deleted at the end;
+`KEEP=1` keeps it. It needs a Wine with the patch `L3-axp98-app-id`:
+
+    $box $s/session.sh x11 /axp98/alpha/launcher/tests/menu.sh axp98 run/probes
 
 axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.

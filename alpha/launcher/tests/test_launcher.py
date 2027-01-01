@@ -6,8 +6,10 @@ Run: python3 -m unittest discover alpha/launcher/tests
 Every test has its own home folder. Nothing of the user is read or changed.
 """
 
+import base64
 import fcntl
 import glob
+import importlib.util
 import html
 import json
 import os
@@ -15,6 +17,7 @@ import pty
 import re
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -56,6 +59,42 @@ class Header(unittest.TestCase):
                          ["user32.dll", "kernel32.dll", "x.ocx"])
         self.assertTrue(self.kind(b.pe(subsystem=b.CONSOLE)).console)
         self.assertTrue(self.kind(b.pe(), "MAZE.SCR").screen_saver)
+
+    def test_a_file_that_is_cut_off_while_it_is_read(self):
+        """Another program writes it anew. That must not end axp98."""
+        script = (
+            "import contextlib, resource, sys\n"
+            "with contextlib.suppress(ValueError):\n"     # it is 0 already
+            "    resource.setrlimit(resource.RLIMIT_CORE, (1, 1))\n"
+            "sys.path[:0] = sys.argv[1:3]\n"
+            "import builders as b\n"
+            "from axp98 import peinfo\n"
+            "path, real, kinds = sys.argv[3], peinfo._get, []\n"
+            "for calls in range(12):\n"
+            "    for size in 0, 4096:\n"
+            "        with open(path, 'wb') as file:\n"
+            "            file.write(b.pe(imports=('USER32.dll', 'x.ocx'))\n"
+            "                       + bytes(9000))\n"
+            "        left = [calls]\n"
+            "        def get(*words):\n"
+            "            if not left[0]:\n"
+            "                open(path, 'r+b').truncate(size)\n"
+            "            left[0] -= 1\n"
+            "            return real(*words)\n"
+            "        peinfo._get = get\n"
+            "        kinds.append(peinfo.read(path).kind)\n"
+            "print(*kinds)\n")
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run(
+                [sys.executable, "-B", "-c", script, HERE, SOURCE + "/src",
+                 folder + "/A.EXE"], stdout=subprocess.PIPE, text=True,
+                check=False)
+        self.assertEqual(done.returncode, 0)
+        kinds = done.stdout.split()
+        self.assertEqual(len(kinds), 24)
+        self.assertEqual(kinds[0], peinfo.DAMAGED)
+        self.assertLessEqual(set(kinds), {peinfo.DAMAGED, peinfo.PROGRAM,
+                                          peinfo.OTHER})
 
     def test_header_far_behind(self):
         self.assertEqual(self.kind(b.pe(header=0x2F0)).kind, peinfo.PROGRAM)
@@ -168,11 +207,12 @@ class Texts(unittest.TestCase):
         known = {}
         for name in ("alpha/launcher/messages.json", "alpha/wine/apply.sh",
                      "alpha/wine/install.py", "alpha/tools/axpdlls",
-                     "alpha/launcher/src/axp98/cli.py"):
+                     "alpha/launcher/src/axp98/cli.py",
+                     "menu/axp98menu/menu.py"):
             with open(os.path.join(SOURCE, "../..", name),
                       encoding="utf-8") as file:
                 known[os.path.basename(name)] = re.sub(r"\s+", " ", re.sub(
-                    r'"\s*\n\s*"', "", file.read()))
+                    r"""["']\s*\n\s*["']""", "", file.read()))
         everything = "".join(known.values())
         with open(os.path.join(SOURCE, "../../docs/GUIDE.md"),
                   encoding="utf-8") as file:
@@ -869,12 +909,14 @@ class Environment(Scratch):
                 continue
             ours = {name: value for name, value in call["env"].items()
                     if name.startswith(("WINE", "AXP"))}
+            ours.pop("AXP98_APP_ID", None)      # only the program itself
             self.assertEqual(set(ours), {"WINEPREFIX", "WINEDEBUG",
                                          "WINEDLLOVERRIDES"})
             self.assertNotIn("nonsense", str(ours))
         env = self.helper()["env"]
         self.assertEqual(env["WINEPREFIX"], self.prefix)
         self.assertEqual(env["HOME"], self.home)
+        self.assertRegex(env["AXP98_APP_ID"], "^axp98-alpha-[a-z0-9-]+$")
 
     def test_core_libraries_are_always_ours(self):
         parts = libs.overrides(["msvcrt.dll"], ["cards.dll"]).split(";")
@@ -1773,6 +1815,559 @@ class PassingOn(Scratch):
         done = self.start("--dry-run", self.program(machine=b.I386))
         self.assertIn("otherwine", done.stdout)
         self.assertEqual(self.shown(), [])
+
+
+MENU = os.path.normpath(os.path.join(SOURCE, "../../menu"))
+_spec = importlib.util.spec_from_file_location(
+    "menu_builders", MENU + "/tests/builders.py")
+m = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(m)
+
+
+class MenuEntries(Scratch):
+    """The connection with menu/. The rules are tested in menu/tests."""
+    PROGRAMS = "users/somebody/AppData/Roaming/Microsoft/Windows/" \
+        "Start Menu/Programs"
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(MENU, self.base + "/lib/axp98/menu",
+                        ignore=shutil.ignore_patterns("__pycache__", "tests"))
+        os.mkdir(self.base + "/passing")
+        self.env["TMPDIR"] = self.base + "/passing"
+        # Programs in /tmp get no entry, and all of this can lie there.
+        path = self.base + "/lib/axp98/menu/axp98menu/menu.py"
+        with open(path, encoding="utf-8") as file:
+            old = file.read()
+        new = re.sub(r"^PASSING = .*$", "PASSING = ()", old, flags=re.M)
+        self.assertNotEqual(new, old)
+        self.write(path, new)
+        self.dialogs("kdialog", "notify-send")
+        self.answer(0)
+        self.setup = self.program("SETUP.EXE")
+
+    def installs(self, arguments='/a "b c" \\"d', **values):
+        exe = b.pe(**values)
+        files = {
+            "Quest/QUEST.EXE": exe, "Quest/BYE.EXE": exe,
+            self.PROGRAMS + "/Quest/Quest.lnk": m.lnk(
+                "C:\\Quest\\QUEST.EXE", arguments, "C:\\QUEST"),
+            self.PROGRAMS + "/Quest/Uninstall Quest.lnk": m.lnk(
+                "C:\\Quest\\BYE.EXE", "now")}
+        return {name: base64.b64encode(data).decode()
+                for name, data in files.items()}
+
+    def there(self):
+        found = {}
+        for path in glob.glob(self.home + "/data/applications/*.desktop"):
+            with open(path, encoding="utf-8") as file:
+                text = file.read()
+            found[re.search("^Name=(.*)$", text, re.M).group(1)] = text
+        return found
+
+    def ident(self, name="Quest"):
+        return re.search("^X-axp98-Id=(.*)$", self.there()[name],
+                         re.M).group(1)
+
+    def notes(self):
+        return [one[-1] for one in self.shown() if one[0] == "notify-send"]
+
+    def install(self, **values):
+        self.play(creates=self.installs(**values))
+        self.assertEqual(self.start(self.setup).returncode, 0)
+        self.play()
+        return self.ident()
+
+    def last(self, key):
+        return [one for one in self.calls() if key in one][-1]
+
+    def test_install_start_and_uninstall(self):
+        ident = self.install()
+        self.assertEqual(self.notes(), [
+            '"Quest" is in your menu now, under Utilities.'])
+        line = re.search("^Exec=(.*)$", self.there()["Quest"], re.M).group(1)
+        self.assertEqual(line, "%s/bin/axp98 --entry %s" % (
+            self.launcher, ident))
+        done = subprocess.run(line.split(), env=self.env, cwd="/",
+                              stdin=subprocess.DEVNULL, check=False)
+        self.assertEqual(done.returncode, 0)
+        call = self.calls(".exe")[-1]
+        self.assertEqual(call["env"]["AXP98_APP_ID"], ident)
+        self.assertEqual(call["words"][call["words"].index("/dir") + 1],
+                         "C:\\Quest")
+        self.assertEqual(self.last("line")["line"],
+                         '"C:\\Quest\\QUEST.EXE" /a "b c" \\"d')
+        # by a double-click the window has the same name
+        self.start(self.prefix + "/drive_c/Quest/QUEST.EXE")
+        self.assertEqual(self.calls(".exe")[-1]["env"]["AXP98_APP_ID"], ident)
+        self.play(removes=["Quest", self.PROGRAMS + "/Quest"])
+        self.assertEqual(self.start("--entry", ident,
+                                    "--uninstall").returncode, 0)
+        self.assertEqual(self.last("line")["line"],
+                         '"C:\\Quest\\BYE.EXE" now')
+        self.assertEqual(self.there(), {})
+        self.assertEqual(self.notes()[1:], [
+            '"Quest" is no longer in your menu.'])
+        self.assertEqual(glob.glob(self.prefix +
+                                   "/drive_c/windows/temp/*"), [])
+
+    def test_a_second_program_makes_the_shortcuts(self):
+        self.play(creates=self.installs(), late=True, lingers=3)
+        self.start(self.setup)
+        self.assertEqual(self.there(), {})
+        for _ in range(100):
+            if self.notes():
+                break
+            time.sleep(0.1)
+        self.assertEqual(list(self.there()), ["Quest"])
+
+    def test_programs_for_intel_processors_on_drive_c(self):
+        ident = self.install(machine=b.I386)
+        self.assertEqual(self.start("--entry", ident).returncode, 0)
+        self.assertIn("axpwin.exe", self.calls(".exe")[-1]["words"][0])
+        self.assertIn("Comment=Windows program, started by axp98",
+                      self.there()["Quest"])
+
+    def test_without_an_uninstaller_the_list_opens(self):
+        ident = self.install()
+        shutil.rmtree(self.prefix + "/drive_c/" + self.PROGRAMS + "/Quest")
+        self.write(self.prefix + "/drive_c/windows/system32/uninstaller.exe",
+                   m.pe(b.AMD64, wine=True))
+        count = len(self.calls(".exe"))
+        self.assertEqual(self.start("--entry", ident,
+                                    "--uninstall").returncode, 120)
+        self.assertEqual(len(self.calls(".exe")), count)
+        self.assertIn("Quest has no uninstaller", str(self.shown()[-1]))
+        # BYE.EXE can be another program, so the folder is not named.
+        self.assertIn("/drive_c/Quest/QUEST.EXE\n",
+                      self.said(self.shown()[-1]))
+        self.assertIn("do not delete the whole folder",
+                      self.said(self.shown()[-1]))
+        os.unlink(self.prefix + "/drive_c/Quest/BYE.EXE")
+        self.start("--entry", ident, "--uninstall")
+        self.assertIn("/drive_c/Quest\n", self.said(self.shown()[-1]))
+        self.play(running=True)         # the list may not be on the disk yet
+        self.start("--entry", ident, "--uninstall")
+        self.assertEqual(len(self.calls(".exe")), count + 1)
+        self.play(creates=self.installs())
+        self.start(self.setup)
+        self.play()
+        shutil.rmtree(self.prefix + "/drive_c/" + self.PROGRAMS + "/Quest")
+        self.write(self.prefix + "/system.reg", "[Software\\\\Microsoft\\\\"
+                   "Windows\\\\CurrentVersion\\\\Uninstall\\\\Q] 1\n"
+                   '"DisplayName"="Quest"\n')
+        self.start("--entry", ident, "--uninstall")
+        words = self.calls(".exe")[-1]["words"]
+        self.assertEqual(words[-1], "C:\\windows\\system32\\uninstaller.exe")
+        self.assertIn("Choose Quest in the list", str(self.notes()))
+        # The last program of the list was removed a moment ago: Wine still
+        # runs, and the file is older than that.
+        self.play(creates=self.installs())
+        self.start(self.setup)
+        shutil.rmtree(self.prefix + "/drive_c/" + self.PROGRAMS + "/Quest")
+        self.play(running=True, registry="WINE REGISTRY Version 2\n")
+        count = len(self.calls(".exe"))
+        self.start("--entry", ident, "--uninstall")
+        self.assertIn("Quest has no uninstaller", str(self.shown()[-1]))
+        self.assertEqual(len(self.calls(".exe")), count)
+
+    def test_the_uninstaller_of_another_program_never_starts(self):
+        files = self.installs()
+        files[self.PROGRAMS + "/Quest/Hearts.lnk"] = base64.b64encode(
+            m.lnk("C:\\Hearts\\HEARTS.EXE")).decode()
+        files["Hearts/HEARTS.EXE"] = files["Quest/QUEST.EXE"]
+        self.play(creates=files)
+        self.start(self.setup)
+        self.play()
+        count = len(self.calls(".exe"))
+        self.start("--entry", self.ident("Hearts"), "--uninstall")
+        self.assertEqual(len(self.calls(".exe")), count)
+        self.assertIn("/drive_c/Hearts\n", self.said(self.shown()[-1]))
+
+    def test_the_folder_of_several_programs_is_not_named(self):
+        """Without an uninstaller the user deletes the files himself."""
+        exe = base64.b64encode(b.pe()).decode()
+
+        def link(target):
+            return base64.b64encode(m.lnk(target)).decode()
+
+        self.play(creates={
+            "Sports/CHESS.EXE": exe, "Sports/GOLF.EXE": exe,
+            "Race/RACE.EXE": exe, "Race/SETUP.EXE": exe,
+            "Maker/MAKER.EXE": exe, "Maker/Maze/MAZE.EXE": exe,
+            "Program Files/Common Files/COMMON.EXE": exe,
+            self.PROGRAMS + "/Common.lnk": link(
+                "C:\\Program Files\\Common Files\\COMMON.EXE"),
+            self.PROGRAMS + "/Chess.lnk": link("C:\\Sports\\CHESS.EXE"),
+            self.PROGRAMS + "/Race.lnk": link("C:\\Race\\RACE.EXE"),
+            self.PROGRAMS + "/Maker.lnk": link("C:\\Maker\\MAKER.EXE"),
+            self.PROGRAMS + "/Maze.lnk": link("C:\\Maker\\Maze\\MAZE.EXE")})
+        self.start(self.setup)
+        self.play()
+        for name, place, shared in (
+                ("Chess", "Sports/CHESS.EXE", True), ("Race", "Race", False),
+                ("Maker", "Maker/MAKER.EXE", True),
+                ("Common", "Program Files/Common Files/COMMON.EXE", True),
+                ("Maze", "Maker/Maze", False)):
+            with self.subTest(name):
+                self.start("--entry", self.ident(name), "--uninstall")
+                said = self.said(self.shown()[-1])
+                self.assertIn("%s has no uninstaller" % name, said)
+                self.assertIn("%s/drive_c/%s\n" % (self.prefix, place), said)
+                self.assertEqual("do not delete the whole folder" in said,
+                                 shared)
+
+    def test_a_program_for_intel_processors_beside_its_setup(self):
+        """D: is the folder of the setup. The entry stays with our Wine."""
+        path = self.program("INTEL.EXE", machine=b.I386)
+        self.write(self.bin + "/xdg-open", DIALOG, 0o755)
+        self.play(creates={self.PROGRAMS + "/Play.lnk": base64.b64encode(
+            m.lnk("D:\\INTEL.EXE")).decode()})
+        self.start(self.setup)
+        self.play()
+        ident = self.ident("Play")
+        self.assertEqual(self.start("--entry", ident).returncode, 0)
+        self.assertEqual(self.calls(".exe")[-1]["words"][-1],
+                         "D:\\INTEL.EXE")
+        self.write(path, "no program any more")
+        self.assertEqual(self.start("--entry", ident).returncode, 120)
+        self.assertIn("is another file now", self.shown()[-1][-1])
+
+    def test_a_program_gets_the_drive_of_its_setup_again(self):
+        """It needs a file that lies beside its own folder."""
+        self.program("TOOLS/TOOL.EXE")
+        self.write(self.games + "/DATA/LEVEL.DAT", b"x")
+        needs = ["D:\\DATA\\LEVEL.DAT"]
+        places = {"Root": ("D:\\", "D:\\"), "Own": ("D:\\TOOLS", "D:\\TOOLS"),
+                  "Data": ("D:\\data", "D:\\DATA"), "None": ("", "D:\\TOOLS"),
+                  "Away": ("D:\\AWAY", "D:\\TOOLS"),
+                  "Out": ("D:\\..\\..", "D:\\TOOLS")}
+        self.play(creates={
+            self.PROGRAMS + "/%s.lnk" % name: base64.b64encode(m.lnk(
+                "D:\\TOOLS\\TOOL.EXE", "/" + name, folder)).decode()
+            for name, (folder, _) in places.items()})
+        self.start(self.setup)
+        self.play(needs=needs)
+        for name, (_, wanted) in places.items():
+            with self.subTest(name):
+                self.assertEqual(self.start(
+                    "--entry", self.ident(name)).returncode, 0)
+                words = self.calls(".exe")[-1]["words"]
+                self.assertEqual(self.last("line")["line"],
+                                 '"D:\\TOOLS\\TOOL.EXE" /' + name)
+                self.assertEqual(words[words.index("/dir") + 1], wanted)
+                self.assertEqual(self.last("finds")["finds"], needs)
+        # By a double-click it sees its own folder, like every program.
+        self.start(self.games + "/TOOLS/TOOL.EXE")
+        self.assertEqual(self.last("finds")["finds"], [])
+        self.assertNotIn("--warningyesno", str(self.shown()))
+
+    def disc_tool(self):
+        """A setup that leaves its program on its own drive, which is D:."""
+        self.program("TOOLS/TOOL.EXE")
+        self.write(self.games + "/DATA/LEVEL.DAT", b"x")
+        self.play(creates={self.PROGRAMS + "/Tool.lnk": base64.b64encode(
+            m.lnk("D:\\TOOLS\\TOOL.EXE", "/level D:\\DATA\\LEVEL.DAT",
+                  "D:\\TOOLS")).decode()})
+        self.start(self.setup)
+        self.play(needs=["D:\\DATA\\LEVEL.DAT"])
+        return self.ident("Tool")
+
+    def runs_from_d(self, ident):
+        """The entry starts the program as on the first day."""
+        self.assertEqual(self.start("--entry", ident).returncode, 0)
+        words = self.calls(".exe")[-1]["words"]
+        self.assertEqual(self.last("line")["line"], '"D:\\TOOLS\\TOOL.EXE" '
+                         "/level D:\\DATA\\LEVEL.DAT")
+        self.assertEqual(words[words.index("/dir") + 1], "D:\\TOOLS")
+        self.assertTrue(self.last("program_exists")["program_exists"])
+        self.assertEqual(self.last("finds")["finds"],
+                         ["D:\\DATA\\LEVEL.DAT"])
+
+    def test_a_link_lies_where_the_drive_of_the_setup_was(self):
+        """The user has moved the folder to another disk."""
+        ident = self.disc_tool()
+        other = self.base + "/other"
+        os.rename(self.games, other)
+        os.symlink(other, self.games)
+        self.runs_from_d(ident)
+        os.unlink(self.games)           # the entry knows the new place now
+        self.runs_from_d(ident)
+
+    def test_a_part_of_the_drive_is_a_link(self):
+        """The program lies outside the folder then, and needs a letter."""
+        ident = self.disc_tool()
+        os.rename(self.games + "/TOOLS", self.base + "/other")
+        os.symlink(self.base + "/other", self.games + "/TOOLS")
+        self.assertEqual(self.start("--entry", ident).returncode, 0)
+        self.assertEqual(self.last("line")["line"], '"E:\\TOOL.EXE" '
+                         "/level D:\\DATA\\LEVEL.DAT")
+        self.assertTrue(self.last("program_exists")["program_exists"])
+        self.assertEqual(self.last("finds")["finds"],
+                         ["D:\\DATA\\LEVEL.DAT"])
+
+    def test_another_folder_has_got_the_drive_letter(self):
+        """axp98 has 22 letters, and the shortcut names one of them."""
+        ident = self.disc_tool()
+        folder = self.home + "/data/axp98/alpha/drives/"
+        table = {letter: "/gone/" + letter
+                 for letter in "efghijklmnopqrstuvwxyd"}
+        for text in (table, dict(table, e=self.games), {}):
+            self.write(folder + "letters.json", json.dumps(text))
+            self.runs_from_d(ident)
+            with open(folder + "letters.json", encoding="utf-8") as file:
+                table = json.load(file)
+            self.assertEqual([letter for letter, place in table.items()
+                              if place == self.games], ["d"])
+        self.assertNotIn("drive letter", str(self.notes()))
+        # a program from another folder runs, and has the letter
+        self.write(folder + "letters.json", json.dumps({"d": "/gone/d"}))
+        with open(folder + "d", "a", encoding="ascii") as held:
+            fcntl.flock(held, fcntl.LOCK_SH)
+            self.assertEqual(self.start("--entry", ident).returncode, 0)
+        self.assertIn("used the drive letter D:", str(self.notes()))
+        self.assertTrue(self.last("line")["line"].startswith(
+            '"E:\\TOOLS\\TOOL.EXE"'))
+
+    def test_no_uninstaller_on_the_drive_of_the_setup(self):
+        """That can be the user's own copy of a disc."""
+        ident = self.disc_tool()
+        self.assertEqual(self.start("--entry", ident,
+                                    "--uninstall").returncode, 120)
+        said = self.said(self.shown()[-1])
+        self.assertIn(self.games + "/TOOLS/TOOL.EXE\n", said)
+        self.assertIn("your copy of one", said)
+        self.assertNotIn("delete", said)
+
+    def test_the_drive_of_a_setup_that_shows_too_much(self):
+        """The setup lay directly in the home folder."""
+        self.write(self.home + "/TOOLS/TOOL.EXE", b.pe(
+            imports=("kernel32.dll",)))
+        setup = self.write(self.home + "/SETUP.EXE", b.pe())
+        self.play(creates={self.PROGRAMS + "/Tool.lnk": base64.b64encode(
+            m.lnk("D:\\TOOLS\\TOOL.EXE")).decode()})
+        self.start(setup)
+        self.play()
+        ident = self.ident("Tool")
+        self.answer(1)
+        count = len(self.calls(".exe"))
+        self.assertEqual(self.start("--entry", ident).returncode, 120)
+        self.assertIn("was installed from %s and may need" % self.home,
+                      self.said(self.shown()[-1]))
+        self.assertEqual(len(self.calls(".exe")), count)
+        self.answer(0)
+        asked = len(self.shown())
+        for _ in range(2):
+            self.assertEqual(self.start("--entry", ident).returncode, 0)
+        self.assertEqual(len(self.shown()), asked + 1)
+
+    def test_what_windows_cannot_take_from_a_shortcut(self):
+        """The same limits as for words and folders that the user types."""
+        exe = base64.b64encode(b.pe()).decode()
+        deep = "\\".join(["x" * 100] * 3)
+        long = m.lnk("C:\\Quest\\QUEST.EXE")       # with 40000 narrow letters
+        flags = struct.unpack("<I", long[20:24])[0] & ~128 | 32
+        long = long[:20] + struct.pack("<I", flags) + long[24:-4] + \
+            struct.pack("<H", 40000) + b"a" * 40000 + bytes(4)
+        links = {"Device": m.lnk("C:\\aux\\QUEST.EXE", "", "C:\\aux"),
+                 "Deep": m.lnk("C:\\%s\\QUEST.EXE" % deep), "Long": long}
+        self.play(creates={
+            "aux/QUEST.EXE": exe, "Quest/QUEST.EXE": exe,
+            deep.replace("\\", "/") + "/QUEST.EXE": exe,
+            **{self.PROGRAMS + "/%s.lnk" % name: base64.b64encode(
+                data).decode() for name, data in links.items()}})
+        self.start(self.setup)
+        self.play()
+        count = len(self.calls(".exe"))
+        for name, wanted in (
+                ("Device", "cannot start in the folder C:\\aux."),
+                ("Deep", "cannot start in the folder"),
+                ("Long", "hands over too many arguments")):
+            with self.subTest(name):
+                done = self.start("--entry", self.ident(name))
+                self.assertEqual(done.returncode, 120)
+                self.assertIn("cannot be started from the menu",
+                              self.said(self.shown()[-1]))
+                self.assertIn(wanted, self.said(self.shown()[-1]))
+        self.assertEqual(len(self.calls(".exe")), count)
+        self.assertEqual(glob.glob(self.prefix +
+                                   "/drive_c/windows/temp/*"), [])
+
+    def test_pipes_in_the_place_of_its_files(self):
+        self.install()
+        for place in ("data/axp98/menu/.lock", "config/axp98/menu.ini",
+                      "data/axp98/menu/runs/1-1.json"):
+            place = self.home + "/" + place
+            os.makedirs(os.path.dirname(place), exist_ok=True)
+            if os.path.lexists(place):
+                os.unlink(place)
+            os.mkfifo(place)
+            done = self.start(self.setup, timeout=20)
+            self.assertEqual(done.returncode, 0, (place, done))
+            self.assertNotIn("Traceback", done.stderr)
+            if os.path.lexists(place):
+                os.unlink(place)
+        self.assertEqual(list(self.there()), ["Quest"])
+
+    def test_only_showing_writes_nothing(self):
+        path = self.program()
+        for words in (("--info", path), ("--dry-run", path), ("--info",)):
+            self.start(*words)
+            self.assertFalse(os.path.exists(self.home + "/data/axp98/menu"))
+            self.assertFalse(os.path.exists(self.home + "/data/applications"))
+        self.assertEqual(self.start("--dry-run", "--add", path).returncode, 2)
+        ident = self.install()
+        shutil.rmtree(self.prefix + "/drive_c/Quest")
+        self.answer(0)
+        self.assertEqual(self.start("--dry-run", "--entry",
+                                    ident).returncode, 120)
+        self.assertEqual(list(self.there()), ["Quest"])
+
+    def test_a_question_is_asked_once(self):
+        path = self.write(self.home + "/GAME.EXE", b.pe(
+            imports=("nowhere.dll",)))
+        self.start("--dry-run", path)
+        self.start(path)
+        self.start(path)
+        said = [self.said(one) for one in self.shown() if "--yesno" in one or
+                "--warningyesno" in one]
+        self.assertEqual([one.split(" ")[1] for one in said],
+                         ["lies", "lies", "needs"])
+        self.start("--entry", self.ident("GAME"))
+        self.assertEqual(len([one for one in self.shown()
+                              if "--warningyesno" in one]), 3)
+        self.write(path, b.pe(imports=("nowhere.dll", "other.dll")))
+        self.answer(1)
+        self.assertEqual(self.start(path).returncode, 120)  # another program
+
+    def test_a_new_version_of_a_single_program(self):
+        path = self.program("GAME.EXE")
+        self.start(path)
+        ident = self.ident("GAME")
+        self.write(path, m.pe(description="The Game 2"))
+        self.assertEqual(self.start("--entry", ident).returncode, 0)
+        self.assertEqual(self.ident("The Game 2"), ident)
+        self.assertEqual(self.calls(".exe")[-1]["env"]["AXP98_APP_ID"], ident)
+        self.assertEqual(len(self.there()), 1)
+
+    def test_a_program_on_drive_c_without_a_shortcut(self):
+        self.install()
+        path = self.write(self.prefix + "/drive_c/Other/OTHER.EXE", b.pe())
+        self.start(path)
+        self.assertEqual(set(self.there()), {"Quest", "OTHER"})
+        self.start("--reset-alpha")
+        self.assertEqual(self.there(), {})
+        self.assertIn("2 programs are no longer in your menu",
+                      self.notes()[-1])
+
+    def test_one_program_without_a_setup(self):
+        path = self.program("GAME.EXE")
+        self.play(code=0xC0000005)
+        self.start(path)
+        self.assertEqual(self.there(), {})
+        self.play()
+        self.start("--dry-run", path)
+        self.start("--info", path)
+        self.start(self.program("TEXT.EXE", subsystem=b.CONSOLE))
+        self.start(self.write(self.base + "/passing/GAME.EXE", b.pe()))
+        self.assertEqual(self.there(), {})
+        self.start(path)
+        ident = self.ident("GAME")
+        self.assertEqual(self.start("--entry", ident).returncode, 0)
+        os.rename(path, path + ".away")
+        self.answer(1)
+        self.assertEqual(self.start("--entry", ident).returncode, 120)
+        self.assertIn("Connect its drive", self.said(self.shown()[-1]))
+        self.assertEqual(self.start("--entry", ident,
+                                    "--uninstall").returncode, 120)
+        self.assertIn("nothing to uninstall", self.shown()[-1][-1])
+        self.assertEqual(self.ident("GAME"), ident)
+        self.answer(0)
+        self.assertEqual(self.start("--entry", ident).returncode, 120)
+        self.assertIn("Remove from Menu", self.shown()[-1])
+        self.assertEqual(self.there(), {})
+
+    def test_added_by_hand(self):
+        path = self.program("TEXT.EXE", subsystem=b.CONSOLE)
+        self.assertEqual(self.start("--add", path).returncode, 0)
+        self.assertEqual(list(self.there()), ["TEXT"])
+        self.assertEqual(self.calls(".exe"), [])
+        self.assertEqual(self.start("--add", path).returncode, 0)
+        self.assertIn("already", self.shown()[-1][-1])
+        other = self.program("OTHER.EXE", machine=b.I386)
+        self.assertEqual(self.start("--add", other).returncode, 120)
+        done = subprocess.run(
+            [self.base + "/lib/axp98/menu/bin/axp98-menu", "remove", "TEXT"],
+            env=self.env, check=False, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+
+    def test_reset_and_back(self):
+        ident = self.install()
+        self.start("--reset-alpha")
+        self.assertEqual(self.there(), {})
+        self.assertEqual(self.start("--entry", ident).returncode, 120)
+        self.assertIn("Put it back", self.shown()[-1][-1])
+        self.assertFalse(os.path.exists(self.prefix))
+        old, = glob.glob(self.prefix + "-old-*")
+        os.rename(old, self.prefix)
+        self.start(self.setup)
+        self.assertEqual(self.ident(), ident)
+
+    def test_a_program_that_is_gone(self):
+        ident = self.install()
+        shutil.rmtree(self.prefix + "/drive_c/Quest")
+        self.answer(1)
+        self.assertEqual(self.start("--entry", ident).returncode, 120)
+        self.assertEqual(list(self.there()), ["Quest"])
+        self.answer(0)
+        self.assertEqual(self.start("--entry", ident).returncode, 120)
+        self.assertEqual(self.there(), {})
+        self.assertEqual(self.start("--entry", "../../x").returncode, 120)
+        self.assertEqual(self.start("--uninstall").returncode, 2)
+
+    def test_a_setup_that_leaves_two_programs(self):
+        data = base64.b64encode(b.pe()).decode()
+        self.play(creates={"Two/A.EXE": data, "Two/B.EXE": data})
+        self.start(self.setup)
+        self.play()
+        self.write(self.bin + "/kdialog", DIALOG.replace(
+            "sys.exit", "print(2)\nsys.exit"), 0o755)
+        self.assertEqual(self.start("--entry", self.ident("Two")).returncode,
+                         0)
+        self.assertIn("Which program starts Two?", str(self.shown()[-1]))
+        self.assertEqual(self.calls(".exe")[-1]["words"][-1],
+                         "C:\\Two\\B.EXE")
+        count = len(self.shown())
+        self.start("--entry", self.ident("Two"))
+        self.assertEqual(len(self.shown()), count)
+
+    def test_which_program_and_nobody_to_ask(self):
+        data = base64.b64encode(b.pe()).decode()
+        self.play(creates={"Two/A.EXE": data, "Two/B.EXE": data})
+        self.start(self.setup)
+        self.dialogs("notify-send")
+        ident, count = self.ident("Two"), len(self.calls(".exe"))
+        self.assertEqual(self.start("--entry", ident).returncode, 120)
+        self.assertIn("axp98 --entry " + ident, self.notes()[-1])
+        self.assertEqual(len(self.calls(".exe")), count)
+
+    def test_a_fault_in_the_menu_part_stops_nothing(self):
+        path = self.base + "/lib/axp98/menu/axp98menu/"
+        for name, text in (("winfolder.py", "raise OSError('x')\n"),
+                           ("safe.py", "class Entries:\n    pass\n"),
+                           ("safe.py", "syntax error\n")):
+            self.write(path + name, text)
+            self.play(code=7)
+            self.assertEqual(self.start(self.program()).returncode, 7, name)
+
+    def test_a_test_build_makes_no_entry(self):
+        self.env["AXP98_WINE"] = self.wine
+        self.play(creates=self.installs())
+        self.start(self.setup)
+        self.assertEqual(self.there(), {})
+        self.env["AXP98_MENU"] = "on"
+        self.start(self.setup)
+        self.assertEqual(list(self.there()), ["Quest"])
 
 
 if __name__ == "__main__":

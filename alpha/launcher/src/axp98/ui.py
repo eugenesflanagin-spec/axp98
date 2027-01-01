@@ -141,6 +141,15 @@ def tell(message, error=True, **values):
     print("%s: %s" % (TITLE, value), file=sys.stderr)
 
 
+def note(value):
+    """A line that nobody has to answer or close."""
+    value = plain(value)
+    if visible_terminal() or not (screen() and shutil.which("notify-send")):
+        print("%s: %s" % (TITLE, value), file=sys.stderr)
+    else:
+        _notify(value)
+
+
 def offer(button, message, **values):
     """Show a message with one thing to do. True: the user wants it."""
     value = text(message, **values)

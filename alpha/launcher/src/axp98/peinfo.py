@@ -4,12 +4,13 @@
 
 Written from Microsoft's Portable Executable and Common Object File Format
 Specification. Nothing in the file is trusted: every offset and length is
-checked, and a file that breaks a rule is reported as damaged.
+checked, and a file that breaks a rule is reported as damaged. The file is not
+mapped into memory. When another program cuts it off while it is read, a part
+is missing here, but axp98 does not end.
 """
 
 import errno
 import hashlib
-import mmap
 import os
 import stat
 import struct
@@ -77,8 +78,22 @@ def read(path):
         size = os.fstat(handle.fileno()).st_size
         if not size:
             return File(path, DAMAGED, "an empty file")
-        with mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            return _look(path, data, size)
+        try:
+            return _look(path, Contents(handle.fileno()), size)
+        except Damaged as problem:      # it was whole a moment ago
+            return File(path, DAMAGED, "a program that is not complete: %s" %
+                        problem, size=size)
+
+
+class Contents:
+    """The bytes of a file. Only the parts that are asked for are read."""
+
+    def __init__(self, number):
+        self.number = number
+
+    def __getitem__(self, part):
+        return os.pread(self.number, max(0, part.stop - part.start),
+                        part.start)
 
 
 def sha256(path):
@@ -91,13 +106,14 @@ def sha256(path):
 
 def _get(form, data, offset):
     try:
-        return struct.unpack_from("<" + form, data, offset)
+        return struct.unpack("<" + form, data[offset:offset + struct.calcsize(
+            "<" + form)])
     except struct.error:
         raise Damaged("the file ends too early") from None
 
 
 def _look(path, data, size):
-    if data[:2] != b"MZ":
+    if data[0:2] != b"MZ":
         return File(path, OTHER, "not a Windows program", size=size)
     if size < 0x40:
         return File(path, OTHER, "a DOS program", size=size)
@@ -182,10 +198,10 @@ def _imports(data, sections, address):
         if not name or not thunk:
             return names
         start = _offset(sections, name)
-        end = data.find(b"\0", start, start + 260)
-        if end <= start:
+        text, end, _ = data[start:start + 260].partition(b"\0")
+        if not text or not end:
             raise Damaged("its list of libraries is not valid")
-        text = data[start:end].decode("latin-1").lower()
+        text = text.decode("latin-1").lower()
         if "." not in text:
             text += ".dll"
         if text not in names:

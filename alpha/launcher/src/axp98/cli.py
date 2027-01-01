@@ -11,10 +11,11 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 
-from . import (__version__, drives, libs, passon, peinfo, result, settings,
-               ui)
+from . import (__version__, drives, libs, menu, passon, peinfo, result,
+               settings, ui)
 from .ui import Stop, show
 from .wine import HELPER_FOLDER, Prefix, Wine, graphics
 
@@ -26,7 +27,7 @@ KINDS = {peinfo.WIDE: "alpha64", peinfo.SYSTEM: "system",
          peinfo.LIBRARY: "library", peinfo.DAMAGED: "damaged"}
 # Options that are followed by a value
 WITH_VALUE = {"--cores", "--jit", "--windows", "--display", "--share",
-              "--own-library", "--console", "--debug"}
+              "--own-library", "--console", "--debug", "--entry", "--add"}
 
 
 def parser():
@@ -65,6 +66,12 @@ def parser():
     p.add_argument("--reset-alpha", action="store_true",
                    help="start again with a new Windows folder; the old one "
                    "is kept under another name")
+    p.add_argument("--add", metavar="FILE", help="put a program into the menu "
+                   "of the desktop and do not start it")
+    p.add_argument("--entry", metavar="ID",
+                   help="start the program of this entry in the menu")
+    p.add_argument("--uninstall", action="store_true",
+                   help="with --entry: uninstall that program")
     p.add_argument("--save-report", nargs="?", const="", metavar="FILE",
                    help="save the report about the last error; a file that is "
                    "there already is never replaced")
@@ -132,25 +139,42 @@ def run(options, rest):
     if options.save_report is not None:
         result.Reports(settings.data_folder()).save(options.save_report)
         return 0
+    if options.dry_run and (options.add or options.reset_alpha):
+        parser().error("--dry-run is only for starting a program")
+    entries = menu.load(ourselves(), options.info or options.dry_run)
     if options.reset_alpha:
-        Prefix(Wine()).reset()
+        prefix = Prefix(Wine())
+        old = prefix.marker()
+        prefix.reset()
+        if old and not os.path.isdir(prefix.folder):
+            entries.set_aside(menu.SOURCE)
+            menu.say(entries)
         return 0
+    if options.add:
+        return menu.add(entries, options.add)
+    if options.entry:
+        plan = menu.plan(entries, Prefix(Wine()), options.entry,
+                         options.uninstall)
+        options.program = plan.path
+        return open_file(options, [], entries, plan)
     if options.prepare:
         Prefix(Wine()).prepare()
         return 0
+    if options.uninstall:
+        parser().error("--uninstall needs --entry")
     if options.info and not options.program:
         return show_setup()
     if not options.program:
         parser().print_usage(sys.stderr)
         return USAGE
-    return open_file(options, rest)
+    return open_file(options, rest, entries)
 
 
 def ourselves():
     return os.path.realpath(sys.argv[0])
 
 
-def open_file(options, arguments):
+def open_file(options, arguments, entries, plan=None):
     path = os.path.realpath(options.program)
     name = os.path.basename(options.program.rstrip("/")) or options.program
     if os.path.isdir(path):
@@ -164,11 +188,15 @@ def open_file(options, arguments):
             error, "strerror", None) or error) from None
     if options.info:
         return show_file(info)
-    if info.kind == peinfo.OTHER:
+    if info.kind == peinfo.OTHER and \
+            not menu.is_ours(info, Prefix(None), plan):
+        if plan:
+            raise Stop("entry-other", name=entries.find(plan.ident)["name"],
+                       file=path, what=info.what)
         return passon.pass_on(info, ourselves(), options.dry_run)
-    if info.kind != peinfo.PROGRAM:
+    if info.kind not in (peinfo.PROGRAM, peinfo.OTHER):
         raise Stop(KINDS[info.kind], name=info.name)
-    return Start(options, info, arguments).go()
+    return Start(options, info, arguments, entries, plan).go()
 
 
 def show_file(info):
@@ -206,9 +234,9 @@ def version(wine):
 
 
 class Start:
-    """One start of one Alpha program."""
+    """One start of one program."""
 
-    def __init__(self, options, info, arguments):
+    def __init__(self, options, info, arguments, entries, plan=None):
         self.options, self.info = options, info
         self.arguments = list(arguments)
         self.digest = peinfo.sha256(info.path)
@@ -226,6 +254,9 @@ class Start:
         self.drives = drives.Drives(self.prefix)
         self.in_terminal = self.where()
         self.log = self.output = ""
+        self.plan = plan
+        self.menu = menu.Run(entries, plan, info, self.digest)
+        self.left = False
 
     def where(self):
         """Does a text program write into a terminal, file or pipe that is
@@ -259,13 +290,17 @@ class Start:
         self.prefix.prepare(self.info.name)
         self.check_libraries()
         self.prefix.choose(self.info.name, self.chosen)
-        self.drives.give(self.visible())
+        self.give_drives()
+        self.menu.begin(self.prefix, self.drives.folders)
         try:
             end = self.run(self.command())
+            if not self.left:
+                self.menu.finish()
         finally:
             self.drives.release()
             if self.output:
-                for name in (self.output, self.output + ".drives"):
+                for name in (self.output, self.output + ".drives",
+                             self.output + ".line"):
                     with contextlib.suppress(OSError):
                         os.unlink(name)
         result.add_log(end, self.log)
@@ -289,14 +324,44 @@ class Start:
                 raise Stop("bad-share", folder=folder)
         wide = [os.path.realpath(os.path.expanduser("~")), "/", "/home",
                 "/tmp", "/mnt", "/media"]
-        if self.folder in wide and not ui.offer(
-                "button-start", "wide-folder", name=name, folder=self.folder):
+        for folder in self.own_folders():
+            if folder in wide:
+                self.agree([folder], "wide-folder" if folder == self.folder
+                           else "wide-drive", folder=folder)
+
+    def agree(self, about, message, **values):
+        """Ask before the start. The same question about the same program is
+        not asked again after it was answered with yes."""
+        new = [one for one in about if one not in self.chosen.agreed]
+        if not new:
+            return
+        if not ui.offer("button-start", message, name=self.info.name,
+                        **values):
             raise SystemExit(result.REFUSED)
+        if not self.options.dry_run:
+            settings.remember(self.digest, self.info.name, {"agreed": new})
+
+    def own_folders(self):
+        """The folder of the program. For an entry of a setup that left it on
+        another drive than C:, this is the folder of that drive, and its own
+        one only when it lies somewhere else, behind a link."""
+        base = self.plan.base if self.plan else ""
+        if not base:
+            return [self.folder]
+        inside = (self.folder + "/").startswith(base.rstrip("/") + "/")
+        return [base] if inside else [base, self.folder]
 
     def visible(self):
         """The folders that the program can see."""
-        return [self.folder] + [os.path.realpath(one)
-                                for one in self.chosen.share]
+        return self.own_folders() + [os.path.realpath(one)
+                                     for one in self.chosen.share]
+
+    def give_drives(self):
+        wish = self.plan.letter if self.plan else ""
+        self.drives.give(self.visible(), wish)
+        if wish and self.drives.folders.get(wish) != self.plan.base:
+            ui.note(ui.text("entry-drive", name=self.info.name,
+                            letter=wish.upper()))
 
     def own_libraries(self):
         """The user's own libraries that are on the list: name -> file. Others
@@ -309,14 +374,13 @@ class Start:
 
     def check_libraries(self):
         """Name what is missing before the start, not after it."""
+        if self.info.kind != peinfo.PROGRAM:
+            return                      # not for Alpha: Wine has them all
         found = libs.Search(self.info, self.prefix.windows,
                             self.own_libraries())
-        if found.missing:
-            if not ui.offer("button-start", "missing-libraries",
-                            name=self.info.name,
-                            libraries=", ".join(found.missing),
-                            command=libs.disc_command(self.info)):
-                raise SystemExit(result.REFUSED)
+        self.agree(found.missing, "missing-libraries",
+                   libraries=", ".join(found.missing),
+                   command=libs.disc_command(self.info))
         new = [name for name in found.foreign
                if name not in self.chosen.without]
         if new:
@@ -331,6 +395,8 @@ class Start:
         env = self.prefix.environment(self.chosen.libraries,
                                       self.chosen.without, self.options.debug)
         env.pop(passon.MARK, None)
+        # The name of every window, so that the task bar finds the entry.
+        env["AXP98_APP_ID"] = self.menu.app_id()
         if self.chosen.cores:
             env["AXP98_CPUS"] = str(self.chosen.cores)
         if self.chosen.jit:
@@ -380,13 +446,18 @@ class Start:
             folder = self.drives.path(here)
         except FileNotFoundError:
             folder = ""
+        if self.plan:               # an entry starts where its shortcut says
+            here = self.plan.folder or self.plan.place
+            folder = self.plan.folder or self.drives.path(self.plan.place)
         if not folder:              # the program cannot see that folder
             here, folder = self.folder, self.drives.path(self.folder)
         if len(folder.encode("utf-16-le", "surrogatepass")) > \
                 2 * drives.LONGEST_FOLDER:
-            raise Stop("long-folder", name=self.info.name, folder=here)
+            raise Stop("entry-folder" if self.plan else "long-folder",
+                       name=self.info.name, folder=here)
         if drives.device_name(folder.split("\\")[-1]):
-            raise Stop("device-folder", name=self.info.name, folder=here)
+            raise Stop("entry-folder" if self.plan else "device-folder",
+                       name=self.info.name, folder=here)
         arguments = self.program_arguments()
         temp = os.path.join(self.prefix.windows, "temp")
         os.makedirs(temp, exist_ok=True)
@@ -412,7 +483,18 @@ class Start:
             line += ["/window", ui.text("console-end").replace('"', "'")]
         elif not self.info.console:
             line += ["/desktop"]
-        line += ["--", self.drives.path(self.info.path), *arguments]
+        program = self.drives.path(self.info.path)
+        if self.plan and self.plan.arguments:
+            # The arguments of a shortcut stay as they are, to the last sign.
+            text = ('"%s" %s' % (program, self.plan.arguments)).encode(
+                "utf-16-le", "surrogatepass")
+            if len(text) > 2 * LONGEST_LINE:
+                raise Stop("entry-arguments", name=self.info.name)
+            with open(output + ".line", "wb") as handle:
+                handle.write(text)
+            return line + ["/line", "C:\\windows\\temp\\" +
+                           os.path.basename(output) + ".line"]
+        line += ["--", program, *arguments]
         # Windows has one text for all of this, and a limit for its length.
         text = subprocess.list2cmdline(line[1:])
         if len(text.encode("utf-16-le", "surrogatepass")) > 2 * LONGEST_LINE:
@@ -445,7 +527,9 @@ class Start:
                 output.close()
 
     def wait(self, process):
+        begin = time.monotonic()
         while True:
+            self.menu.tick()
             try:
                 process.wait(0.2)
             except subprocess.TimeoutExpired:
@@ -460,6 +544,7 @@ class Start:
             if process.returncode is not None:
                 # The console window was closed, or the session ends.
                 return result.End(process.returncode & 0xFF, known=False)
+        self.menu.ended(end, time.monotonic() - begin)
         # The program has ended. The helper may still be there: either its
         # console window waits for a key, or a second program goes on.
         if self.info.console and not self.in_terminal:
@@ -472,8 +557,10 @@ class Start:
         return end
 
     def leave_watcher(self, pid):
-        """Keep the drive letter while programs that it started go on."""
+        """Keep the drive letter while programs that it started go on. They
+        may also be the ones that make or remove the shortcuts."""
         waiter = os.pidfd_open(pid)
+        self.left = True
         if os.fork():
             os.close(waiter)
             # The letter stays locked by the copy in the other process.
@@ -482,7 +569,10 @@ class Start:
         null = os.open(os.devnull, os.O_RDWR)
         for number in (0, 1, 2):
             os.dup2(null, number)
-        select.select([waiter], [], [])
+        while not select.select([waiter], [], [], 1)[0]:
+            self.menu.tick()
+        with contextlib.suppress(Exception):
+            self.menu.finish()
         with contextlib.suppress(Exception):
             self.drives.release()
         os._exit(0)

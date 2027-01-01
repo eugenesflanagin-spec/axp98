@@ -76,20 +76,27 @@ class Drives:
                     os.unlink(path)
         return True
 
-    def give(self, folders):
-        """Let the program see these folders."""
+    def give(self, folders, wish=""):
+        """Let the program see these folders. `wish` is the letter that the
+        first one should have, because a shortcut names it."""
         with files.lock(os.path.join(self.base, "lock")):
             table = self._table()
             free = [letter for letter in LETTERS if self._free(letter)]
             for folder in folders:
                 if self.inside(folder):
                     continue
-                self._give(folder, table, free)
+                self._give(folder, table, free, wish)
+                wish = ""
             files.write(os.path.join(self.base, "letters.json"),
                         json.dumps(table, indent=1))
 
-    def _give(self, folder, table, free):
+    def _give(self, folder, table, free, wish):
         known = [letter for letter, place in table.items() if place == folder]
+        if wish and (wish in free or
+                     os.path.realpath(self._link(wish)) == folder):
+            known = [wish]          # another folder can have had it meanwhile
+            for name in [name for name in table if table[name] == folder]:
+                table.pop(name)
         letter = known[0] if known else ""
         if letter and letter not in free and \
                 os.path.realpath(self._link(letter)) != folder:

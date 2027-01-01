@@ -17,6 +17,9 @@
  *   /cpus N        let the program use only N processors
  *   /drives FILE   tell Wine about new drive letters. FILE holds, for each one, the letter and the Linux path of its
  *                  folder, ended by a zero byte. It is deleted after reading.
+ *   /line FILE     take the command line of the program from FILE and not from behind "--". It is UTF-16 without a
+ *                  mark at its begin, and is deleted after reading. Shortcuts and uninstallers have command lines in
+ *                  which every quotation mark counts.
  *   /window TEXT   open a console window; show TEXT at the end, with the code for %s, and wait for a key
  *   /desktop       start Wine's desktop process here and not as a child of the program
  *
@@ -155,6 +158,27 @@ static void announce_drives( const WCHAR *name )
     CloseHandle( manager );
 }
 
+/* The command line in a file, ended by a zero, or NULL. */
+static WCHAR *read_line( const WCHAR *name )
+{
+    DWORD size, done = 0;
+    WCHAR *text = NULL;
+    HANDLE file;
+
+    file = CreateFileW( name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
+    if (file == INVALID_HANDLE_VALUE) return NULL;
+    size = GetFileSize( file, NULL );
+    if (size < 65536 && (text = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, size + sizeof(WCHAR) )) &&
+        (!ReadFile( file, text, size, &done, NULL ) || done != size))
+    {
+        HeapFree( GetProcessHeap(), 0, text );
+        text = NULL;
+    }
+    CloseHandle( file );
+    DeleteFileW( name );
+    return text;
+}
+
 /* The program may have left the console in any state, so everything is opened again. */
 static void wait_for_key( DWORD code )
 {
@@ -252,7 +276,7 @@ static DWORD run( const WCHAR *line )
     BOOL window = FALSE, desktop = FALSE;
     HANDLE port, job;
     const WCHAR *rest;
-    WCHAR *command, *title;
+    WCHAR *command = NULL, *title;
     DWORD code;
 
     next_word( &line, option, MAX_TEXT );  /* our own name */
@@ -267,6 +291,11 @@ static DWORD run( const WCHAR *line )
             next_word( &line, option, MAX_TEXT );
             announce_drives( option );
         }
+        else if (equal( option, L"/line" ))
+        {
+            next_word( &line, option, MAX_TEXT );
+            if (!(command = read_line( option ))) return ERROR_INVALID_PARAMETER;
+        }
         else if (equal( option, L"/cpus" ))
         {
             next_word( &line, option, MAX_TEXT );
@@ -274,14 +303,18 @@ static DWORD run( const WCHAR *line )
         }
         else return ERROR_INVALID_PARAMETER;
     }
+    if (command) line = command;
     while (*line == ' ' || *line == '\t') line++;
     rest = line;
     if (!next_word( &rest, program, MAX_TEXT )) return ERROR_INVALID_PARAMETER;
 
-    /* CreateProcess may write to the command line */
-    for (i = 0; line[i]; i++) ;
-    if (!(command = HeapAlloc( GetProcessHeap(), 0, (i + 1) * sizeof(WCHAR) ))) return ERROR_OUTOFMEMORY;
-    do command[i] = line[i]; while (i--);
+    if (!command)
+    {
+        /* CreateProcess may write to the command line */
+        for (i = 0; line[i]; i++) ;
+        if (!(command = HeapAlloc( GetProcessHeap(), 0, (i + 1) * sizeof(WCHAR) ))) return ERROR_OUTOFMEMORY;
+        do command[i] = line[i]; while (i--);
+    }
 
     SecureZeroMemory( &startup, sizeof(startup) );
     startup.cb = sizeof(startup);
