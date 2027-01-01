@@ -261,6 +261,66 @@ static void test_processes( const char *arg )
     check( own == 1 && !empty, "Toolhelp: %d threads, own thread %d times, %d without a number", threads, own, empty );
 }
 
+/* The part of a process record that is the same in all versions. */
+struct process
+{
+    DWORD     next, threads;
+    DWORD     unknown[6];
+    LONGLONG  create_time, user_time, kernel_time;
+    WORD      name_length, name_size;
+    DWORD     name, priority, id;
+};
+
+static LONGLONG time_of_all( struct process *info )
+{
+    LONGLONG sum = 0;
+
+    for (;;)
+    {
+        sum += info->kernel_time + info->user_time;
+        if (!info->next) return sum;
+        info = (struct process *)((char *)info + info->next);
+    }
+}
+
+/* On NT the idle process is the first one. It has the number 0 and gets the time that no other process uses, so the times
+ * of all processes together grow as fast as the clock. Old programs divide by the difference of two lists. */
+static void test_idle( const char *arg )
+{
+    static BYTE buffer[2][0x80000];
+    struct process *first = (struct process *)buffer[0];
+    LONGLONG used, smallest = 0x7fffffffffffffff;
+    int i, old = arg && !strcmp( arg, "old" );
+    ULONG size = 0, exact = 0;
+    NTSTATUS status;
+
+    for (i = 0; i < 20; i++)
+    {
+        NtQuerySystemInformation( SystemProcessInformation, buffer[0], sizeof(buffer[0]), NULL );
+        Sleep( 10 );
+        NtQuerySystemInformation( SystemProcessInformation, buffer[1], sizeof(buffer[1]), NULL );
+        used = time_of_all( (struct process *)buffer[1] ) - time_of_all( first );
+        if (used < smallest) smallest = used;
+    }
+    if (!old)
+    {
+        check( first->id != 0, "a program for newer versions sees no idle process" );
+        return;
+    }
+    check( !first->id && first->next, "the first process has number %lu", first->id );
+    check( !first->name_length && !first->name, "it has no name" );
+    check( first->threads == 1, "it has %lu threads", first->threads );
+    check( smallest >= 90000, "in 10 ms all processes together use at least %ld units of 100 ns", (long)smallest );
+
+    status = NtQuerySystemInformation( SystemProcessInformation, buffer[1], sizeof(buffer[1]), &exact );
+    check( !status && exact > 200, "the list has %lu bytes", exact );
+    memset( buffer[1], 0x55, sizeof(buffer[1]) );
+    status = NtQuerySystemInformation( SystemProcessInformation, buffer[1], 200, &size );
+    check( status == STATUS_INFO_LENGTH_MISMATCH && size >= exact, "only room for the first one: status %lx, size %lu", status, size );
+    for (i = 200; i < sizeof(buffer[1]) && buffer[1][i] == 0x55; i++) ;
+    check( i == sizeof(buffer[1]), "nothing is written behind the buffer" );
+}
+
 /* NT 3.1 knows only the first three fields: size now, largest size, number of page faults. */
 static void test_cache( const char *arg )
 {
@@ -607,6 +667,7 @@ static const struct
     { "font", test_font },
     { "strupr", test_strupr },
     { "processes", test_processes },
+    { "idle", test_idle },
     { "cache", test_cache },
     { "jobs", test_jobs },
     { "beep", test_beep },

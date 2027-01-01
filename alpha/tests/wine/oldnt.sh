@@ -45,6 +45,9 @@ t oldnt40.exe processes old
 t oldntapp.exe processes new
 t oldnt50.exe processes new
 t oldnt.exe processes new
+t oldnt31.exe idle old
+t oldnt40.exe idle old
+t oldnt.exe idle new
 t oldnt.exe cache
 t oldnt.exe jobs
 t oldnt.exe beep

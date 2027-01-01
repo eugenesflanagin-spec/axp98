@@ -136,10 +136,11 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | N17-registry-keys | 2 | two registry keys that old programs open |
 | N18-dependencies | 2 | what a service depends on |
 | N19-ime-functions | 1 | five functions of `imm32` that were only stubs |
+| N20-idle-process | 1 | the idle process in the list of processes that old programs get |
 
 A file can be in more than one patch.
 
-**N01 to N19** were made after a test with 430 old programs and libraries for Alpha, from Windows NT 3.1 to 4.0. Only N01, N02, N03 and a part of N05 are about Alpha. The others correct faults that i386 programs have in Wine 12.0-rc3, too. Each of them has a check in [`oldnt.sh`](../tests/wine/oldnt.sh) that failed before.
+**N01 to N20** were made after a test with 430 old programs and libraries for Alpha, from Windows NT 3.1 to 4.0. Only N01, N02, N03 and a part of N05 are about Alpha. The others correct faults that i386 programs have in Wine 12.0-rc3, too. Each of them has a check in [`oldnt.sh`](../tests/wine/oldnt.sh) that failed before.
 
 **R1 is special.** Most of the rules that it follows are in no public document. They were first found by reading the machine code of Windows and of old programs, and the code was then written again. [How the Alpha rules were found](../../docs/how-the-alpha-rules-were-found.md) tells the whole story and says what is not proven.
 
@@ -153,7 +154,7 @@ A file can be in more than one patch.
 - A program that calls the memory functions of the Alpha compiler with a negative length can overwrite its own memory. Correct programs do not do that.
 - Old programs for administrators can do less than on Windows NT. Wine has no functions, or only empty ones, for user groups, for shares and open files of a server, for performance counters of other programs, and for SNMP. Services run with the rights of the user and not with those of the system.
 - A service of an Alpha program that was made with an older version of this Wine is still looked for in the folder for i386 programs. Remove it and make it again.
-- In old programs, the list of processes and the record of the file cache have the right form, but not all numbers in them are real. The numbers of the file cache are always 0.
+- In old programs, the list of processes and the record of the file cache have the right form, but not all numbers in them are real. The numbers of the file cache are always 0. The idle process has one thread, also on a PC with many processors. Its time is all the time that no program of this Windows has used, so it also holds what your Linux programs use.
 - No test has run on a real Alpha computer.
 
 ## Licence, and a request

@@ -18,7 +18,7 @@
   - a service of an Alpha program starts. Before, it was looked for in the folder for i386 programs, and an i386 service with the same name ran instead. A service that was made before must be made again;
   - fonts inside Alpha programs work. Some programs keep the pictures of their buttons there;
   - `_strupr` makes capital letters again, so commands in small letters are understood;
-  - old programs that show processes and threads get the list as Windows NT 4 had it;
+  - old programs that show processes and threads get the list as Windows NT 4 had it, with the idle process at the top. Without it, a process monitor of NT 3.1 divided by zero;
   - a program that asks for planned jobs is no longer ended when the service for them does not run;
   - `Beep` returns when the tone is over. Old programs use it as a clock;
   - tool bars of programs for Windows NT 3.1 are complete;
