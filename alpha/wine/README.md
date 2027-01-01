@@ -139,6 +139,8 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 
 A file can be in more than one patch.
 
+**N01 to N19** were made after a test with 430 old programs and libraries for Alpha, from Windows NT 3.1 to 4.0. Only N01, N02, N03 and a part of N05 are about Alpha. The others correct faults that i386 programs have in Wine 12.0-rc3, too. Each of them has a check in [`oldnt.sh`](../tests/wine/oldnt.sh) that failed before.
+
 **R1 is special.** Most of the rules that it follows are in no public document. They were first found by reading the machine code of Windows and of old programs, and the code was then written again. [How the Alpha rules were found](../../docs/how-the-alpha-rules-were-found.md) tells the whole story and says what is not proven.
 
 ## What does not work
@@ -149,6 +151,9 @@ A file can be in more than one patch.
 - Not tested: a real sound device, printing, 3D graphics, drawing with a real graphics card, game controllers, installers, programs that use the network. In a closed box, the sound recorder of Windows NT 4 played a tone that arrived at a silent sound server.
 - Two kinds of calls between programs are probably wrong and were not tested with old programs: asynchronous remote procedure calls (`NdrAsyncClientCall`), and calls of COM objects in another program with numbers of the type `float` as arguments.
 - A program that calls the memory functions of the Alpha compiler with a negative length can overwrite its own memory. Correct programs do not do that.
+- Old programs for administrators can do less than on Windows NT. Wine has no functions, or only empty ones, for user groups, for shares and open files of a server, for performance counters of other programs, and for SNMP. Services run with the rights of the user and not with those of the system.
+- A service of an Alpha program that was made with an older version of this Wine is still looked for in the folder for i386 programs. Remove it and make it again.
+- In old programs, the list of processes and the record of the file cache have the right form, but not all numbers in them are real. The numbers of the file cache are always 0.
 - No test has run on a real Alpha computer.
 
 ## Licence, and a request
