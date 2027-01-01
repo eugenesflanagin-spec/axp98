@@ -61,7 +61,7 @@ To look without starting anything:
 
 DOS knows only short names: up to 8 Latin letters or digits, and perhaps a dot and up to 3 more, such as `GAME.EXE`. Some other signs work too, but no blank and no `=`. When you start a program in a folder, its file and the folders between the one that you opened and the program need such a name. DOSBox-X does not find the others, so pc98run says so and starts nothing. Give the file another name. The opened folder itself, disk images and titles may have any name.
 
-DOSBox-X can also know long names. If you write `dos.lfn = true` and `dos.ver = 7.1` under `[dosbox-x]` in the [profile](#settings) of the title, pc98run does not check the name.
+DOSBox-X can also know long names, with `dos.lfn = true` and `dos.ver = 7.1`. If the [profile](#settings) of the title already has these lines under `[dosbox-x]`, pc98run does not check the names. A title has a profile only after it was started once, so this helps when another program in the same folder has a short name.
 
 ### Your titles in the menu
 
