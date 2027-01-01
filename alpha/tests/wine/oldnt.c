@@ -306,6 +306,44 @@ static void test_beep( const char *arg )
     check( time >= 280, "Beep returns when its tone of 300 ms is over: %lu ms", time );
 }
 
+/* A program says how large its records are: 16 bytes in NT 3.1, which had no texts, and 20 later. */
+static void test_toolbar( const char *arg )
+{
+    static const DWORD sizes[] = { 16, 20, 24 };
+    HWND parent, toolbar;
+    BYTE records[3 * 24], *record;
+    TBBUTTON button;
+    int i, k, right;
+
+    InitCommonControls();
+    parent = CreateWindowA( "STATIC", "x", WS_OVERLAPPEDWINDOW, 0, 0, 400, 100, 0, 0, 0, 0 );
+    for (k = 0; k < 3; k++)
+    {
+        toolbar = CreateWindowA( TOOLBARCLASSNAMEA, "", WS_CHILD, 0, 0, 300, 30, parent, 0, 0, 0 );
+        memset( records, 0xee, sizeof(records) );
+        for (i = 0; i < 3; i++)
+        {
+            record = records + i * sizes[k];
+            ((DWORD *)record)[0] = i;           /* picture, command, state and style, data, text */
+            ((DWORD *)record)[1] = 101 + i;
+            ((DWORD *)record)[2] = TBSTATE_ENABLED;
+            ((DWORD *)record)[3] = 7 * i;
+            if (sizes[k] > 16) ((DWORD *)record)[4] = -1;
+        }
+        SendMessageA( toolbar, TB_BUTTONSTRUCTSIZE, sizes[k], 0 );
+        SendMessageA( toolbar, TB_ADDBUTTONSA, 3, (LPARAM)records );
+        for (i = right = 0; i < 3; i++)
+        {
+            memset( &button, 0, sizeof(button) );
+            SendMessageA( toolbar, TB_GETBUTTON, i, (LPARAM)&button );
+            if (button.iBitmap == i && button.idCommand == 101 + i && button.fsState == TBSTATE_ENABLED && button.dwData == 7 * i) right++;
+        }
+        check( right == 3, "toolbar with records of %lu bytes: %d of 3 buttons are right", sizes[k], right );
+        DestroyWindow( toolbar );
+    }
+    DestroyWindow( parent );
+}
+
 static const struct
 {
     const char *name;
@@ -320,6 +358,7 @@ static const struct
     { "cache", test_cache },
     { "jobs", test_jobs },
     { "beep", test_beep },
+    { "toolbar", test_toolbar },
 };
 
 int main( int argc, char *argv[] )
