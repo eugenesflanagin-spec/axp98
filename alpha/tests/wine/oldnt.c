@@ -273,6 +273,30 @@ static void test_cache( const char *arg )
     check( status == STATUS_INFO_LENGTH_MISMATCH, "a record of 8 bytes is refused: %lx", status );
 }
 
+/* The call goes to the service "Schedule". When it does not run, NT returns an error, and the program goes on. */
+static void test_jobs( const char *arg )
+{
+    DWORD (WINAPI *list)(const WCHAR *,BYTE **,DWORD,DWORD *,DWORD *,DWORD *) = function( "netapi32.dll", "NetScheduleJobEnum" );
+    DWORD (WINAPI *info)(const WCHAR *,DWORD,BYTE **) = function( "netapi32.dll", "NetScheduleJobGetInfo" );
+    DWORD (WINAPI *del)(const WCHAR *,DWORD,DWORD) = function( "netapi32.dll", "NetScheduleJobDel" );
+    BYTE *buffer = NULL;
+    DWORD count = 0, total = 0, resume = 0, ret[3], code = 0;
+
+    __TRY
+    {
+        ret[0] = list( NULL, &buffer, 0xffffffff, &count, &total, &resume );
+        ret[1] = info( NULL, 1, &buffer );
+        ret[2] = del( NULL, 1, 1 );
+    }
+    __EXCEPT_ALL
+    {
+        code = GetExceptionCode();
+    }
+    __ENDTRY
+    if (code) check( 0, "list of jobs without the scheduler: exception %lx", code );
+    else check( ret[0] && ret[1] && ret[2], "list of jobs without the scheduler: errors %lu, %lu, %lu", ret[0], ret[1], ret[2] );
+}
+
 static const struct
 {
     const char *name;
@@ -285,6 +309,7 @@ static const struct
     { "strupr", test_strupr },
     { "processes", test_processes },
     { "cache", test_cache },
+    { "jobs", test_jobs },
 };
 
 int main( int argc, char *argv[] )
