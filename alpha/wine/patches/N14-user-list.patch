@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] netapi32: Go on with the list of users where the last part ended.
+
+Not specific to Alpha.
+---
+ dlls/netapi32/netapi32.c | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/netapi32/netapi32.c b/dlls/netapi32/netapi32.c
+index 74e4ea1..a118a46 100644
+--- a/dlls/netapi32/netapi32.c
++++ b/dlls/netapi32/netapi32.c
+@@ -1739,6 +1739,12 @@ NetQueryDisplayInformation(
+         int records = 3;
+ 
+         FIXME("Level %ld partially implemented\n", Level);
++        if (Index >= records)  /* nothing comes behind the last record */
++        {
++            *ReturnedEntryCount = 0;
++            *SortedBuffer = NULL;
++            return NERR_Success;
++        }
+         *ReturnedEntryCount = records;
+         comment_sz = 1;
+         full_name_sz = 1;
+@@ -1783,15 +1789,24 @@ NetQueryDisplayInformation(
+             UF_SCRIPT | UF_NORMAL_ACCOUNT | UF_DONT_EXPIRE_PASSWD;
+         inf->usri1_full_name[0] = 0;
+         inf->usri1_user_id = 0;
+-        inf->usri1_next_index = 0;
++        inf->usri1_next_index = 1;
+ 
+         inf++;
+         ACCESS_CopyDisplayUser(admin, &str, inf);
++        inf->usri1_next_index = 2;
+         NetApiBufferFree(admin);
+ 
+         inf++;
+         ACCESS_CopyDisplayUser(guest, &str, inf);
++        inf->usri1_next_index = 3;
+         NetApiBufferFree(guest);
++
++        if (Index)  /* the caller has the first records already */
++        {
++            inf = *SortedBuffer;
++            *ReturnedEntryCount = records - Index;
++            memmove(inf, inf + Index, *ReturnedEntryCount * sizeof(*inf));
++        }
+         break;
+     }
+ 
+-- 
+2.55.0
+

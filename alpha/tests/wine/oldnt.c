@@ -455,6 +455,25 @@ static void test_services( const char *arg )
     CloseServiceHandle( manager );
 }
 
+typedef struct { WCHAR *name, *comment; DWORD flags; WCHAR *full_name; DWORD id, next; } DISPLAY_USER;
+
+static void test_users( const char *arg )
+{
+    DWORD (WINAPI *query)(const WCHAR *,DWORD,DWORD,DWORD,DWORD,DWORD *,void **) = function( "netapi32.dll", "NetQueryDisplayInformation" );
+    DWORD index = 0, count, total = 0, calls = 0;
+    DISPLAY_USER *users;
+
+    do
+    {
+        count = 0;
+        users = NULL;
+        query( NULL, 1, index, 1000, 0xffff, &count, (void **)&users );
+        if (count && users) index = users[count - 1].next;
+        total += count;
+    } while (count && ++calls < 10);
+    check( total && calls == 1, "list of users, asked again behind the last one: %lu users in %lu parts", total, calls );
+}
+
 static const struct
 {
     const char *name;
@@ -475,6 +494,7 @@ static const struct
     { "netstatus", test_netstatus },
     { "placement", test_placement },
     { "services", test_services },
+    { "users", test_users },
 };
 
 int main( int argc, char *argv[] )
