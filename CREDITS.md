@@ -91,8 +91,13 @@ The patches W1 to W6 in `alpha/wine/patches/` change these files of **[Wine](htt
 | `dlls/winnls.dll16/winnls.c` | 2001 Andreas Mohr |
 | `dlls/krnl386.exe16/int21.c` | 1993, 1994 Erik Bos; 1996 Alexandre Julliard; 1997 Andreas Mohr; 1998 Uwe Bonnes; 1998, 1999 Ove Kaaven; 2003 Thomas Mertes |
 | `dlls/msvfw32/drawdib.c` | 2000 Bradley Baetz |
+| `dlls/msvideo.dll16/msvideo16.c` | 1998 Marcus Meissner; 2000 Bradley Baetz |
 | `dlls/wow64cpu/cpu.c` | 2021 Alexandre Julliard |
 | `dlls/win32u/cursoricon.c` | 1995 Alexandre Julliard; 1996 Martin Von Loewis; 1997 Alex Korobka; 1998 Turchanov Sergey; 2007 Henri Verbeet; 2009 Vincent Povirk for CodeWeavers; 2016 Dmitry Timoshkov |
+| `dlls/win32u/sysparams.c` | 1994 Alexandre Julliard; 2019 Zhiyi Zhang for CodeWeavers; 2021 Jacek Caban for CodeWeavers |
+| `dlls/win32u/ntuser_private.h` | 1993 Alexandre Julliard; 2022 Jacek Caban |
+
+Three lists of Wine without copyright lines are changed too: `include/Makefile.in`, `dlls/winnls.dll16/winnls.dll16.spec` and `dlls/msvideo.dll16/msvideo.dll16.spec`.
 
 Public documents of Microsoft, used for facts. No text was copied:
 

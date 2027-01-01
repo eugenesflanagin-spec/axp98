@@ -6,10 +6,12 @@ Subject: [PATCH] msvfw32: DrawDibChangePalette changes the colours of a
 
 Only with AXP98_PC98=1. DDF_ANIMATE, DrawDibRealize and DrawDibDraw follow Microsoft's page "Animating a Palette". With
 DDF_SAME_HDC, DrawDibDraw also draws to the DC that it gets, because the first one may be gone. DrawDibBegin accepts a DC that
-is gone already.
+is gone already. Programs for Windows 3.1 get the function too, in msvideo.dll16.
 ---
- dlls/msvfw32/drawdib.c | 112 +++++++++++++++++++++++++++++++++++++----
- 1 file changed, 103 insertions(+), 9 deletions(-)
+ dlls/msvfw32/drawdib.c                | 112 +++++++++++++++++++++++---
+ dlls/msvideo.dll16/msvideo.dll16.spec |   2 +-
+ dlls/msvideo.dll16/msvideo16.c        |  12 +++
+ 3 files changed, 116 insertions(+), 10 deletions(-)
 
 diff --git a/dlls/msvfw32/drawdib.c b/dlls/msvfw32/drawdib.c
 index 0acb1c3..f74399f 100644
@@ -236,3 +238,53 @@ index 0acb1c3..f74399f 100644
      if (!whdd->hpal)
          whdd->hpal = CreateHalftonePalette(hdc);
  
+diff --git a/dlls/msvideo.dll16/msvideo.dll16.spec b/dlls/msvideo.dll16/msvideo.dll16.spec
+index 02e2c95..e92244b 100644
+--- a/dlls/msvideo.dll16/msvideo.dll16.spec
++++ b/dlls/msvideo.dll16/msvideo.dll16.spec
+@@ -32,7 +32,7 @@
+ 106 pascal -ret16 DrawDibDraw(word word s_word s_word s_word s_word ptr ptr s_word s_word s_word s_word word) DrawDibDraw16
+ 108 pascal -ret16 DrawDibGetPalette(word) DrawDibGetPalette16
+ 110 pascal -ret16 DrawDibSetPalette(word word) DrawDibSetPalette16
+-111 stub DRAWDIBCHANGEPALETTE
++111 pascal -ret16 DRAWDIBCHANGEPALETTE(word s_word s_word ptr) DrawDibChangePalette16
+ 112 pascal -ret16 DrawDibRealize(word word word) DrawDibRealize16
+ 113 stub DRAWDIBTIME
+ 114 pascal -ret16 DrawDibProfileDisplay(ptr) DrawDibProfileDisplay16
+diff --git a/dlls/msvideo.dll16/msvideo16.c b/dlls/msvideo.dll16/msvideo16.c
+index 4883fa6..e6d2635 100644
+--- a/dlls/msvideo.dll16/msvideo16.c
++++ b/dlls/msvideo.dll16/msvideo16.c
+@@ -34,6 +34,7 @@
+ #include "wownt32.h"
+ #include "vfw16.h"
+ #include "wine/debug.h"
++#include "wine/pc98.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(msvideo);
+ 
+@@ -49,6 +50,8 @@ WINE_DEFAULT_DEBUG_CHANNEL(msvideo);
+ #define HDRAWDIB_16(h32)	(LOWORD(h32))
+ #define HIC_16(h32)		(LOWORD(h32))
+ 
++void __cdecl __wine_spec_unimplemented_stub( const char *module, const char *function );
++
+ /***********************************************************************
+  *		DrawDibOpen		[MSVIDEO.102]
+  */
+@@ -112,6 +115,15 @@ BOOL16 VFWAPI DrawDibSetPalette16(HDRAWDIB16 hdd, HPALETTE16 hpal)
+     return DrawDibSetPalette(HDRAWDIB_32(hdd), HPALETTE_32(hpal));
+ }
+ 
++/***********************************************************************
++ *              DrawDibChangePalette    [MSVIDEO.111]
++ */
++BOOL16 VFWAPI DrawDibChangePalette16(HDRAWDIB16 hdd, INT16 start, INT16 count, LPPALETTEENTRY entries)
++{
++    if (!is_pc98_mode()) __wine_spec_unimplemented_stub( "msvideo.dll16", "DRAWDIBCHANGEPALETTE" );
++    return DrawDibChangePalette(HDRAWDIB_32(hdd), start, count, entries);
++}
++
+ /***********************************************************************
+  *              DrawDibRealize          [MSVIDEO.112]
+  */

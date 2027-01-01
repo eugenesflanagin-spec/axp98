@@ -49,11 +49,11 @@ How to build this Wine, make a prefix and run the tests is in [`alpha/tests/wine
 | R1-compiler-rules | 25 | functions that programs from Microsoft's Alpha compiler call |
 | L1-axp98-cpus | 1 | `AXP98_CPUS`: how many processors a program sees |
 | L2-axp98-own-dlls | 2 | `AXP98_OWN_DLLS`: a folder with libraries for one program |
-| W1-pc98-switch | 1 | `AXP98_PC98=1`: turns W2 to W6 on, see below |
+| W1-pc98-switch | 2 | `AXP98_PC98=1`: turns W2 to W6 on, see below |
 | W2-winnls | 2 | programs for Windows 3.1 that ask for a Japanese input method |
 | W3-disk-label | 1 | looking for the name of a disk |
-| W4-drawdib-colours | 1 | pictures that change their colours |
-| W5-program-end | 1 | a small program that starts another one and ends |
+| W4-drawdib-colours | 3 | pictures that change their colours |
+| W5-program-end | 3 | a small program that starts another one and ends |
 | W6-wow64-selectors | 1 | programs for Windows 3.1 that crashed at random |
 
 A file can be in more than one patch.

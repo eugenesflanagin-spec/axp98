@@ -6,16 +6,29 @@ Subject: [PATCH] wine/pc98.h: AXP98_PC98=1 turns the changes for Windows
 
 Without it, Wine does the same as without these changes.
 ---
- include/wine/pc98.h | 43 +++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 43 insertions(+)
+ include/Makefile.in |  1 +
+ include/wine/pc98.h | 50 +++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 51 insertions(+)
  create mode 100644 include/wine/pc98.h
 
+diff --git a/include/Makefile.in b/include/Makefile.in
+index 0f4d267..98196ee 100644
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -1142,6 +1142,7 @@ SOURCES = \
+ 	wine/nsi.h \
+ 	wine/opengl_driver.h \
+ 	wine/orpc.idl \
++	wine/pc98.h \
+ 	wine/plugplay.idl \
+ 	wine/rbtree.h \
+ 	wine/schrpc.idl \
 diff --git a/include/wine/pc98.h b/include/wine/pc98.h
 new file mode 100644
-index 0000000..ef98f7a
+index 0000000..0863be0
 --- /dev/null
 +++ b/include/wine/pc98.h
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,50 @@
 +/*
 + * axp98: the switch for the changes for Windows programs of the PC-98
 + *
@@ -39,7 +52,8 @@ index 0000000..ef98f7a
 +#ifndef __WINE_WINE_PC98_H
 +#define __WINE_WINE_PC98_H
 +
-+/* TRUE when the program was started with AXP98_PC98=1. Without it, Wine must behave as if the changes were not there. */
++/* TRUE when the program was started with AXP98_PC98=1. Without it, Wine must behave as if the changes were not there.
++ * Every part looks at the Windows variables of the process, so a program that another one starts gets what that one passes on. */
 +static inline BOOL is_pc98_mode(void)
 +{
 +    static int mode;  /* 0 = not looked up yet, 1 = off, 2 = on */
@@ -47,11 +61,17 @@ index 0000000..ef98f7a
 +    if (!mode)
 +    {
 +#ifdef WINE_UNIX_LIB
-+        const char *value = getenv( "AXP98_PC98" );
-+        mode = value && value[0] == '1' && !value[1] ? 2 : 1;
++        static const WCHAR nameW[] = {'A','X','P','9','8','_','P','C','9','8','='};
++        const WCHAR *env = NtCurrentTeb()->Peb->ProcessParameters->Environment;
++
++        while (env && *env && wcsnicmp( env, nameW, ARRAY_SIZE(nameW) )) env += wcslen( env ) + 1;
++        mode = env && *env && env[ARRAY_SIZE(nameW)] == '1' && !env[ARRAY_SIZE(nameW) + 1] ? 2 : 1;
 +#else
 +        char value[4];
-+        DWORD len = GetEnvironmentVariableA( "AXP98_PC98", value, sizeof(value) );
++        DWORD len, error = GetLastError();
++
++        len = GetEnvironmentVariableA( "AXP98_PC98", value, sizeof(value) );
++        SetLastError( error );  /* the program must not see that we have looked */
 +        mode = len == 1 && value[0] == '1' ? 2 : 1;
 +#endif
 +    }

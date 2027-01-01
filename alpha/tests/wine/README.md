@@ -66,6 +66,9 @@ In the box the folders are called `/work`, `/inst` and `/orig`; the repository i
 
 ## Build
 
+Have you changed the patches? Then run `alpha/tests/wine/patches.sh` first. In a second and without the source of Wine, it
+finds two mistakes: a patch that is missing in the list `series`, and a new file that no `Makefile.in` names.
+
     alpha/tests/wine/wbox.sh configure-wine.sh
     alpha/tests/wine/wbox.sh make -C /work/build-wine -k -j2
     alpha/tests/wine/wbox.sh /axp98/alpha/wow64axp/build.sh /work/src /work/build-wine \
