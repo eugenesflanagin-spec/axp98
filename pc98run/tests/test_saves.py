@@ -585,6 +585,29 @@ class OwnDisks(Played):
         self.assertPrivate(own[0])
         self.assertEqual(self.own(title), backup)
 
+    def test_the_setting_for_all_titles_and_add(self):
+        """Nothing is started, so the setting does not write the list."""
+        own = self.set("play", "12")
+        title = self.begin(own)
+        backup = self.copied(own, "backup")
+        self.file("../config/pc98run/settings.ini",
+                  b"[run]\nsaves = original\n")
+        for words in backup, own, ["--no-siblings", own[0]]:
+            with self.subTest(words):
+                self.unasked("--add", *words)
+                self.assertEqual(self.own(title), own)
+        self.assertEntry(title, own)
+        self.unasked("--add", "--saves", "original", *backup)
+        self.assertEqual(self.own(title), backup)
+        # A new title has no list yet. Its entry is a start like any other.
+        disk = self.file("new/other.hdm", floppy("other", True))
+        said = self.unasked("--add", disk)
+        self.assertNotIn("private copy", said)
+        title = self.title(disk)
+        self.assertEqual(self.own(title), [])
+        self.assertEntry(title, [disk])
+        self.assertEqual(self.own(title), [disk])
+
     def test_a_profile_that_was_written_by_hand(self):
         """It does not say which disks are meant."""
         own = self.set("play", "12")

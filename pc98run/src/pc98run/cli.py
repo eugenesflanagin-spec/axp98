@@ -769,16 +769,15 @@ class Run:
 
     def may_change_originals(self):
         """`saves = original` in the profile of a title means the files in
-        its list `own`. Only the user puts files there, all of one start:
-        with --saves original, or with a Yes in have_moved()."""
+        its list `own`. Only the user puts files there, all of one start, by
+        --saves original or a Yes in have_moved(). Its entry does not."""
         title, files = self.manifest, [
             report.path for report in self.title.reports]
         other = [path for path in files if not title.owns(path)]
-        if self.options.entry and not other:
-            return True                  # they come from this list
-        if profiles.wants_originals(self.options) or self.have_moved():
+        if (other or not self.options.entry) and profiles.wants_originals(
+                self.options) or self.have_moved():
             title.data["own"] = files
-        elif other:
+        elif other and (title.own or self.profile.get("saves") == "original"):
             self.notes.append((
                 "%s is not one of the disks that this title saves into: %s. "
                 "So" % (other[0], _first(title.own)) if title.own else

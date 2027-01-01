@@ -178,8 +178,9 @@ def common():
 
 
 def wants_originals(options):
-    """Is --saves original chosen, for this start or for all titles?"""
-    return "original" in (options.saves, common().get("saves"))
+    """Is --saves original chosen, now or for all titles that are started?"""
+    return options.saves == "original" or \
+        not options.add and common().get("saves") == "original"
 
 
 def _parser():
