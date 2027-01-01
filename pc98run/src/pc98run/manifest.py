@@ -272,12 +272,10 @@ class Manifest:
         opened = [line for _, line in pairs]
         gone = [line for line in self.disks if own_place(line) and
                 not os.path.isfile(own_place(line))]
-        moved = [line for line in opened if line in gone]
-        # One that the title has not changed is like every copy of it. Alone
-        # it does not show that the whole set was moved.
-        return not moved or all(line in opened for line in gone) or any(
-            line["in_place_sha256"] != line["sectors_sha256"]
-            for line in moved)
+        # When some of them were moved, all of them were. A part of the set
+        # may belong to an older copy, whose other disks are not the same.
+        return all(line in opened for line in gone) or not any(
+            line in gone for line in opened)
 
     def choose_for(self, disks):
         """Remember that this title was chosen for exactly these disks."""

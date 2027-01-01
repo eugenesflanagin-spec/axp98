@@ -601,6 +601,35 @@ class SecondCopies(Played):
         self.assertInPlace(own, "--entry", entry)
         self.assertEqual(read(archive), before)
 
+    def test_the_drive_is_away_and_the_backup_is_old(self):
+        """The title changed the game disk once, and since the backup was made
+        it has saved into the user disk only. Or the backup has none."""
+        for is_part in False, True:
+            with self.subTest(is_part=is_part):
+                own = self.game("play", b.fat_floppy({"A": b"s" * 3000}))
+                self.assertInPlace(own, "--saves", "original", "--remember",
+                                   own[0])
+                entry = self.entry_of(self.title(own[0]))
+                with open(own[0], "r+b") as out:
+                    out.seek(PLACE)
+                    out.write(b"a list of scores")
+                self.assertInPlace(own, own[0])
+                shutil.copytree(self.games + "/play", self.games + "/backup")
+                self.assertInPlace(own, own[0])
+                backup = [path.replace("/play/", "/backup/") for path in own]
+                if is_part:
+                    os.remove(backup.pop())
+                before = [read(path) for path in backup]
+                os.rename(self.games + "/play", self.base + "/away")
+                for _ in range(2):
+                    self.assertPrivate(backup[0])
+                    self.assertIn("may be another copy of", self.said)
+                os.rename(self.base + "/away", self.games + "/play")
+                self.assertInPlace(own, own[0])
+                self.assertInPlace(own, "--entry", entry)
+                self.assertEqual([read(path) for path in backup], before)
+                self.forget("games/backup")
+
     def test_the_drive_is_away_and_the_backup_is_new(self):
         """The backup holds all saves, so it could be the moved disks. While
         nothing is saved into it, the title stays with its own disks."""
