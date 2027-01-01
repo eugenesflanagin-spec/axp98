@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# axp98 is Copyright (C) 2026 by Eugene Flanagin. Drawn for this project.
+# A DOS program: a letter and its colour, then 32 rows of 32 points. A dot is empty.
+K #1a1a22
+B #10204a
+G #b9b2a2
+W #f4f1e8
+S #8c877a
+M #d8d2c4
+Y #f2e05a
+P #e86aa8
+T #4fd0e8
+................................
+................................
+................................
+................................
+..KKKKKKKKKKKKKKKKKKKKKKKKKKKK..
+..KMMMMMMMMMMMMMMMMMMMMMMMMMMK..
+..KMMMMMMMMMMMMMMMMMMMMMMMMMMK..
+..KMMBBBBBBBBBBBBBBBBBBBBBBMMK..
+..KMMBBBBBBBBBBBBBBBBBBBBBBMMK..
+..KMMBBBWWBBBBWBBBBBBBBBBBBMMK..
+..KMMBBWBBWBWBBWBBBBBBBBBBBMMK..
+..KMMBBWWWWBBBBBWBBBBBBBBBBMMK..
+..KMMBBWBBWBWBBWBBBBBBBBBBBMMK..
+..KMMBBWBBWBBBWBBBBBYYYYBBBMMK..
+..KMMBBBBBBBBBBBBBBBBBBBBBBMMK..
+..KMMBBBBBBBBBBBBBBBBBBBBBBMMK..
+..KMMBBTTTTTTTTTTTTBBBBBBBBMMK..
+..KMMBBBBBBBBBBBBBBBBBBBBBBMMK..
+..KMMBBPPPPPPPPPBBBBBBBBBBBMMK..
+..KMMBBBBBBBBBBBBBBBBBBBBBBMMK..
+..KMMBBBBBBBBBBBBBBBBBBBBBBMMK..
+..KMMMMMMMMMMMMMMMMMMMMMMMMMMK..
+..KMMMMMMMMMMMMMMMMMMMMMMMMMMK..
+..KKKKKKKKKKKKKKKKKKKKKKKKKKKK..
+............KSSSSSSK............
+............KSSSSSSK............
+........KGGGGGGGGGGGGGGK........
+........KKKKKKKKKKKKKKKK........
+................................
+................................
+................................
+................................
