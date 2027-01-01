@@ -50,4 +50,5 @@ t oldnt.exe jobs
 t oldnt.exe beep
 t oldnt.exe toolbar
 t oldnt.exe version
+t oldnt.exe samss
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]

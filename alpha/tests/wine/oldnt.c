@@ -358,6 +358,23 @@ static void test_version( const char *arg )
     free( data );
 }
 
+static void test_samss( const char *arg )
+{
+    SC_HANDLE manager = OpenSCManagerA( NULL, NULL, SC_MANAGER_CONNECT );
+    SC_HANDLE service = OpenServiceA( manager, "SamSs", SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS );
+    QUERY_SERVICE_CONFIGA *config = malloc( 4096 );
+    SERVICE_STATUS status = { 0 };
+    DWORD size;
+    BOOL ret;
+    int i;
+
+    ret = QueryServiceConfigA( service, config, 4096, &size );
+    check( ret && config->dwStartType == SERVICE_AUTO_START, "the service SamSs starts by itself: start type %lu",
+           ret ? config->dwStartType : ~0u );
+    for (i = 0; i < 100 && QueryServiceStatus( service, &status ) && status.dwCurrentState != SERVICE_RUNNING; i++) Sleep( 100 );
+    check( status.dwCurrentState == SERVICE_RUNNING, "it runs: state %lu", status.dwCurrentState );
+}
+
 static const struct
 {
     const char *name;
@@ -374,6 +391,7 @@ static const struct
     { "beep", test_beep },
     { "toolbar", test_toolbar },
     { "version", test_version },
+    { "samss", test_samss },
 };
 
 int main( int argc, char *argv[] )

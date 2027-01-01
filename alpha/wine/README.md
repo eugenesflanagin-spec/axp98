@@ -126,6 +126,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | N07-beep | 1 | `Beep` returns when the tone is over |
 | N08-toolbar-records | 1 | tool bars of programs for NT 3.1 |
 | N09-imagehlp-version | 1 | `imagehlp.dll` has a version |
+| N10-samss-start | 1 | the service `SamSs` starts by itself |
 
 A file can be in more than one patch.
 
