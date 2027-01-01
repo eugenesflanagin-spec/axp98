@@ -120,6 +120,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | N01-old-exports | 4 | functions that programs for Windows NT 3.x take from `ntdll` and `kernel32` |
 | N02-service-machine | 5 | a service of an Alpha program starts from the system folder for Alpha |
 | N03-font-in-program | 1 | fonts inside programs for Alpha |
+| N04-strupr | 1 | `_strupr` makes capital letters |
 
 A file can be in more than one patch.
 

@@ -212,6 +212,18 @@ static void test_font( const char *arg )
     DeleteObject( bitmap );
 }
 
+static void test_strupr( const char *arg )
+{
+    char * (__cdecl *upper)(char *) = function( "ntdll.dll", "_strupr" );
+    char * (__cdecl *lower)(char *) = function( "ntdll.dll", "_strlwr" );
+    char text[] = "kill @`az{[ Notepad_9";
+
+    upper( text );
+    check( !strcmp( text, "KILL @`AZ{[ NOTEPAD_9" ), "_strupr makes capital letters" );
+    lower( text );
+    check( !strcmp( text, "kill @`az{[ notepad_9" ), "_strlwr makes small letters" );
+}
+
 static const struct
 {
     const char *name;
@@ -221,6 +233,7 @@ static const struct
     { "exports", test_exports },
     { "threads", test_threads },
     { "font", test_font },
+    { "strupr", test_strupr },
 };
 
 int main( int argc, char *argv[] )

@@ -16,3 +16,4 @@ L2-axp98-own-dlls.patch
 N01-old-exports.patch
 N02-service-machine.patch
 N03-font-in-program.patch
+N04-strupr.patch

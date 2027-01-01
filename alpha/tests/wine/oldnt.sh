@@ -25,4 +25,5 @@ if wants service; then
   rm -f $windows/sysalpha/svcwho.exe $windows/syswow64/svcwho.exe
 fi
 t oldnt.exe font
+t oldnt.exe strupr
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]
