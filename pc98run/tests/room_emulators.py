@@ -342,8 +342,9 @@ class OneFile(Case):
     def test_a_hard_disk_in_dosbox_x(self):
         self.whole_way("dosbox-x")
 
-    def test_a_program_in_a_folder(self):
-        """DOSBox-X brings its own DOS. The save goes into the copy."""
+    def saver(self):
+        """A folder with a small program that makes SAVE.DAT one byte longer
+        at each start."""
         self.needs("dosbox-x")
         folder = GAMES + "/Small Saver"
         os.makedirs(folder)
@@ -351,6 +352,56 @@ class OneFile(Case):
             out.write(SAVER)
         subprocess.run(["nasm", "-f", "bin", "-o", folder + "/SAVER.COM",
                         "/tmp/saver.asm"], check=True)
+        return folder
+
+    def test_a_folder_that_the_title_saves_into(self):
+        """An exact copy of it is not changed, and when the folder has moved,
+        only Yes lets the title save there."""
+        one = self.saver()
+        two = one + " of yesterday"
+
+        def size(folder):
+            found = glob.glob(folder + "/SAVE.DAT")
+            return os.path.getsize(found[0]) if found else 0
+
+        def start(folder, *words, answer=()):
+            before, process = size(folder), self.open(*words)
+            if answer:
+                until(desk.windows, 30, "no question")
+                time.sleep(1.5)
+                self.picture("folder-moved-question")
+                for key in answer:
+                    desk.key(key)
+                    time.sleep(0.5)
+            until(lambda: size(folder) == before + 1, 30, "nothing was saved "
+                  "into " + folder)
+            time.sleep(1)
+            desk.key("Return")
+            self.assertEqual(process.wait(20), 0, self.said(process))
+            return self.said(process)
+
+        start(one, "--saves", "original", "--remember", "--platform", "pc98",
+              one)
+        entry = self.the_entry("Small Saver")
+        shutil.copytree(one, two)
+        before = sums(GAMES)
+        self.assertIn(two + " is not the folder that this title saves into",
+                      start(TITLES + "/*/drive_c", two))
+        self.assertEqual(sums(GAMES), before)
+        start(one, one)
+        os.makedirs(GAMES + "/Moved")
+        moved = shutil.move(one, GAMES + "/Moved")
+        before = sums(GAMES)
+        # The first choice is No.
+        start(TITLES + "/*/drive_c", moved, answer=("Down", "Up", "Return"))
+        self.assertEqual(sums(GAMES), before)
+        start(moved, moved, answer=("Down", "Return"))
+        start(moved, "--entry", os.path.basename(entry)[:-8])
+        self.assertEqual((size(moved), size(two)), (4, 1))
+
+    def test_a_program_in_a_folder(self):
+        """DOSBox-X brings its own DOS. The save goes into the copy."""
+        folder = self.saver()
         before = sums(GAMES)
 
         def size():
