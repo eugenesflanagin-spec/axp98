@@ -76,6 +76,7 @@ class Home(unittest.TestCase):
             "PATH": self.bin, "DISPLAY": ":pc98run-test",
             # Without this a program could find your own Wayland desktop.
             "XDG_RUNTIME_DIR": self.base,
+            "AXP98_MENU": "off",                # see test_menu.py
             # Never a player that was built in this source folder.
             "AXP98_PC98PLAY": "pc98play"})
         patch.start()
@@ -747,7 +748,8 @@ class WithoutOurPlayer(Home):
         code, _, err = self.run_cli("--no-ask", self.file(
             "a.hdm", b.fat_floppy(DOS, b.LOADER)))
         self.assertEqual(code, cli.CANNOT)
-        self.assertIn("is not installed", err)
+        self.assertEqual(err, "pc98run: unknown emulator 'pc98play'; known: "
+                         "xnp21kai, xnp2, neetan, dosbox-x\n")
 
     def test_a_disk_without_dos(self):
         """Only DOSBox-X helps, and the message says what there is to do."""
@@ -877,7 +879,9 @@ class Question(Home):
                         if isinstance(wanted, int):
                             self.assertEqual(ask.choose(
                                 "T", "Which?", ["a", "b"]), wanted)
-                            self.assertIn("\n1\na\n2\nb\n", self.words())
+                            # Behind "--" no name is taken for an option.
+                            self.assertIn("\n--\n1\na\n2\nb\n",
+                                          self.words())
                             continue
                         with self.assertRaises(ask.NoAnswer) as found:
                             ask.choose("T", "Which?", ["a", "b"])
@@ -939,6 +943,52 @@ class Question(Home):
                                    side_effect=ask.NoAnswer):
                 self.assertEqual(self.run_cli(bad)[0], 4)
             self.assertTrue(os.path.exists(self.base + "/notified"))
+
+    def test_a_desktop_that_takes_no_notification(self):
+        """The title starts all the same, and only one of them costs time."""
+        self.install("notify-send", script="echo x >> %s/notified\n"
+                     "exec /usr/bin/sleep 20" % self.base)
+        self.install("xnp21kai")
+        self.addCleanup(ask._silent.clear)
+        for name in "12":
+            self.file("saga_%s.hdm" % name, b.fat_floppy(
+                {**DOS, "N": name.encode()}, b.LOADER if name == "1" else b""))
+        start = time.monotonic()
+        with mock.patch.object(ask, "_terminal", return_value=False), \
+                mock.patch.object(ask, "PATIENCE", 0.5):
+            for _ in range(2):
+                code, _, err = self.run_cli(
+                    "--no-ask", self.games + "/saga_1.hdm")
+                self.assertEqual(code, 0, err)
+                self.assertIn("found 1 more disk", err)
+        self.assertLess(time.monotonic() - start, 15)
+        with open(self.base + "/notified", encoding="ascii") as handle:
+            self.assertEqual(handle.read(), "x\n")
+
+    def test_no_question_when_no_answer_can_help(self):
+        """There is no emulator for the title, and that is said at once."""
+        self.install("xnp21kai")
+        unknown = b"\xb4\x09\xba\x10\x01\xcd\x21\xc3"
+        two = {"ONE.COM": unknown, "TWO.COM": unknown + b"\x90"}
+        for name in two:
+            self.file("two/" + name, two[name])
+        needs = "no emulator can run this:"
+        for path, words in (
+                (self.file("g/GAME.COM", unknown), needs),
+                (self.games + "/two", needs),
+                (self.file("a.hdm", b.fat_floppy(two)), "What helps: install "
+                 "DOSBox-X, which has a DOS of its own")):
+            with self.subTest(path), mock.patch.object(
+                    ask, "choose", side_effect=AssertionError):
+                for more in ((), ("--no-ask",)):
+                    code, _, err = self.run_cli(path, *more)
+                    self.assertEqual(code, cli.CANNOT)
+                    self.assertIn(words, err)
+        self.install("dosbox-x")
+        for path in (self.games + "/g", self.games + "/a.hdm"):
+            with mock.patch.object(ask, "choose", return_value=0) as question:
+                self.assertEqual(self.run_cli(path)[0], 0)
+            self.assertEqual(question.call_count, 1)
 
     def test_without_pyside6(self):
         """The process for the window says so, and it is not an error."""

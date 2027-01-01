@@ -835,11 +835,11 @@ def pick(job, wanted="", known=None):
     the engines to choose from, the best one first."""
     if wanted:
         engine = BY_NAME.get(wanted)
-        if not engine:
-            raise EngineError("unknown engine '%s'; known: %s"
+        if engine not in offered():
+            raise EngineError("unknown emulator '%s'; known: %s"
                               % (wanted, ", ".join(
                                   one.name for one in offered())))
-        reason = engine in offered() and engine.refuses(job)
+        reason = engine.refuses(job)
         if reason:
             raise EngineError(reason)
         if not engine.command():
@@ -856,7 +856,7 @@ def pick(job, wanted="", known=None):
         raise EngineError(
             "%s is on a disk without DOS, so it cannot start by itself. %s" % (
                 job.program or "The program", _way_without_dos(job)))
-    raise EngineError("no engine can run this:\n  " + "\n  ".join(reasons))
+    raise EngineError("no emulator can run this:\n  " + "\n  ".join(reasons))
 
 
 def _way_without_dos(job):

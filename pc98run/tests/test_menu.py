@@ -123,6 +123,44 @@ class WithoutOurPlayer(Entries):
         self.start("--entry", ident)
         self.assertEqual(self.started(), words)
 
+    def test_a_player_that_is_not_there_is_no_test_build(self):
+        """Only the name of one is set, and it is used nowhere."""
+        del os.environ["AXP98_MENU"]
+        self.start(self.file("a.hdm", b.fat_floppy(DOS, b.LOADER)))
+        self.assertEqual(self.entry()[1]["Name"], "a")
+
+    def test_a_menu_that_nobody_may_write_in(self):
+        """The title starts, and the reason stands in the terminal."""
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        os.makedirs(self.apps)
+        os.chmod(self.apps, 0o500)
+        self.addCleanup(os.chmod, self.apps, 0o700)
+        if os.access(self.apps, os.W_OK):
+            self.skipTest("this user may write everywhere")
+        with mock.patch.object(ask, "_terminal", return_value=False), \
+                mock.patch.object(ask.subprocess, "run") as notified:
+            said = self.start(path)
+        self.assertTrue(self.started())
+        self.assertIn('"a" got no entry in the menu: ', said)
+        self.assertIn("Permission denied", said)
+        notified.assert_not_called()
+        self.assertIn('"a" got no entry', self.start("--add", path, code=1))
+        os.chmod(self.apps, 0o700)
+        self.assertNotIn("no entry", self.start(path))
+        self.assertEqual(self.entry()[1]["Name"], "a")
+
+    def test_add_without_the_menu_part(self):
+        """Somebody has copied the folder pc98run alone."""
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        before = tree(self.base)
+        with mock.patch.object(menu, "PLACES", [self.base + "/none"]):
+            self.assertIn('the folder "menu", which has to lie beside the '
+                          'folder "pc98run"', self.start("--add", path,
+                                                         code=4))
+            self.assertEqual(tree(self.base), before)
+            self.start(path)
+        self.assertEqual(self.entries(), [])
+
     def test_pc98run_was_moved(self):
         """The next start of any title puts all entries right."""
         old = self.base + "/old/pc98run"

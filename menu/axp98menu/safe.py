@@ -27,6 +27,7 @@ class Entries:
     def __init__(self, half, launcher, test=False, look_only=False):
         self.half, self.menu, self.watch = half, None, None
         self.look_only = look_only
+        self.trouble = ""       # what went wrong last, for the user
         self._do(self._begin, half, launcher, test)
 
     def _begin(self, half, launcher, test):
@@ -39,9 +40,11 @@ class Entries:
             return work(*words, **more)
         except (records.Later, records.NotHere):
             return None
-        except Exception:       # pylint: disable=broad-except
+        except Exception as error:      # pylint: disable=broad-except
             if self.look_only:
                 return None
+            self.trouble = " ".join(str(error).split()) or \
+                type(error).__name__
             with contextlib.suppress(Exception):
                 records.write(
                     os.path.join(records.Store().folder, ERROR),

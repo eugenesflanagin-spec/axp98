@@ -5,6 +5,7 @@
 import argparse
 import configparser
 import contextlib
+import dataclasses
 import errno
 import io
 import os
@@ -657,6 +658,7 @@ class Run:
             return
         if not why:
             raise titles.TitleError("no program to start was found")
+        self.refuse_before_a_question(job)
         number = self.question("Which program starts this title?", why,
                                ". The option --start names one: --start %s"
                                % shlex.quote(why[0]))
@@ -679,6 +681,7 @@ class Run:
         if known not in (detect.PC98, detect.IBMPC):
             known = report.platform
         if known == detect.UNKNOWN:
+            self.refuse_before_a_question(job)
             number = self.question(
                 "%s: is this a PC-98 program or an IBM PC program? The file "
                 "itself does not show it clearly. The answer is remembered."
@@ -687,6 +690,19 @@ class Run:
             known = (detect.PC98, detect.IBMPC)[number]
             self.profile.set(job.program, known, "programs")
         job.platform = known
+
+    def refuse_before_a_question(self, job):
+        """Nobody is asked when no answer can lead to a start, for example
+        because no emulator is installed."""
+        wanted = self.setting("engine")
+        for platform in (detect.IBMPC, detect.PC98):
+            try:
+                engines.pick(dataclasses.replace(
+                    job, root=self.title.root, platform=platform), wanted)
+                return
+            except engines.EngineError as error:
+                why = error
+        raise why
 
     def refuse_other_computers(self):
         disks = [disk for report in self.title.reports

@@ -13,8 +13,8 @@ import re
 import subprocess
 import sys
 
-from . import (ask, detect, folders, images, manifest, profiles, siblings,
-               titles, workdir)
+from . import (ask, detect, folders, images, manifest, player, profiles,
+               siblings, titles, workdir)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAUNCHER = os.path.normpath(os.path.join(HERE, "..", "..", "bin", "pc98run"))
@@ -36,8 +36,9 @@ def load(options):
             sys.path.append(place)
             try:
                 from axp98menu.safe import Entries
+                # A player that was named by hand is one that is being tested.
                 return Entries("pc98", LAUNCHER, test=bool(
-                    os.environ.get("AXP98_PC98PLAY")))
+                    os.environ.get("AXP98_PC98PLAY") and player.find()))
             except Exception:           # pylint: disable=broad-except
                 break
     return None
@@ -220,6 +221,11 @@ class Entry:
     def __init__(self, options):
         self.options, self.entries = options, load(options)
         self.facts = None
+        if options.add and not options.dry_run and not self.entries:
+            raise titles.TitleError(
+                'the part of axp98 that makes menu entries is missing. It is '
+                'the folder "menu", which has to lie beside the folder '
+                '"pc98run". Take the whole folder of axp98')
 
     def settle(self, title, job):
         """Which name do the windows get, and will there be an entry?"""
@@ -293,7 +299,12 @@ class Entry:
         lines = self.entries.news()
         for line in lines:
             ask.tell(line)
-        if self.options.add and not lines:
+        if not done and self.entries.trouble:
+            # The title runs, so this is no reason to disturb anybody.
+            ask.tell('"%s" got no entry in the menu: %s' % (
+                facts["name"], self.entries.trouble),
+                only_print=not self.options.add)
+        elif self.options.add and not lines:
             ask.tell('"%s" is in your menu already.' %
                      self.entries.shown_name(facts) if done
                      else "the entry could not be made")

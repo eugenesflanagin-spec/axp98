@@ -22,6 +22,8 @@ from . import player
 
 _CANCELLED, _MISSING = 3, 4         # exit codes of answer()
 _PR_SET_DUMPABLE = 4                # prctl() of Linux
+PATIENCE = 5                        # seconds for a notification
+_silent = set()                     # the desktop took none
 _ANSWER = ("import json, sys; words = json.load(sys.stdin); "
            "sys.path[:] = words[0]; from pc98run import ask; "
            "ask.answer(*words[1:])")
@@ -139,8 +141,8 @@ def _choose_tool(title, text, options):
     rows = [part for number, option in enumerate(options, 1)
             for part in (str(number), option)]
     answer = _run_tool(text, ["kdialog", "--title", title, "--menu",
-                              _rich(text), *[row.replace("\\", "\\\\")
-                                             for row in rows]]
+                              _rich(text), "--", *[
+                                  row.replace("\\", "\\\\") for row in rows]]
                        if tool == "kdialog" else
                        ["zenity", "--list", "--title=" + title, "--text=" +
                         html.escape(text, quote=False), "--column=",
@@ -235,14 +237,20 @@ APP_NAME = "pc98run"
 
 
 def tell(text, only_print=False):
-    """Show a message. It never waits for an answer."""
+    """Show a message. It never waits for an answer, and a desktop that takes
+    no notifications costs some seconds once."""
     print("pc98run: " + text, file=sys.stderr)
-    if not only_print and not _terminal() and _screen() and \
-            shutil.which("notify-send"):
+    if only_print or _silent or _terminal() or not _screen() or \
+            not shutil.which("notify-send"):
+        return
+    try:
         # Desktops read tags in this text, and a name of a file can hold some.
         subprocess.run(["notify-send", "--app-name=pc98run", "--", "pc98run",
                         html.escape(text, quote=False)],
-                       check=False, timeout=5, stderr=subprocess.DEVNULL)
+                       check=False, timeout=PATIENCE,
+                       stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        _silent.add(True)
 
 
 def stop(text, may_wait=True):
