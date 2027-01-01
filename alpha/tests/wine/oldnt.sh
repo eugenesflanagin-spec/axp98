@@ -49,4 +49,5 @@ t oldnt.exe cache
 t oldnt.exe jobs
 t oldnt.exe beep
 t oldnt.exe toolbar
+t oldnt.exe version
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]

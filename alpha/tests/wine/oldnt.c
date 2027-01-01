@@ -344,6 +344,20 @@ static void test_toolbar( const char *arg )
     DestroyWindow( parent );
 }
 
+/* Debugging tools of NT 4 look at the version of this library before they use it. */
+static void test_version( const char *arg )
+{
+    DWORD handle, size = GetFileVersionInfoSizeA( "imagehlp.dll", &handle );
+    VS_FIXEDFILEINFO *info = NULL;
+    BYTE *data = malloc( size + 1 );
+    UINT len = 0;
+
+    if (size && GetFileVersionInfoA( "imagehlp.dll", 0, size, data )) VerQueryValueA( data, "\\", (void **)&info, &len );
+    check( info != NULL, "imagehlp.dll has a version" );
+    if (info) check( info->dwFileVersionMS >= MAKELONG( 0, 4 ), "it is 4.0 or newer: %lx.%lx", info->dwFileVersionMS, info->dwFileVersionLS );
+    free( data );
+}
+
 static const struct
 {
     const char *name;
@@ -359,6 +373,7 @@ static const struct
     { "jobs", test_jobs },
     { "beep", test_beep },
     { "toolbar", test_toolbar },
+    { "version", test_version },
 };
 
 int main( int argc, char *argv[] )

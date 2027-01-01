@@ -125,6 +125,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | N06-job-list | 1 | an error instead of an exception when the service for planned jobs does not run |
 | N07-beep | 1 | `Beep` returns when the tone is over |
 | N08-toolbar-records | 1 | tool bars of programs for NT 3.1 |
+| N09-imagehlp-version | 1 | `imagehlp.dll` has a version |
 
 A file can be in more than one patch.
 
