@@ -24,6 +24,9 @@ from test_launcher import Home, tree  # noqa: E402
 
 PLACE = 700000                  # where the tests write a "save" on a disk
 COMMAND = os.path.join(HERE, os.pardir, "bin", "pc98run")
+with open(os.path.join(HERE, os.pardir, os.pardir, "pc98", "contract",
+                       "manifest.schema.json"), encoding="utf-8") as SCHEMA:
+    DESCRIBED = json.load(SCHEMA)["properties"]
 
 
 def floppy(mark, starts=False):
@@ -116,7 +119,25 @@ class Case(Home):
             return json.load(handle)
 
 
-class SameTitle(Case):
+class Lists(Case):
+    foreign = set()             # keys that a test adds as a later version
+
+    def tearDown(self):
+        """The lists of disks live for years. So whatever a test did, the
+        contract describes every key in them."""
+        for path in glob.glob(glob.escape(self.titles) + "/*/manifest.json"):
+            with open(path, encoding="utf-8") as handle:
+                found = json.load(handle)
+            if found["format"] > 1:
+                continue
+            self.assertEqual(set(found) - set(DESCRIBED) - self.foreign, set())
+            self.assertEqual({name for line in found["disks"] for name in line}
+                             - set(DESCRIBED["disks"]["items"]["properties"])
+                             - self.foreign, set())
+        super().tearDown()
+
+
+class SameTitle(Lists):
     """The two faults of version 0.1.0, and what belongs to them."""
 
     def test_save_of_one_disk_is_there_with_the_full_set(self):
@@ -342,7 +363,7 @@ class SameTitle(Case):
         self.assertEqual(self.folders(), [])
 
 
-class TwoTitles(Case):
+class TwoTitles(Lists):
     """Sets that share disks but are not the same title."""
 
     def patched(self):
@@ -502,7 +523,7 @@ class TwoTitles(Case):
         self.assertSaved(self.copy(here[2], here[0]))
 
 
-class Asking(Case):
+class Asking(Lists):
     """One set contains the other, but nothing shows that they belong
     together."""
 
@@ -647,7 +668,7 @@ class Asking(Case):
         self.assertEqual(self.folders(), [self.old])
 
 
-class Version010(Case):
+class Version010(Lists):
     """Title folders that version 0.1.0 left behind, without a manifest."""
 
     def old(self, first, copies, name="saga", settings=""):
@@ -1007,7 +1028,7 @@ class Version010(Case):
             self.titles, before[0], "manifest.json")))
 
 
-class TheFile(Case):
+class TheFile(Lists):
     """manifest.json itself."""
 
     def test_contents(self):
@@ -1032,6 +1053,7 @@ class TheFile(Case):
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
         data["later"] = data["disks"][1]["note"] = "x"
+        self.foreign = {"later", "note"}
         with open(path, "w", encoding="utf-8") as out:
             json.dump(data, out)
         other = self.set("place")

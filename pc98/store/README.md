@@ -143,7 +143,7 @@ for news in writer.news() { /* Failed: show the message and keep it on the scree
 | `src/proof.rs` | Plays five starts of a title on a model of a file system. It stops before every step, fails at every step, and looks at every disk that a power failure can leave, once and a second time during the repair. The model can also be FAT. |
 | `src/tests.rs` | Behaviour in single cases. |
 | `tests/processes.rs` | Real processes: ended by force at random moments, asked to end just after a write, two at once, a title that pc98run is running, missing rights, originals, links and mounted folders in every place. |
-| `tests/launcher.py` | In turn with pc98run 0.1.1 on the same titles, with floppies, with hard disks of 4 heads and 17 sectors, and with every key of `manifest.json`. |
+| `tests/launcher.py` | In turn with the pc98run of this folder on the same titles, with floppies, with hard disks of 4 heads and 17 sectors, and with every key of `manifest.json`. |
 | `tests/full_disk.sh` | A disk with less and less room. |
 | `tests/every_call.py` | Ends the program before every single system call, and lets each of them fail. Needs strace. |
 | `tests/power_cut.py` | Real power failures in a virtual machine on ext4, btrfs, XFS, FAT and exFAT. Needs QEMU. |

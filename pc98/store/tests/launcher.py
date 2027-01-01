@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under LGPL-2.1-or-later.
-"""The store and the launcher pc98run (0.1.1) work on the same titles, in turn and in both directions.
+"""The store and the launcher pc98run work on the same titles, in turn and in both directions.
 
     AXP98_PROGRAMS=FOLDER-OF-THE-PROGRAMS python3 launcher.py
 

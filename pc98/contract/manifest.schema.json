@@ -52,8 +52,18 @@
             }
           },
           "in_place": {
-            "description": "True when saves go into the original. Its sectors change with every save, so it is found by its path.",
+            "description": "True when saves go into the original. Its sectors change with every save, so it is found by its path or by in_place_sha256.",
             "type": "boolean"
+          },
+          "in_place_sha256": {
+            "description": "Of the sectors of the original after a title wrote into it, so it is found again at another place. Missing when they are those of sectors_sha256.",
+            "$ref": "#/$defs/sum"
+          },
+          "last": {"description": "Where the original was opened last. Missing when that was never another place than source.", "$ref": "#/$defs/source"},
+          "kept": {
+            "description": "Other private copies of this disk in media that hold saves. They were put aside when there were two.",
+            "type": "array",
+            "items": {"$ref": "#/properties/disks/items/properties/file"}
           },
           "same_place": {
             "description": "True when the user said that a file with other contents at the same place is still this disk.",
