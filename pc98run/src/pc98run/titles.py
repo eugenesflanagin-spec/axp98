@@ -45,6 +45,8 @@ def from_paths(paths, with_siblings=True):
     for path in paths:
         if not os.path.exists(path):
             raise TitleError("%s does not exist" % path)
+        if not os.path.isfile(path) and not os.path.isdir(path):
+            raise TitleError("%s is not a normal file" % path)
     if len(paths) == 1 and os.path.isdir(paths[0]):
         return _from_folder(paths[0], with_siblings)
     if any(os.path.isdir(path) for path in paths):
@@ -149,9 +151,11 @@ def program_files(root, depth=3):
                 continue
             for entry in entries:
                 name = prefix + entry.name
-                if entry.is_dir():
+                # Not entry.is_dir(), which fails at a link to itself.
+                if os.path.isdir(entry.path):
                     deeper.append(name + "/")
-                elif entry.name.lower().endswith(PROGRAMS):
+                elif entry.name.lower().endswith(PROGRAMS) and \
+                        os.path.isfile(entry.path):
                     found.append(name)
         level = deeper[:200]
     return found
@@ -284,7 +288,8 @@ def folder_command(root):
     """What CONFIG.SYS and AUTOEXEC.BAT in a folder would start."""
     texts = {}
     for name in os.listdir(root):
-        if name.upper() in ("CONFIG.SYS", "AUTOEXEC.BAT"):
+        if name.upper() in ("CONFIG.SYS", "AUTOEXEC.BAT") and \
+                os.path.isfile(os.path.join(root, name)):
             try:
                 with open(os.path.join(root, name), "rb") as handle:
                     texts[name.upper()] = handle.read(65536).split(

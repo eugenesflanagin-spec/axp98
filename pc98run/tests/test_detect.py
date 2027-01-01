@@ -242,6 +242,11 @@ class Programs(Files):
         struct.pack_into("<I", data, 0x3C, 0x80)
         data[0x80:0x84] = b"PE\0\0"
         self.assertEqual(self.platform("w.exe", bytes(data)), detect.WINDOWS)
+        # A program for Windows 3.x. Its header says for which system it is.
+        for system, windows in ((1, False), (2, True), (3, False), (4, True)):
+            data[0x80:0x84], data[0x80 + 0x36] = b"NE\5\0", system
+            self.assertEqual(self.platform("w.exe", bytes(data)) ==
+                             detect.WINDOWS, windows)
         self.assertEqual(self.platform("t.exe", b"text"),
                          detect.NOT_A_PROGRAM)
 

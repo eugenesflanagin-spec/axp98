@@ -161,10 +161,18 @@ class Work:
                     os.unlink(os.path.join(self.folder, name))
 
     def unlock(self):
-        """The title may be started again."""
+        """The title may be started again, also when the emulator has left a
+        program behind that still has the file open."""
         if self._lock:
+            with contextlib.suppress(OSError):
+                fcntl.flock(self._lock, fcntl.LOCK_UN)
             self._lock.close()
             self._lock = None
+
+    def held(self):
+        """For the emulator. It holds the lock as well, so the title is not
+        started twice when pc98run is ended by force and the emulator stays."""
+        return (self._lock.fileno(),) if self._lock else ()
 
     def _is_player_gone(self):
         """pc98play goes on when pc98run was ended by force, and it still
@@ -289,12 +297,10 @@ class Work:
         partial = target + ".part"
         _remove_folder(partial)              # left by an interrupted copy
         # A link to a file is copied as that file, because a link kept as a
-        # link would lead saves back to the original. Links to folders are
-        # left out: they can lead anywhere, even round in a circle.
+        # link would lead saves back to the original.
         try:
             shutil.copytree(source, partial, symlinks=False,
-                            ignore=_folder_links, copy_function=_copy_one,
-                            ignore_dangling_symlinks=True)
+                            ignore=_left_out, copy_function=_copy_one)
             _allow_all(partial, below=True)
             os.replace(partial, target)
         except shutil.Error as error:
@@ -346,10 +352,20 @@ def _remove_folder(path):
         shutil.rmtree(path)
 
 
-def _folder_links(folder, names):
+def _left_out(folder, names):
+    """What of a folder is not copied. Links to folders can lead anywhere,
+    even round in a circle, and some links lead nowhere. Reading from a pipe
+    or a device may never end."""
+    def is_wanted(path):
+        try:
+            mode = os.stat(path).st_mode
+        except OSError:
+            return not os.path.islink(path)     # the copying will say why
+        return stat.S_ISREG(mode) or stat.S_ISDIR(mode) and \
+            not os.path.islink(path)
+
     return [name for name in names
-            if os.path.islink(os.path.join(folder, name))
-            and os.path.isdir(os.path.join(folder, name))]
+            if not is_wanted(os.path.join(folder, name))]
 
 
 def folder_size(path):

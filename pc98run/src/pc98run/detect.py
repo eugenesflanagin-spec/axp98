@@ -448,6 +448,9 @@ def _near(path):
 def program(path, nearby=None):
     """Report on an .EXE, .COM or .BAT file."""
     path = os.fspath(path)
+    if os.path.exists(path) and not os.path.isfile(path):
+        return ProgramReport(path, NOT_A_PROGRAM,
+                             reasons=["not a normal file"])
     nearby = _near(path) if nearby is None else nearby
     ending = os.path.splitext(path)[1].lower()
     with open(path, "rb") as handle:

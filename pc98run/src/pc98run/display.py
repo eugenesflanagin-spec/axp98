@@ -15,6 +15,7 @@ import sys
 from dataclasses import dataclass
 
 WAYLAND, X11 = "wayland", "x11"
+NO_X11 = "the X11 display cannot be opened"
 # Names that Mesa and others give to drawing done by the processor.
 SOFTWARE = ("llvmpipe", "softpipe", "swrast", "software rasterizer",
             "swiftshader", "gdi generic")
@@ -93,7 +94,7 @@ def _probe():
 
     display = x11.XOpenDisplay(None)
     if not display:
-        sys.exit("the X11 display cannot be opened")
+        sys.exit(NO_X11)
     count = number()
     # GLX_DRAWABLE_TYPE = GLX_PBUFFER_BIT, GLX_RENDER_TYPE = GLX_RGBA_BIT
     wanted = (number * 5)(0x8010, 4, 0x8011, 1, 0)

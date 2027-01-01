@@ -660,6 +660,10 @@ class Running(Home):
     def test_every_failure_is_reported(self):
         path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
         clock = itertools.count(step=100)
+        answers = mock.patch.object(display, "driver",
+                                    return_value=display.Driver())
+        answers.start()                 # the display is not the reason
+        self.addCleanup(answers.stop)
         for script, late, words in (
                 ("exit 3", False, ("at once", "code 3", "--engine")),
                 ("exit 3", True, ("code 3", "100 seconds", "--engine")),
@@ -701,10 +705,126 @@ class Running(Home):
             self.assertEqual(process.returncode, 0)
             subprocess.run(["/bin/rm", "-r", self.base + "/data"], check=True)
 
-    def test_links_to_folders_are_not_followed(self):
+    def test_what_is_copied_from_a_folder(self):
+        """A link to a file becomes that file, also a relative one. Links to
+        folders and into nowhere are left out, and so is what has no end."""
         self.file("g/GAME.EXE", b.exe(b.PC98_CODE))
-        os.symlink("..", self.games + "/g/UP")
-        self.assertEqual(self.run_cli("--no-ask", self.games + "/g")[0], 0)
+        self.file("g/SUB/DATA.DAT", b"data")
+        self.file("other/SOUND.DAT", b"sound")
+        for name, target in (("UP", ".."), ("IN.DAT", "SUB/DATA.DAT"),
+                             ("SUB/REL.DAT", "../../other/SOUND.DAT"),
+                             ("ABS.DAT", self.games + "/other/SOUND.DAT"),
+                             ("GONE.DAT", "nowhere"), ("ZERO.DAT", "/dev/zero"),
+                             ("SELF.DAT", "SELF.DAT")):
+            os.symlink(target, self.games + "/g/" + name)
+        os.mkfifo(self.games + "/g/PIPE.DAT")
+        os.mkfifo(self.games + "/g/OTHER.EXE")
+        os.mkfifo(self.games + "/g/CONFIG.SYS")
+        before = os.stat(self.games + "/other/SOUND.DAT")
+        code, _, err = self.run_cli("--no-ask", self.games + "/g")
+        self.assertEqual(code, 0, err)
+        copy, = glob.glob(self.base + "/data/pc98run/titles/*/drive_c")
+        found = {path[len(copy) + 1:] for path in tree(copy)}
+        self.assertEqual(found, {
+            "GAME.EXE", "SUB/DATA.DAT", "IN.DAT", "SUB/REL.DAT", "ABS.DAT",
+            "SAVE.DAT"})
+        self.assertFalse(any(os.path.islink(os.path.join(copy, name))
+                             for name in found))
+        with open(copy + "/SUB/REL.DAT", "rb") as handle:
+            self.assertEqual(handle.read(), b"sound")
+        self.assertEqual(os.stat(self.games + "/other/SOUND.DAT"), before)
+        # Nothing of it counts as changed by the title.
+        os.remove(copy + "/SAVE.DAT")
+        self.install("dosbox-x")
+        _, _, err = self.run_cli("--no-ask", "--saves", "original",
+                                 self.games + "/g")
+        self.assertNotIn("other changes", err)
+
+    def test_what_is_no_normal_file(self):
+        """Nobody waits for a pipe or reads a device without an end."""
+        for number, ending in enumerate((".hdm", ".d88", ".exe", ".bat")):
+            pipe, device = (self.games + "/%d%s%s" % (number, kind, ending)
+                            for kind in "pd")
+            os.mkfifo(pipe)
+            os.symlink("/dev/zero", device)
+            for path in (pipe, device):
+                code, _, err = self.run_cli("--no-ask", path)
+                self.assertEqual(code, cli.CANNOT)
+                self.assertIn("is not a normal file", err)
+                _, out, _ = self.run_cli("--info", path)
+                self.assertIn("not a normal file", out)
+        # One beside a good disk does no harm.
+        self.file("s/saga_1.hdm", b.fat_floppy(DOS, b.LOADER))
+        os.mkfifo(self.games + "/s/saga_2.hdm")
+        self.assertEqual(self.run_cli("--no-ask",
+                                      self.games + "/s/saga_1.hdm")[0], 0)
+
+    def test_a_folder_that_holds_the_private_copies(self):
+        """Such as a small home folder. A copy of it would hold itself."""
+        path = self.base + "/GAME.EXE"
+        with open(path, "wb") as out:
+            out.write(b.exe(b.PC98_CODE))
+        for more in ((), ("--dry-run",)):
+            code, _, err = self.run_cli("--no-ask", *more, path)
+            self.assertEqual(code, cli.CANNOT)
+            self.assertIn("into a folder of their own", err)
+        self.assertEqual(os.listdir(self.base + "/data/pc98run/titles"),
+                         [".lock"])
+        self.assertEqual(self.run_cli("--no-ask", "--saves", "original",
+                                      path)[0], 0)
+        # A name that only begins like it is another folder.
+        self.assertEqual(self.run_cli("--no-ask", self.file(
+            "../dat/GAME.EXE", b.exe(b.PC98_CODE)))[0], 0)
+
+    def test_pc98run_is_ended_by_force(self):
+        """The emulator stays. A second one would write into the same disks,
+        so the title waits for the end of the first."""
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.install("xnp21kai", script='echo $$ > "%s/number"\n'
+                     'exec /bin/sleep 30' % self.base)
+        process = subprocess.Popen(
+            [sys.executable, "-B", os.path.join(
+                HERE, os.pardir, "bin", "pc98run"), "--no-ask", path],
+            stderr=subprocess.DEVNULL)
+        number, end = "", time.monotonic() + 20
+        while not number and time.monotonic() < end:
+            time.sleep(0.05)
+            with contextlib.suppress(OSError), \
+                    open(self.base + "/number", encoding="ascii") as handle:
+                number = handle.read().strip()
+        process.kill()
+        process.wait()
+        self.install("xnp21kai")
+        try:
+            code, _, err = self.run_cli("--no-ask", path)
+            self.assertEqual(code, cli.CANNOT)
+            self.assertIn("already running", err)
+        finally:
+            os.kill(int(number), signal.SIGKILL)
+        end = time.monotonic() + 10
+        while self.run_cli("--no-ask", path)[0] and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(self.run_cli("--no-ask", path)[0], 0)
+
+    def test_an_emulator_that_leaves_a_program_behind(self):
+        """That one does not keep the title from starting again."""
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.install("xnp21kai", script="/bin/sleep 3 >/dev/null 2>&1 &\n"
+                     "exit 0")
+        for _ in range(2):
+            self.assertEqual(self.run_cli("--no-ask", path), (0, "", ""))
+
+    def test_a_display_that_nothing_answers_on(self):
+        self.install("xnp21kai", script="exit 1")
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        for error, words in ((display.NO_X11, 'because the X11 display cannot '
+                              'be opened: DISPLAY is ":pc98run-test"'),
+                             ("", "Try another emulator")):
+            with mock.patch.object(display, "driver", return_value=
+                                   display.Driver(error=error)):
+                code, _, err = self.run_cli("--no-ask", path)
+            self.assertEqual(code, cli.FAILED)
+            self.assertIn(words, err)
 
 
 WINDOW = """

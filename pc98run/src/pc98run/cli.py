@@ -909,6 +909,12 @@ class Run:
             return [("keep changes to %s in %s" % (root, title.overlay),
                      lambda: os.makedirs(title.overlay, exist_ok=True))]
         job.root, is_there = title.copy, os.path.isdir(title.copy)
+        if not is_there and os.path.realpath(title.folder).startswith(
+                os.path.join(os.path.realpath(root), "")):
+            raise workdir.WorkError(
+                "%s cannot be copied, because pc98run keeps its private "
+                "copies in there. Put the program and its files into a folder "
+                "of their own" % root)
         if differ and is_there:
             self.notes.append(
                 "%s changed after your working copy was made; the copy is "
@@ -998,7 +1004,7 @@ class Run:
         started, stopped, said = time.monotonic(), [], []
         process = subprocess.Popen(
             plan.command, cwd=plan.folder, env=plan.full_environment(),
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, pass_fds=self.work.held(),
             stderr=subprocess.PIPE if plan.explains else None)
         listener = threading.Thread(target=_pass_on, daemon=True,
                                     args=(process.stderr, said))
@@ -1029,8 +1035,10 @@ class Run:
         if plan.explains and code > 0:
             text, was_shown = player_text(code, player.last_words(said))
         else:
-            was_shown = not plan.explains
-            text = end_text(engine.label, code, time.monotonic() - started)
+            was_shown, seconds = not plan.explains, time.monotonic() - started
+            text = end_text(engine.label, code, seconds,
+                            plan.view.route == display.X11 and seconds < 5 and
+                            display.driver().error == display.NO_X11)
         if was_shown:
             ask.tell(text)
         else:
@@ -1073,7 +1081,7 @@ def player_text(code, words):
             "by then is kept" % words, True)
 
 
-def end_text(name, code, seconds):
+def end_text(name, code, seconds, no_display=False):
     """One sentence for every way in which an emulator can fail."""
     how = "with an error (code %d)" % code
     if code < 0:
@@ -1085,6 +1093,10 @@ def end_text(name, code, seconds):
             number = "signal %d" % -code
         how = "%s (%s)" % ("in a crash" if -code in crashes else
                            "because another program stopped it", number)
+    if no_display:
+        return "%s stopped at once, %s, because %s: DISPLAY is \"%s\", and " \
+            "nothing answers there" % (name, how, display.NO_X11,
+                                       os.environ.get("DISPLAY", ""))
     if seconds < 5:
         return "%s stopped at once, %s. Try another emulator with --engine" \
             % (name, how)

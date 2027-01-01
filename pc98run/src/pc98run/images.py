@@ -12,6 +12,7 @@ CREDITS.md.
 """
 
 import os
+import stat
 import struct
 from dataclasses import dataclass, field
 
@@ -317,7 +318,10 @@ def open_image(path):
     """Recognise and open an image. Raises ImageError when it is not one."""
     path = os.fspath(path)
     try:
-        total = os.path.getsize(path)
+        info = os.stat(path)
+        if not stat.S_ISREG(info.st_mode):   # a pipe or a device never ends
+            raise ImageError("this is not a normal file")
+        total = info.st_size
         with open(path, "rb") as handle:
             head = handle.read(4096)
     except OSError as error:
