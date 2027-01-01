@@ -1286,6 +1286,29 @@ class Libraries(Scratch):
         self.assertEqual(self.start(path).returncode, 120)
         self.assertIn("more.dll", self.shown()[-1][4])
 
+    def test_library_of_wine_with_an_old_copy_in_alphadlls(self):
+        self.start(self.program())
+        windows = self.prefix + "/drive_c/windows/"
+        for name, mark in (("other.dll", b"Wine builtin DLL"),
+                           ("mfc42.dll", b"Wine placeholder DLL")):
+            self.write(windows + "alphadlls/" + name,
+                       b.pe(dll=True, imports=("more.dll",)))
+            self.write(windows + "sysalpha/" + name, b.pe(dll=True, mark=mark))
+        path = self.program("B.EXE", imports=("other.dll", "mfc42.dll"))
+        self.assertEqual(self.start(path).returncode, 0)
+
+    def test_the_file_in_the_system_folder_counts(self):
+        self.start(self.program())
+        windows = self.prefix + "/drive_c/windows/"
+        self.write(windows + "alphadlls/mfc42.dll",
+                   b.pe(dll=True, imports=("older.dll",)))
+        self.write(windows + "sysalpha/mfc42.dll",
+                   b.pe(dll=True, imports=("newer.dll",)))
+        path = self.program("B.EXE", imports=("mfc42.dll",))
+        self.assertEqual(self.start(path).returncode, 120)
+        self.assertIn("newer.dll", self.shown()[-1][4])
+        self.assertNotIn("older.dll", self.shown()[-1][4])
+
     def test_for_another_processor(self):
         path = self.program(imports=("msvcrt.dll",))
         self.program("MSVCRT.DLL", machine=b.I386, dll=True)

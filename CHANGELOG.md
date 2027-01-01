@@ -12,7 +12,7 @@
   - `apply.sh` applies the patches to Wine and stops at the first error;
   - `configure-desktop.sh` configures the complete Wine, with X11, Wayland, OpenGL, Vulkan, sound and printing, and stops when a part is missing;
   - `install.py` puts Wine, the processor module, the launcher and `axpdlls` into one folder. It refuses a build in which something important is missing.
-- `axpdlls` uses the Windows folder of `axp98` when no other is named. It puts the run-time libraries of Visual C++, such as `mfc42.dll`, into the system folder too, because installation programs look for them there.
+- `axpdlls` uses the Windows folder of `axp98` when no other is named. It puts the run-time libraries of Visual C++, such as `mfc42.dll`, into the system folder too, because installation programs look for them there. When you use it again, it does the same with libraries that an older version has taken. Wine's own libraries stay as they are.
 - **Programs of the time from Windows NT 3.1 to 4.0.** 430 files for Alpha from four old disc sets were tried, and these faults were repaired. Most of them were faults of Wine that i386 programs had too:
   - functions that Windows NT 3.x for Alpha had in `ntdll` and `kernel32` are there, so programs of that time start;
   - a service of an Alpha program starts. Before, it was looked for in the folder for i386 programs, and an i386 service with the same name ran instead. A service that was made before must be made again;

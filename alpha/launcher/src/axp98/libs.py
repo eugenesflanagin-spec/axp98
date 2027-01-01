@@ -20,6 +20,7 @@ ALWAYS_OURS = """
 # Never started in our prefix: no question about downloads, and no entries in
 # the user's menus.
 SWITCHED_OFF = "winemenubuilder.exe=d;mscoree=;mshtml="
+WINE_MARKS = b"Wine builtin DLL", b"Wine placeholder DLL"
 
 
 def full(name):
@@ -69,6 +70,15 @@ def _names(folder):
         return {}
 
 
+def _of_wine(path):
+    """Wine writes a mark between the two headers of its own libraries."""
+    try:
+        with open(path, "rb") as file:
+            return file.read(96)[64:].startswith(WINE_MARKS)
+    except OSError:
+        return True
+
+
 class Search:
     """Follows the names of libraries as the loader of Wine does. `own` are
     the user's own libraries: name -> file."""
@@ -83,7 +93,8 @@ class Search:
         # axpdlls puts some libraries into the system folder too. They are not
         # Wine's own: they may need others that are missing.
         for name in _names(os.path.join(windows, "alphadlls")):
-            ours.pop(name, None)
+            if name in ours and not _of_wine(ours[name]):
+                later[name] = ours.pop(name)
         waiting, seen = list(program.imports), set()
         while waiting:
             name = waiting.pop(0)
