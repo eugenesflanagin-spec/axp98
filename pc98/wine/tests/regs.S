@@ -1,4 +1,4 @@
-# regs.S: do the segment registers DS and ES survive INT 21h? Wine 11 changed them, Wine 12.0-rc3 does not.
+# regs.S: do the segment registers DS and ES survive INT 21h? A changed Wine 11.0 did not keep them, Wine 12.0-rc3 does.
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
 #
 # C:\REGS.BIN gets two words: DS and ES after the call minus their values before it (0 = unchanged).

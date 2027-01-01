@@ -1,7 +1,8 @@
 /* drawdib.c: an image with a palette, drawn with the DrawDib functions, and then its colours are changed
  * axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
  *
- * Prints one line for each check: NAME VALUE. run.sh knows the right values with and without AXP98_PC98=1.
+ * Prints one line for each check: NAME VALUE. drawdib-on.txt and drawdib-off.txt have the right values with and
+ * without AXP98_PC98=1, and check.sh compares them.
  * The image has 4 x 4 pixels, and pixel (x, y) has the number x. Colours are printed as RRGGBB. */
 #include <windows.h>
 #include <vfw.h>
@@ -71,7 +72,9 @@ int main(void)
     for (i = 0; i < 256; i++) image.colour[i].rgbRed = image.colour[i].rgbGreen = image.colour[i].rgbBlue = i * 16;
 
     /* as in Microsoft's example "Animating a Palette" */
-    printf("begin %d\n", begin(dib, a.dc, DDF_ANIMATE));
+    SetLastError(0x1234);
+    i = begin(dib, a.dc, DDF_ANIMATE);
+    printf("begin %d last-error %lx\n", i, GetLastError());     /* the first call looks for the switch, unseen by the program */
     DrawDibRealize(dib, a.dc, FALSE);
     draw("first", dib, a, same);
     printf("change %d\n", DrawDibChangePalette(dib, 1, 1, one));

@@ -1,4 +1,4 @@
-begin 1
+begin 1 last-error 1234
 first 1 000000 101010 202020 303030
 change 1
 changed 1 000000 101010 202020 303030
