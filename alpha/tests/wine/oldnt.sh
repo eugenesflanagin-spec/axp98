@@ -47,4 +47,5 @@ t oldnt50.exe processes new
 t oldnt.exe processes new
 t oldnt.exe cache
 t oldnt.exe jobs
+t oldnt.exe beep
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]

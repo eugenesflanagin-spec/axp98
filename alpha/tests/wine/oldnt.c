@@ -297,6 +297,15 @@ static void test_jobs( const char *arg )
     else check( ret[0] && ret[1] && ret[2], "list of jobs without the scheduler: errors %lu, %lu, %lu", ret[0], ret[1], ret[2] );
 }
 
+static void test_beep( const char *arg )
+{
+    DWORD start = GetTickCount(), time;
+
+    Beep( 360, 300 );
+    time = GetTickCount() - start;
+    check( time >= 280, "Beep returns when its tone of 300 ms is over: %lu ms", time );
+}
+
 static const struct
 {
     const char *name;
@@ -310,6 +319,7 @@ static const struct
     { "processes", test_processes },
     { "cache", test_cache },
     { "jobs", test_jobs },
+    { "beep", test_beep },
 };
 
 int main( int argc, char *argv[] )
