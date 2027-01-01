@@ -18,6 +18,7 @@ PATIENCE = 5                    # seconds for a notification
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
                     os.pardir, "messages.json")
 _texts = {}
+_silent = set()                 # a notification that did not end
 
 
 class Stop(Exception):
@@ -120,14 +121,18 @@ def _rich(value):
 
 def _notify(value):
     """It waits for the desktop, but no program waits for it longer than some
-    seconds."""
+    seconds, and only once. Returns whether the desktop took it."""
+    if _silent:
+        return False
     process = _run(["notify-send", "--app-name=" + TITLE, "--", TITLE,
                     html.escape(value, quote=False)], wait=False)
     try:
-        return process.wait(PATIENCE)
+        return not process.wait(PATIENCE)
     except subprocess.TimeoutExpired:
+        _silent.add(True)
         process.kill()
-        return process.wait()
+        process.wait()
+        return False
 
 
 def tell(message, error=True, **values):
@@ -152,10 +157,9 @@ def tell(message, error=True, **values):
 def note(value):
     """A line that nobody has to answer or close."""
     value = plain(value)
-    if visible_terminal() or not (screen() and shutil.which("notify-send")):
+    if visible_terminal() or not (screen() and shutil.which("notify-send")) \
+            or not _notify(value):
         print("%s: %s" % (TITLE, value), file=sys.stderr)
-    else:
-        _notify(value)
 
 
 def offer(button, message, **values):

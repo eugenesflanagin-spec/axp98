@@ -7,10 +7,12 @@ Every test has its own home folder. Nothing of the user is read or changed.
 """
 
 import base64
+import contextlib
 import fcntl
 import glob
 import importlib.util
 import html
+import io
 import json
 import os
 import pty
@@ -264,17 +266,39 @@ class Texts(unittest.TestCase):
             self.assertIn(name, found)
 
     def test_a_desktop_that_takes_no_notification(self):
-        """axp98 goes on after some seconds."""
+        """axp98 goes on after some seconds, waits only once, and prints what
+        the desktop did not take."""
+        self.addCleanup(ui._silent.clear)
+        err = io.StringIO()
         with tempfile.TemporaryDirectory() as folder:
             path = folder + "/notify-send"
-            with open(path, "w", encoding="ascii") as file:
-                file.write("#!/bin/sh\nexec /usr/bin/sleep 20\n")
-            os.chmod(path, 0o755)
+
+            def tool(script):
+                with open(path, "w", encoding="ascii") as file:
+                    file.write("#!/bin/sh\necho x >>%s/said\n%s\n" % (
+                        folder, script))
+                os.chmod(path, 0o755)
+
+            tool("exec /usr/bin/sleep 20")
             start = time.monotonic()
-            with mock.patch.dict(os.environ, {"PATH": folder}), \
-                    mock.patch.object(ui, "PATIENCE", 0.5):
-                self.assertTrue(ui._notify("x"))
+            with mock.patch.dict(os.environ, {"PATH": folder,
+                                              "DISPLAY": ":nothing"}), \
+                    mock.patch.object(ui, "PATIENCE", 0.5), \
+                    mock.patch.object(ui, "visible_terminal",
+                                      return_value=False), \
+                    contextlib.redirect_stderr(err):
+                ui.note("one")
+                ui.note("two")
+                ui._silent.clear()
+                tool("exit 1")
+                ui.note("three")
+                tool("exit 0")
+                ui.note("four")
             self.assertLess(time.monotonic() - start, 10)
+            with open(folder + "/said", encoding="ascii") as file:
+                self.assertEqual(file.read(), "x\n" * 3)
+        self.assertEqual(err.getvalue(),
+                         "axp98: one\naxp98: two\naxp98: three\n")
 
     def test_strange_names_stay_on_one_line(self):
         self.assertEqual(ui.shown("a\nb\x1b[1m\u202ec").count("\n"), 0)
