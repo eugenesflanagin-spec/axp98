@@ -168,6 +168,15 @@ def _from_disks(name, known, reset, in_place):
     lines = sorted((line for line in known.disks if not line.get("added")),
                    key=lambda line: (line.get("role") == manifest.HARD_DISK,
                                      line["n"]))
+    notes = []
+    if in_place and any(map(manifest.counts, lines)):
+        # A title starts without its user disk, and the user may have another.
+        for line in [line for line in lines if not manifest.counts(line)]:
+            place = manifest.place_of(line, True)
+            if not os.path.isfile(place):
+                lines.remove(line)
+                notes.append("%s is not there, so the title starts without "
+                             "this user disk" % place)
     sources = list(dict.fromkeys(manifest.place_of(line, in_place)
                                  for line in lines))
     if reset or in_place or not all(os.path.isfile(known.path_of(line))
@@ -175,6 +184,7 @@ def _from_disks(name, known, reset, in_place):
         _must_be_there(name, sources)
         title = titles.from_paths(sources, False)
         title.name = name
+        title.notes += notes
         return title, None, []
     opened = []
     for line in lines:

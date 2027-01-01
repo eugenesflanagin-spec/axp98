@@ -333,6 +333,20 @@ class SameTitle(Lists):
         self.assertEqual(len(read(path)), len(first))
         self.assertEqual(self.title(path), title)
 
+    def test_another_user_disk_for_disks_that_hold_their_saves(self):
+        """The message names the disk that has the saves, and no private copy
+        when there is none."""
+        game = self.file("a/quest.hdm", floppy("quest", True))
+        mine, yours = (self.file("a/%s.hdm" % name, bytes(1261568))
+                       for name in ("mine", "yours"))
+        self.start("--saves", "original", "--remember", game, mine)
+        self.save(mine)
+        self.assertIn("is kept with its saves: %s\n" % mine,
+                      self.start(game, yours))
+        os.remove(mine)
+        third = self.file("a/third.hdm", bytes(1261568))
+        self.assertIn("is kept with its saves: %s\n" % yours,
+                      self.start(game, third))
 
     def test_back_from_the_original_to_a_private_copy(self):
         """The copy is made of the disk with the save, and nothing has been

@@ -192,6 +192,26 @@ class WithoutOurPlayer(Entries):
                 self.assertEqual(self.started(), words)
                 shutil.rmtree(self.base + "/data")
 
+    def test_a_user_disk_that_is_gone(self):
+        """A title that saves into its own disks starts without it."""
+        game = self.file("a/quest.hdm", b.fat_floppy(DOS, b.LOADER))
+        mine, yours = (self.file("a/%s.hdm" % name, bytes(1261568))
+                       for name in ("mine", "yours"))
+        self.start("--saves", "original", "--remember", game, mine)
+        ident, _ = self.entry()
+        self.start(game, yours)
+        os.remove(mine)
+        self.started()
+        self.assertIn(mine + " is not there", self.start("--entry", ident))
+        words = self.started()
+        self.assertEqual([os.path.realpath(one) for one in words
+                          if one.endswith(".hdm")], [game, yours])
+        os.remove(yours)
+        self.start("--entry", ident)
+        os.rename(game, game + ".away")
+        self.assertIn(game + " is not there",
+                      self.start("--entry", ident, code=4))
+
     def test_a_player_that_is_not_there_is_no_test_build(self):
         """Only the name of one is set, and it is used nowhere."""
         del os.environ["AXP98_MENU"]
