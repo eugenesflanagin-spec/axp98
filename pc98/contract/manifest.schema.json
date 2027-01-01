@@ -12,6 +12,11 @@
       "const": 1
     },
     "title": {"description": "The id of the title, the same as the name of the folder.", "$ref": "job.schema.json#/properties/title/properties/id"},
+    "own": {
+      "description": "The files of the user that the title saves into when its profile says saves = original. They were all opened in one start, with --saves original or with the answer that the disks were moved to them, and the list is only ever written as a whole. No other file of the user is written. Empty when the title never saved into files of the user, or when nobody knows into which. Missing in lists of version 0.1.1 and older.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/source"}
+    },
     "disks": {
       "type": "array",
       "items": {
@@ -52,14 +57,14 @@
             }
           },
           "in_place": {
-            "description": "True when saves go into the original. Its sectors change with every save, so it is found by its path or by in_place_sha256.",
+            "description": "True when saves go into the original. Its sectors change with every save, so the title is found by its path or by in_place_sha256. It does not say which file may be written, see own.",
             "type": "boolean"
           },
           "in_place_sha256": {
-            "description": "Of the sectors of the original after a title wrote into it, so it is found again at another place. Another file with the sum sectors_sha256 is then a copy of its first state, and not this disk.",
+            "description": "Of the sectors of the original after a title wrote into it, so the title is found again when the disk is at another place. It does not say that the file may be written, because a backup has the same sum.",
             "$ref": "#/$defs/sum"
           },
-          "last": {"description": "Where the original was opened last. With in_place it is the file that holds the saves, and another copy of it does not change this. Missing when that was never another place than source.", "$ref": "#/$defs/source"},
+          "last": {"description": "Where the original was opened last. Missing when that was never another place than source.", "$ref": "#/$defs/source"},
           "kept": {
             "description": "Other private copies of this disk in media that hold saves. They were put aside when there were two.",
             "type": "array",

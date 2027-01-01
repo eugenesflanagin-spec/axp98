@@ -1,6 +1,7 @@
 {
   "format": 1,
   "title": "example-adventure-0123456789ab",
+  "own": ["/path/of/games/User.hdm"],
   "disks": [
     {
       "n": 1,
