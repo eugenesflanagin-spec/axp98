@@ -104,7 +104,7 @@ By default the files you open are **never changed**. Each title gets a private c
 
 `--reset-saves` starts again from the originals. The old copy is kept under a dated name, not deleted.
 
-**Disks that you use with `--saves original` may be moved.** Their contents change with each save, so pc98run notes a new check sum when the title has ended. Open them once at their new place, all disks of the title together: it is the same title, and its entry in the menu works again. If pc98run could not make this note, for example because of a power failure, disks that you move are a new title with a new entry. Their saves are not lost, because they are in the disks themselves.
+**Disks that you use with `--saves original` may be moved.** Their contents change with each save, so pc98run notes a new check sum when the title has ended. Open them once at their new place, all disks of the title together: it is the same title, and its entry in the menu works again. If one of its disks is not there any more, open the others once with `--saves original`. If pc98run could not make this note, for example because of a power failure, disks that you move are a new title with a new entry. Their saves are not lost, because they are in the disks themselves.
 
 **A second copy of such disks is not changed**, for example a backup in another folder. The disks that you open together count as one set: when one of them is not the disk that the title saves into, none of them is changed. They get a private copy, as a title of their own or with the saves of this title. In the second case a message names the disk that is not changed. Two things let the program write into the second copy: `--saves original` when you open it, and `saves = original` in the settings for all titles.
 
