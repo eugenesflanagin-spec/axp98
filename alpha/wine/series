@@ -17,3 +17,4 @@ N01-old-exports.patch
 N02-service-machine.patch
 N03-font-in-program.patch
 N04-strupr.patch
+N05-old-process-list.patch

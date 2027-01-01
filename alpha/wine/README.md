@@ -121,6 +121,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | N02-service-machine | 5 | a service of an Alpha program starts from the system folder for Alpha |
 | N03-font-in-program | 1 | fonts inside programs for Alpha |
 | N04-strupr | 1 | `_strupr` makes capital letters |
+| N05-old-process-list | 3 | the list of processes and the record of the file cache as programs up to NT 4 know them |
 
 A file can be in more than one patch.
 

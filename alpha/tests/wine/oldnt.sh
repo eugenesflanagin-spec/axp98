@@ -9,6 +9,20 @@ wants() { [ "$wanted" = "  " ] || [[ $wanted == *" $1 "* ]]; }
 t() { # PROGRAM CHECK [ARGUMENT]
   wants $2 || return; timeout ${T:-120} $WINE "$@" 2>/tmp/err | tr -d '\r' >/tmp/out; result ${PIPESTATUS[0]} "$*"
 }
+made_for() { # SUBSYSTEM SYSTEM IMAGE FILE: a copy of the program that says in its header for which Windows it was made
+  python3 - "$@" <<'EOF'
+import struct, sys
+program = bytearray(open("oldnt.exe", "rb").read())
+optional = struct.unpack_from("<I", program, 60)[0] + 24
+for place, version in zip((48, 40, 44), sys.argv[1:4]):
+    struct.pack_into("<HH", program, optional + place, *map(int, version.split(".")))
+open(sys.argv[4], "wb").write(program)
+EOF
+}
+made_for 3.10 1.0 0.0 oldnt31.exe     # a program of Windows NT 3.1
+made_for 4.0 4.0 4.0 oldnt40.exe      # a part of Windows NT 4 or of one of its kits
+made_for 4.0 4.0 0.0 oldntapp.exe     # a program of somebody else for NT 4
+made_for 4.0 5.0 5.0 oldnt50.exe      # a part of a test version of Windows 2000 for Alpha
 t oldnt.exe exports
 t oldnt.exe threads
 if wants service; then
@@ -26,4 +40,10 @@ if wants service; then
 fi
 t oldnt.exe font
 t oldnt.exe strupr
+t oldnt31.exe processes old
+t oldnt40.exe processes old
+t oldntapp.exe processes new
+t oldnt50.exe processes new
+t oldnt.exe processes new
+t oldnt.exe cache
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]

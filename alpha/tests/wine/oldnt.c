@@ -224,6 +224,55 @@ static void test_strupr( const char *arg )
     check( !strcmp( text, "kill @`az{[ notepad_9" ), "_strlwr makes small letters" );
 }
 
+/* Up to NT 4 the table of the threads began 136 bytes after the start of a process record, since Windows 2000 it is 184. */
+static void test_processes( const char *arg )
+{
+    static BYTE buffer[0x80000];
+    DWORD expect = arg && !strcmp( arg, "old" ) ? 136 : 184, found = 0;
+    THREADENTRY32 entry = { sizeof(entry) };
+    int threads = 0, own = 0, empty = 0;
+    HANDLE snapshot;
+    ULONG size;
+    BYTE *pos;
+
+    check( !NtQuerySystemInformation( SystemProcessInformation, buffer, sizeof(buffer), &size ), "the process list can be read" );
+    for (pos = buffer; ; pos += *(DWORD *)pos)
+    {
+        DWORD count = *(DWORD *)(pos + 4), i;
+
+        if (*(DWORD *)(pos + 68) == GetCurrentProcessId())
+            for (i = 0; i < count; i++)  /* a thread record has 64 bytes, the numbers of process and thread are at 32 and 36 */
+            {
+                if (*(DWORD *)(pos + 136 + i * 64 + 36) == GetCurrentThreadId()) found = 136;
+                else if (*(DWORD *)(pos + 184 + i * 64 + 36) == GetCurrentThreadId()) found = 184;
+            }
+        if (!*(DWORD *)pos) break;
+    }
+    check( found == expect, "the threads are at %lu, a program of this version looks at %lu", found, expect );
+
+    snapshot = CreateToolhelp32Snapshot( TH32CS_SNAPTHREAD, 0 );
+    if (Thread32First( snapshot, &entry )) do
+    {
+        threads++;
+        if (!entry.th32ThreadID) empty++;
+        if (entry.th32ThreadID == GetCurrentThreadId() && entry.th32OwnerProcessID == GetCurrentProcessId()) own++;
+    } while (Thread32Next( snapshot, &entry ));
+    CloseHandle( snapshot );
+    check( own == 1 && !empty, "Toolhelp: %d threads, own thread %d times, %d without a number", threads, own, empty );
+}
+
+/* NT 3.1 knows only the first three fields: size now, largest size, number of page faults. */
+static void test_cache( const char *arg )
+{
+    ULONG info[4] = { 0, 0, 0, 0x12345678 }, size = 0;
+    NTSTATUS status = NtQuerySystemInformation( SystemFileCacheInformation, info, 12, &size );
+
+    check( !status, "file cache, record of 12 bytes: status %lx", status );
+    check( info[3] == 0x12345678, "nothing is written behind the record" );
+    status = NtQuerySystemInformation( SystemFileCacheInformation, info, 8, &size );
+    check( status == STATUS_INFO_LENGTH_MISMATCH, "a record of 8 bytes is refused: %lx", status );
+}
+
 static const struct
 {
     const char *name;
@@ -234,6 +283,8 @@ static const struct
     { "threads", test_threads },
     { "font", test_font },
     { "strupr", test_strupr },
+    { "processes", test_processes },
+    { "cache", test_cache },
 };
 
 int main( int argc, char *argv[] )
