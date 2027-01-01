@@ -824,8 +824,9 @@ class Run:
                 if moves or not manifest.own_place(disk.line):
                     disk.line.update(in_place=True, last=disk.path,
                                      in_place_sha256=disk.sectors)
-            elif are_own:
-                disk.line.pop("in_place", None)
+            elif are_own and disk.line.pop("in_place", None):
+                # Lists of version 0.1.1 have no other sign of its place.
+                disk.line.setdefault("in_place_sha256", disk.sectors)
         self.add_disks(job)
         self.choose_drives(job)
         job.numbers = self.numbers

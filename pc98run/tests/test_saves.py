@@ -750,6 +750,19 @@ class SecondCopies(Played):
                 self.assertEqual([read(path) for path in backup], before)
                 self.forget("games/backup")
 
+    def test_a_list_of_version_011_and_a_user_disk_that_is_gone(self):
+        """One start with a private copy does not make the game disk, which
+        is at its place, another copy of itself."""
+        own = self.game("play", b.fat_floppy({"A": b"s" * 3000}))
+        self.assertInPlace(own, "--saves", "original", "--remember", own[0])
+        title = self.title(own[0])
+        self.as_version_011(title)
+        os.remove(own.pop())
+        self.assertPrivate("--saves", "copy", own[0])
+        for words in own, ("--entry", self.entry_of(title)):
+            self.assertInPlace(own, *words)
+            self.assertNotIn("another copy of", self.said)
+
     def test_a_list_of_version_011_and_a_part_of_the_disks(self):
         """The profile still names the archive, which had more of them."""
         archive, own = self.set("archive", "12"), self.set("play", "1")
