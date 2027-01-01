@@ -1,0 +1,160 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 17:56:50 -0500
+Subject: [PATCH] ntdll, kernel32: Export NtCurrentTeb and the Interlocked functions for Alpha.
+
+Windows NT 3.x for Alpha had them as real functions, and its programs import them. Later compilers
+put the instructions into the program.
+---
+ dlls/kernel32/compiler_alpha.c | 72 +++++++++++++++++++++++++++++++++++++++++-
+ dlls/kernel32/kernel32.spec    | 10 +++---
+ dlls/ntdll/ntdll.spec          |  2 +-
+ dlls/ntdll/signal_alpha.c      | 10 ++++++
+ 4 files changed, 87 insertions(+), 7 deletions(-)
+
+diff --git a/dlls/kernel32/compiler_alpha.c b/dlls/kernel32/compiler_alpha.c
+index 085f6c7..f9335d3 100644
+--- a/dlls/kernel32/compiler_alpha.c
++++ b/dlls/kernel32/compiler_alpha.c
+@@ -1,5 +1,5 @@
+ /*
+- * GetProcAddress for Alpha
++ * Functions of kernel32 in machine code for Alpha
+  *
+  * Copyright 2026 Eugene Flanagin
+  *
+@@ -57,4 +57,74 @@ __ASM_GLOBAL_FUNC( GetProcAddress,
+                    "ret $31,($26),1\n"
+                    __ASM_ALPHA_PDATA("GetProcAddress", "0", "0") )
+ 
++/*
++ * Programs made for Windows NT 3.x import the following functions. Later compilers put the instructions into the program.
++ * ldl_l and stl_c repeat until no other processor has changed the number in between; mb keeps the order of memory accesses.
++ */
++
++/***********************************************************************
++ *           InterlockedIncrement   		(KERNEL32.@)
++ */
++__ASM_GLOBAL_FUNC( InterlockedIncrement,
++                   "mb\n"
++                   "1:\tldl_l $0,0($16)\n\t"
++                   "addl $0,1,$0\n\t"
++                   "bis $31,$0,$1\n\t"
++                   "stl_c $1,0($16)\n\t"
++                   "beq $1,1b\n\t"
++                   "mb\n\t"
++                   "ret $31,($26),1" )
++
++/***********************************************************************
++ *           InterlockedDecrement   		(KERNEL32.@)
++ */
++__ASM_GLOBAL_FUNC( InterlockedDecrement,
++                   "mb\n"
++                   "1:\tldl_l $0,0($16)\n\t"
++                   "subl $0,1,$0\n\t"
++                   "bis $31,$0,$1\n\t"
++                   "stl_c $1,0($16)\n\t"
++                   "beq $1,1b\n\t"
++                   "mb\n\t"
++                   "ret $31,($26),1" )
++
++/***********************************************************************
++ *           InterlockedExchange   		(KERNEL32.@)
++ */
++__ASM_GLOBAL_FUNC( InterlockedExchange,
++                   "mb\n"
++                   "1:\tldl_l $0,0($16)\n\t"
++                   "bis $31,$17,$1\n\t"
++                   "stl_c $1,0($16)\n\t"
++                   "beq $1,1b\n\t"
++                   "mb\n\t"
++                   "ret $31,($26),1" )
++
++/***********************************************************************
++ *           InterlockedExchangeAdd   		(KERNEL32.@)
++ */
++__ASM_GLOBAL_FUNC( InterlockedExchangeAdd,
++                   "mb\n"
++                   "1:\tldl_l $0,0($16)\n\t"
++                   "addl $0,$17,$1\n\t"
++                   "stl_c $1,0($16)\n\t"
++                   "beq $1,1b\n\t"
++                   "mb\n\t"
++                   "ret $31,($26),1" )
++
++/***********************************************************************
++ *           InterlockedCompareExchange   	(KERNEL32.@)
++ */
++__ASM_GLOBAL_FUNC( InterlockedCompareExchange,
++                   "mb\n\t"
++                   "addl $18,0,$18\n"            /* as ldl_l gives it: with the sign in the upper half */
++                   "1:\tldl_l $0,0($16)\n\t"
++                   "cmpeq $0,$18,$1\n\t"
++                   "beq $1,2f\n\t"
++                   "bis $31,$17,$1\n\t"
++                   "stl_c $1,0($16)\n\t"
++                   "beq $1,1b\n"
++                   "2:\tmb\n\t"
++                   "ret $31,($26),1" )
++
+ #endif /* __alpha__ */
+diff --git a/dlls/kernel32/kernel32.spec b/dlls/kernel32/kernel32.spec
+index 6b75dcb..f84cc26 100644
+--- a/dlls/kernel32/kernel32.spec
++++ b/dlls/kernel32/kernel32.spec
+@@ -983,13 +983,13 @@
+ @ stdcall InitializeSynchronizationBarrier(ptr long long)
+ @ stdcall InitializeSListHead(ptr) NTDLL.RtlInitializeSListHead
+ @ stdcall InitializeSRWLock(ptr) NTDLL.RtlInitializeSRWLock
+-@ stdcall -arch=i386 InterlockedCompareExchange (ptr long long)
++@ stdcall -arch=i386,alpha InterlockedCompareExchange (ptr long long)
+ @ stdcall -arch=i386 -ret64 InterlockedCompareExchange64(ptr int64 int64) NTDLL.RtlInterlockedCompareExchange64
+-@ stdcall -arch=i386 InterlockedDecrement(ptr)
+-@ stdcall -arch=i386 InterlockedExchange(ptr long)
+-@ stdcall -arch=i386 InterlockedExchangeAdd (ptr long )
++@ stdcall -arch=i386,alpha InterlockedDecrement(ptr)
++@ stdcall -arch=i386,alpha InterlockedExchange(ptr long)
++@ stdcall -arch=i386,alpha InterlockedExchangeAdd (ptr long )
+ @ stdcall InterlockedFlushSList(ptr) NTDLL.RtlInterlockedFlushSList
+-@ stdcall -arch=i386 InterlockedIncrement(ptr)
++@ stdcall -arch=i386,alpha InterlockedIncrement(ptr)
+ @ stdcall InterlockedPopEntrySList(ptr) NTDLL.RtlInterlockedPopEntrySList
+ @ stdcall InterlockedPushEntrySList(ptr ptr) NTDLL.RtlInterlockedPushEntrySList
+ @ stdcall -fastcall InterlockedPushListSList(ptr ptr ptr long) NTDLL.RtlInterlockedPushListSList
+diff --git a/dlls/ntdll/ntdll.spec b/dlls/ntdll/ntdll.spec
+index 56fd141..8963dea 100644
+--- a/dlls/ntdll/ntdll.spec
++++ b/dlls/ntdll/ntdll.spec
+@@ -213,7 +213,7 @@
+ @ stdcall -syscall NtCreateTransaction(ptr long ptr ptr long long long long ptr ptr)
+ @ stdcall -syscall NtCreateUserProcess(ptr ptr long long ptr ptr long long ptr ptr ptr)
+ # @ stub NtCreateWaitablePort
+-@ stdcall -arch=i386 NtCurrentTeb()
++@ stdcall -norelay -arch=i386,alpha NtCurrentTeb()
+ @ stdcall -syscall NtDebugActiveProcess(long long)
+ @ stdcall -syscall NtDebugContinue(long ptr long)
+ @ stdcall -syscall=0x0034 NtDelayExecution(long ptr)
+diff --git a/dlls/ntdll/signal_alpha.c b/dlls/ntdll/signal_alpha.c
+index 104a32c..a118202 100644
+--- a/dlls/ntdll/signal_alpha.c
++++ b/dlls/ntdll/signal_alpha.c
+@@ -1169,6 +1169,16 @@ __ASM_GLOBAL_FUNC( RtlRaiseException,
+                    __ASM_ALPHA_PDATA("RtlRaiseException", "0", "0") )
+ 
+ 
++/***********************************************************************
++ *           NtCurrentTeb (NTDLL.@)
++ *
++ * Programs made for Windows NT 3.x import it. Later compilers put the instruction into the program.
++ */
++__ASM_GLOBAL_FUNC( NtCurrentTeb,
++                   "call_pal 0xab\n\t"
++                   "ret $31,($26),1" )
++
++
+ /***********************************************************************
+  *           RtlUserThreadStart (NTDLL.@)
+  *
+-- 
+2.55.0
+

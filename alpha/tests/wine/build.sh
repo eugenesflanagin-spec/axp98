@@ -3,7 +3,7 @@
 # axp98 is Copyright (C) 2026 by Eugene Flanagin. Licensed under the GNU LGPL, version 2.1 or later.
 cd "$(dirname "$0")"; O=/work/run/bin; mkdir -p $O; B=/work/build-wine
 F="-target alpha-windows --no-default-config -O2 -fno-strict-aliasing -w -D_MSVCR_VER=60 -D__WINE_PE_BUILD -I$B/include -I/work/src/include -I/work/src/include/msvcrt"
-for p in ${*:-nt1 hello thr msgbox crtcmp cxxeh fault rules sysinfo stack libs overflow suspend pages}; do
+for p in ${*:-nt1 hello thr msgbox crtcmp cxxeh fault rules sysinfo stack libs overflow suspend pages oldnt}; do
   case $p in
   nt*) clang $F -c $p.c -o $O/$p.o && lld-link /machine:alpha /subsystem:console /entry:start /nodefaultlib /out:$O/$p.exe $O/$p.o $B/dlls/ntdll/alpha-windows/libntdll.a ;;
   *) S=-mconsole; L=$(sed -n "s|^// libraries: ||p" $p.c); grep -q WinMain $p.c && S=-mwindows

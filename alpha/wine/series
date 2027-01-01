@@ -13,3 +13,4 @@ P09-prefix.patch
 R1-compiler-rules.patch
 L1-axp98-cpus.patch
 L2-axp98-own-dlls.patch
+N01-old-exports.patch
