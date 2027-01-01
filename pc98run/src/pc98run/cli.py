@@ -785,19 +785,21 @@ class Run:
                 self.options) or self.have_moved(title, job):
             if len(files) < len(title.own):
                 self.notes.append(
-                    "this title now saves into fewer files than before: %s. "
-                    "If you want all of them, start them together once with "
-                    "--saves original" % _first(files))
+                    "this title %s into fewer files than before: %s. If you "
+                    "want all of them, start them together once with --saves "
+                    "original" % ("would save" if self.dry else "now saves",
+                                  _first(files)))
             title.data["own"] = files
         elif other and (title.own or self.profile.get("saves") == "original"):
             text = "%(path)s is not %(one)s that this title saves into: " \
                 "%(own)s. So" if title.own else "pc98run does not know into " \
                 "which %(disks)s this title saves, so"
             self.notes.append((
-                text + " %(yours)s changed, and %(copy)s is used. To let the "
-                "title save into your %(disks)s, start %(them)s once with "
-                "--saves original") % {**title.WORDS, "path": other[0],
-                                       "own": _first(title.own or other)})
+                text + " %(yours)s changed, and %(copy)s is used, which can "
+                "hold older saves. To let the title save into your %(disks)s, "
+                "start %(them)s once with --saves original") % {
+                    **title.WORDS, "path": other[0],
+                    "own": _first(title.own or other)})
             return False
         return True
 

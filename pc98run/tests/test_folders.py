@@ -26,6 +26,8 @@ from test_launcher import tree  # noqa: E402
 from test_player import PC98_PROGRAM, Player  # noqa: E402
 
 COUNT = """
+if WAY == "--message":               # a window with a text and no start
+    sys.exit()
 def read(name):
     path = os.path.join(JOB["folder"], name)
     return open(path).read() if os.path.exists(path) else ""

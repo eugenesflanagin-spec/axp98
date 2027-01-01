@@ -988,7 +988,7 @@ Sometimes this is not clear, for example when a file was changed or when only a 
 
 **If you chose `original` and have moved your files:** open them once at their new place, all disks together, and answer the question with "Yes". If no question comes, another program has written into them. Then start them once with `--saves original --remember`. They get a new entry in the menu and keep the saves that they hold.
 
-**Saves in two places:** the private copy and your own files are separate, and their saves are never joined. This can happen when a title first used its private copy and later `original`, or after the answer "No" to that question. `pc98run` then says that the other place holds saves too. `--saves copy` starts the title with those in the private copy.
+**Saves in two places:** the private copy (for a large folder the overlay) and your own files are separate, and their saves are never joined. This can happen when a title first used its private copy and later `original`, or after the answer "No" to that question. `pc98run` then says that the other place holds saves too, and which option starts the title with them: `--saves copy` for the private copy, `--saves overlay` for the overlay.
 
 ### 9.3 What axp98 writes when it starts an Alpha program
 

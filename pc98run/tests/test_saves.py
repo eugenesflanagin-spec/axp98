@@ -551,6 +551,10 @@ class OwnDisks(Played):
         self.begin(own)
         self.assertInPlace(own[:1], "--no-siblings", own[0])
         self.assertNotIn("fewer", self.said)
+        code, out, _ = self.run_cli("--dry-run", "--saves", "original",
+                                    "--no-siblings", own[0])
+        self.assertEqual(code, 0)
+        self.assertIn("would save into fewer files than before: ", out)
         self.assertInPlace(own[:1], "--saves", "original", "--no-siblings",
                            own[0])
         self.assertIn("now saves into fewer files than before: " + own[0] +
