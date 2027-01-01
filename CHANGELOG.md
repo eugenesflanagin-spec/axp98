@@ -11,9 +11,11 @@
   - questions and error messages get a window with kdialog or zenity when PySide6 is not installed. An error message stays until you have read it;
   - for a disk without DOS, pc98run says what helps;
   - when the drive is full or a folder cannot be written, it names the folder, starts nothing and leaves every save as it was;
-  - a question that nobody can answer names the option that gives the answer, and nothing is asked when no emulator could run the title;
+  - a question that nobody can answer names the option that gives the answer. When no emulator could run the title, pc98run does not ask which program starts it, for which computer that program is, or whether you have moved your files;
   - a desktop that takes no notification no longer stops a title or a message;
-  - with `--saves original` a title saves only into the disks that you opened with this option. Versions 0.1.0 and 0.1.1 wrote into every copy that you opened, also into a backup. When you have moved the disks, pc98run asks once whether these are the same ones. If an old version opened a disk at several places, nothing is written into your disks until you start the right ones once with `--saves original`;
+  - with `--saves original` a title saves only into the disks, or into the folder, that you opened with this option. Versions 0.1.0 and 0.1.1 wrote into every copy that they took for the same title, also into a backup. When you have moved the disks or the folder, pc98run asks whether these are the same ones, at each start until you answer *Yes*;
+  - after an update pc98run does not always know into which of your files a title saves. This is so when an old version opened them at several places, when the title has a private copy as well, and for titles of several disks from version 0.1.0. Then nothing is written into your files until you start the right ones once with `--saves original`;
+  - a start leaves no folders named `__pycache__` beside the files of pc98run;
   - names of disk images, of folders that you open and of titles may hold any sign, such as `=`, `[` or a line break, and may be long;
   - a DOS program in a folder needs a name that DOS knows. pc98run says so at once. Before, DOSBox-X opened and closed without a word;
   - quotation marks around the value of `start`, or around the name of a program, in the profile of a title are read as in JSON. Before, they counted as a part of the name;

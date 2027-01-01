@@ -104,13 +104,17 @@ By default the files you open are **never changed**. Each title gets a private c
 
 `--reset-saves` starts again from the originals. The old copy is kept under a dated name, not deleted.
 
-**With `--saves original` a title saves into the disks that you open with this option, and into no others.** With `--remember` as well, it goes on saving there when you open these disks without the option, or start its entry in the menu. Any other copy of them, such as a backup, is not changed: pc98run uses a private copy and says so. A backup with saves that pc98run does not know becomes a title of its own, without this message. If you have moved the disks, open them once at their new place, all of them together. pc98run cannot tell them from a backup, so it asks. After *Yes* the title saves there from now on. After *No*, or when nobody can be asked, they are not changed. Start the right disks once with `--saves original` when only some of them were moved, when one is lost, or when pc98run says that it does not know them, which can happen after an update from version 0.1.0 or 0.1.1. `saves = original` in the settings for all titles means every disk that you open, also a backup.
+**With `--saves original` a title saves into the disks, or into the folder, that you open with this option, and into no others.** With `--remember` as well, it goes on saving there when you open them without the option, or start its entry in the menu. Any other copy, such as a backup, is not changed: pc98run uses a private copy or an overlay and says so. A backup that holds other saves can become a title of its own, without this message. `saves = original` in the settings for all titles means everything that you open, also a backup.
+
+**If you have moved these disks or this folder**, open them once at their new place, all disks together. pc98run cannot tell them from a backup, so it asks. After *Yes* the title saves there from now on. After *No*, or when nobody can be asked, they are not changed. The title uses its private copy then, and pc98run asks again at the next start. What you save in the private copy is not joined with the saves in your own files. `--saves copy` uses it again. If no question comes, another program has written into them, and pc98run does not know them any more. Then start them once with `--saves original --remember`. They become a new title with an entry of its own, and go on with the saves that they hold.
+
+Start the right disks once with `--saves original` when only some of them were moved, when one is lost, or when pc98run says that it does not know into which disks or into which folder the title saves. This can happen after an update from version 0.1.0 or 0.1.1.
 
 **Two titles that share a disk**, for example a data disk, and that both use `--saves original`: after you have moved all their files, only the title that used the shared disk last is found again. Open the other one with `--saves original --remember`. It gets a new entry and goes on with the saves in its disks. Without this option it also finds its saves, but goes on in a private copy.
 
 **Links in a folder:** the private copy holds the file that a link leads to. Links to folders, links that lead nowhere, pipes and devices are left out, and a message names them when the copy is made. If a program needs the files behind a link to a folder, put a real folder in its place and use `--reset-saves`. When a link leads to a file that cannot be read or reached, nothing is copied or started. pc98run does not copy a folder that holds its own private copies, such as your whole home folder. Put the program and its files into a folder of their own.
 
-**All emulators use the same private copy**, so your saves go with the title when you change from one to another. A private copy, an overlay and the original are separate from each other. If a title has saves in another of these places than the one you use, pc98run tells you at every start where they are. A folder that was started with an overlay stays with it, until you choose `--saves copy --remember`.
+**All emulators use the same private copy**, so your saves go with the title when you change from one to another. A private copy, an overlay and your own files are separate from each other, and the saves in them are never joined. When a title saves into your own files and its private copy or its overlay holds saves too, pc98run says so at every start and names `--saves copy` or `--saves overlay`, which uses them. The other way round it does not know this: when it uses the private copy, it says at most that your own files have changed since the copy was made. A folder that was started with an overlay stays with it, until you choose `--saves copy --remember`.
 
 ### How a title on disks is recognised
 
@@ -134,12 +138,12 @@ pc98run remembers the answer. `--choose-saves` asks again. It also offers the sa
 
 ### How a title in a folder is recognised
 
-pc98run knows such a title by **the files in the folder and by its place**. The name of the folder does not matter. Beside the private copy there is a list with the size, the time and a check sum of each file of the original, `folder.json`.
+pc98run knows such a title by **the files in the folder and by its place**. The name of the folder does not matter. Beside the private copy there is a list with the size, the time and a check sum of each file of the original, `folder.json`. It also names the folder that the title saves into with `--saves original`.
 
 | You open | What happens |
 |---|---|
 | The same folder at the same place | The same title with its saves |
-| The folder after you renamed or moved it, or a second copy of it | The same title with the same saves. For a second copy, `--choose-saves` can make a title of its own. |
+| The folder after you renamed or moved it, or a second copy of it | The same title with the same private copy. For a second copy, `--choose-saves` can make a title of its own. For a title that saves into your own folder, see [above](#your-saves-and-your-original-files). |
 | A folder in which some files differ, such as a translation, while the first folder is still there | Two titles with two sets of saves, even when the names and the programs are the same |
 | The same, but the first folder is not there any more | pc98run asks whether it is the same title |
 | The same place, but most of the files that were there have gone, and the program that was started is gone or changed, too | pc98run asks |
