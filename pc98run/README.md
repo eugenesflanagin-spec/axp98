@@ -80,7 +80,7 @@ Blank disks and user disks do not count in this comparison, because many titles 
 
 Two versions of one disk in the same folder are known by their names only: the names are the same except for a word such as `en`, `eng`, `jp` or `[T-En]`, or for any note behind `Disk 1`. With other names, put each version in a folder of its own, or name the disks yourself and add `--no-siblings`. If you name two versions together, they are a title of their own.
 
-pc98run remembers the answer. `--choose-saves` asks again. It also offers the saves that you did not choose. If nobody can be asked, because pc98run was not started in a terminal and PySide6 is missing, or because of `--no-ask`, the disks get saves of their own for the time being. The message names the earlier folder, and the question comes at the next start that can ask it. If you saved in the meantime, the question says so. The saves that you do not choose are kept, and a message names their folder. If you cancel the question, nothing is started.
+pc98run remembers the answer. `--choose-saves` asks again. It also offers the saves that you did not choose. If nobody can be asked, because pc98run was not started in a terminal and PySide6 is missing or has no working display, or because of `--no-ask`, the disks get saves of their own for the time being. The message names the earlier folder, and the question comes at the next start that can ask it. If you saved in the meantime, the question says so. The saves that you do not choose are kept, and a message names their folder. If you cancel the question, nothing is started.
 
 ### Saves of version 0.1.0
 

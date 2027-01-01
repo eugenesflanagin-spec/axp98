@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] pdh: Calculate the time since the start of the system as a floating point number.
+
+Not specific to Alpha.
+---
+ dlls/pdh/pdh_main.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/pdh/pdh_main.c b/dlls/pdh/pdh_main.c
+index 73133bd..0fe1cce 100644
+--- a/dlls/pdh/pdh_main.c
++++ b/dlls/pdh/pdh_main.c
+@@ -312,7 +312,9 @@ static PDH_STATUS format_value( struct counter *counter, DWORD format, union val
+     }
+     else if (format & PDH_FMT_DOUBLE)
+     {
+-        if (format & PDH_FMT_1000) value->doubleValue = raw2->doublevalue * 1000;
++        /* the time since the start is kept as a whole number */
++        if (counter->type == TYPE_UPTIME) value->doubleValue = (double)raw2->largevalue * (format & PDH_FMT_1000 ? 1000 : pow( 10, factor ));
++        else if (format & PDH_FMT_1000) value->doubleValue = raw2->doublevalue * 1000;
+         else value->doubleValue = raw2->doublevalue * pow( 10, factor );
+     }
+     else
+-- 
+2.55.0
+

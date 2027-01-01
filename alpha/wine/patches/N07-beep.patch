@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] kernelbase: Return from Beep when the tone is over.
+
+Programs use this function as a clock. Not specific to Alpha.
+---
+ dlls/kernelbase/console.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/dlls/kernelbase/console.c b/dlls/kernelbase/console.c
+index 8f9fa58..d2f1f50 100644
+--- a/dlls/kernelbase/console.c
++++ b/dlls/kernelbase/console.c
+@@ -2197,6 +2197,8 @@ BOOL WINAPI Beep( DWORD frequency, DWORD duration )
+     /* FIXME: we should not require a console to be attached */
+     console_ioctl( RtlGetCurrentPeb()->ProcessParameters->ConsoleHandle,
+                    IOCTL_CONDRV_BEEP, NULL, 0, NULL, 0, NULL );
++    /* the function returns when the tone is over, and programs use it as a clock */
++    if (duration != INFINITE) SleepEx( duration, TRUE );
+     return TRUE;
+ }
+ 
+-- 
+2.55.0
+

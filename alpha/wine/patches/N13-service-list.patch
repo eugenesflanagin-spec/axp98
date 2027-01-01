@@ -1,0 +1,252 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] advapi32: Give the list of services in parts.
+
+With a small buffer the records were empty, and the next call began again with the first service. Not
+specific to Alpha.
+---
+ dlls/advapi32/service.c | 194 ++++++++++++++++++++----------------------------
+ 1 file changed, 80 insertions(+), 114 deletions(-)
+
+diff --git a/dlls/advapi32/service.c b/dlls/advapi32/service.c
+index bcf92d7..83c0c62 100644
+--- a/dlls/advapi32/service.c
++++ b/dlls/advapi32/service.c
+@@ -121,6 +121,83 @@ BOOL WINAPI UnlockServiceDatabase( SC_LOCK lock )
+ 
+ }
+ 
++static DWORD get_string_size( const WCHAR *str, BOOL unicode )
++{
++    if (!str) return 0;
++    if (unicode) return (lstrlenW( str ) + 1) * sizeof(WCHAR);
++    return WideCharToMultiByte( CP_ACP, 0, str, -1, NULL, 0, NULL, NULL );
++}
++
++static void *put_string( char **buffer, const WCHAR *str, BOOL unicode )
++{
++    DWORD size = get_string_size( str, unicode );
++    char *ret = *buffer;
++
++    if (!str) return NULL;
++    if (unicode) memcpy( ret, str, size );
++    else WideCharToMultiByte( CP_ACP, 0, str, -1, ret, size, NULL, NULL );
++    *buffer += size;
++    return ret;
++}
++
++/* Puts as many services into the buffer as it can hold, beginning with number *resume. If there are more, *resume is
++ * the number of the next one, and *ret_size is the size that the rest needs. */
++static BOOL enum_services_status( SC_HANDLE manager, DWORD type, DWORD state, ENUM_SERVICE_STATUSW *status, DWORD size,
++                                  DWORD *ret_size, DWORD *ret_count, DWORD *resume, BOOL unicode )
++{
++    ENUM_SERVICE_STATUS_PROCESSW *list = NULL;
++    DWORD alloc = 0, total = 0, first = resume ? *resume : 0, count = 0, used = 0, rest = 0, len, i;
++    char *strings;
++
++    *ret_size = *ret_count = 0;
++    while (!EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, type, state, (BYTE *)list, alloc,
++                                   &alloc, &total, NULL, NULL ))
++    {
++        free( list );
++        if (GetLastError() != ERROR_MORE_DATA) return FALSE;
++        if (!(list = malloc( alloc )))
++        {
++            SetLastError( ERROR_NOT_ENOUGH_MEMORY );
++            return FALSE;
++        }
++    }
++
++    for (i = first; i < total; i++)
++    {
++        len = sizeof(*status) + get_string_size( list[i].lpServiceName, unicode ) + get_string_size( list[i].lpDisplayName, unicode );
++        if (!rest && used + len <= size)
++        {
++            used += len;
++            count++;
++        }
++        else rest += len;
++    }
++
++    strings = (char *)(status + count);
++    for (i = 0; i < count; i++)
++    {
++        const ENUM_SERVICE_STATUS_PROCESSW *service = &list[first + i];
++
++        status[i].lpServiceName = put_string( &strings, service->lpServiceName, unicode );
++        status[i].lpDisplayName = put_string( &strings, service->lpDisplayName, unicode );
++        status[i].ServiceStatus.dwServiceType             = service->ServiceStatusProcess.dwServiceType;
++        status[i].ServiceStatus.dwCurrentState            = service->ServiceStatusProcess.dwCurrentState;
++        status[i].ServiceStatus.dwControlsAccepted        = service->ServiceStatusProcess.dwControlsAccepted;
++        status[i].ServiceStatus.dwWin32ExitCode           = service->ServiceStatusProcess.dwWin32ExitCode;
++        status[i].ServiceStatus.dwServiceSpecificExitCode = service->ServiceStatusProcess.dwServiceSpecificExitCode;
++        status[i].ServiceStatus.dwCheckPoint              = service->ServiceStatusProcess.dwCheckPoint;
++        status[i].ServiceStatus.dwWaitHint                = service->ServiceStatusProcess.dwWaitHint;
++    }
++    free( list );
++
++    *ret_count = count;
++    *ret_size = rest;
++    if (resume) *resume = rest ? first + count : 0;
++    if (!rest) return TRUE;
++    SetLastError( ERROR_MORE_DATA );
++    return FALSE;
++}
++
+ /******************************************************************************
+  * EnumServicesStatusA [ADVAPI32.@]
+  */
+@@ -129,12 +206,6 @@ EnumServicesStatusA( SC_HANDLE hmngr, DWORD type, DWORD state, LPENUM_SERVICE_ST
+                      services, DWORD size, LPDWORD needed, LPDWORD returned,
+                      LPDWORD resume_handle )
+ {
+-    BOOL ret;
+-    unsigned int i;
+-    ENUM_SERVICE_STATUSW *servicesW = NULL;
+-    DWORD sz, n;
+-    char *p;
+-
+     TRACE("%p 0x%lx 0x%lx %p %lu %p %p %p\n", hmngr, type, state, services, size, needed,
+           returned, resume_handle);
+ 
+@@ -148,44 +219,8 @@ EnumServicesStatusA( SC_HANDLE hmngr, DWORD type, DWORD state, LPENUM_SERVICE_ST
+         SetLastError( ERROR_INVALID_ADDRESS );
+         return FALSE;
+     }
+-
+-    sz = max( 2 * size, sizeof(*servicesW) );
+-    if (!(servicesW = malloc( sz )))
+-    {
+-        SetLastError( ERROR_NOT_ENOUGH_MEMORY );
+-        return FALSE;
+-    }
+-
+-    ret = EnumServicesStatusW( hmngr, type, state, servicesW, sz, needed, returned, resume_handle );
+-    if (!ret) goto done;
+-
+-    p = (char *)services + *returned * sizeof(ENUM_SERVICE_STATUSA);
+-    n = size - (p - (char *)services);
+-    ret = FALSE;
+-    for (i = 0; i < *returned; i++)
+-    {
+-        sz = WideCharToMultiByte( CP_ACP, 0, servicesW[i].lpServiceName, -1, p, n, NULL, NULL );
+-        if (!sz) goto done;
+-        services[i].lpServiceName = p;
+-        p += sz;
+-        n -= sz;
+-        if (servicesW[i].lpDisplayName)
+-        {
+-            sz = WideCharToMultiByte( CP_ACP, 0, servicesW[i].lpDisplayName, -1, p, n, NULL, NULL );
+-            if (!sz) goto done;
+-            services[i].lpDisplayName = p;
+-            p += sz;
+-            n -= sz;
+-        }
+-        else services[i].lpDisplayName = NULL;
+-        services[i].ServiceStatus = servicesW[i].ServiceStatus;
+-    }
+-
+-    ret = TRUE;
+-
+-done:
+-    free( servicesW );
+-    return ret;
++    return enum_services_status( hmngr, type, state, (ENUM_SERVICE_STATUSW *)services, size, needed, returned,
++                                 resume_handle, FALSE );
+ }
+ 
+ /******************************************************************************
+@@ -195,10 +230,6 @@ BOOL WINAPI
+ EnumServicesStatusW( SC_HANDLE manager, DWORD type, DWORD state, ENUM_SERVICE_STATUSW *status,
+                      DWORD size, DWORD *ret_size, DWORD *ret_count, DWORD *resume_handle )
+ {
+-    ENUM_SERVICE_STATUS_PROCESSW *status_ex;
+-    DWORD alloc_size, count, i;
+-    WCHAR *p;
+-
+     TRACE("%p 0x%lx 0x%lx %p %lu %p %p %p\n", manager, type, state, status, size,
+           ret_size, ret_count, resume_handle);
+ 
+@@ -207,77 +238,12 @@ EnumServicesStatusW( SC_HANDLE manager, DWORD type, DWORD state, ENUM_SERVICE_ST
+         SetLastError( ERROR_INVALID_HANDLE );
+         return FALSE;
+     }
+-
+     if (!ret_size || !ret_count)
+     {
+         SetLastError( ERROR_INVALID_PARAMETER );
+         return FALSE;
+     }
+-
+-    *ret_size = 0;
+-    *ret_count = 0;
+-    if (!EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, type, state,
+-                                NULL, 0, &alloc_size, &count, resume_handle, NULL )
+-            && GetLastError() != ERROR_MORE_DATA)
+-        return FALSE;
+-
+-    if (!(status_ex = malloc( alloc_size )))
+-    {
+-        SetLastError( ERROR_NOT_ENOUGH_MEMORY );
+-        return FALSE;
+-    }
+-
+-    if (!EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, type, state, (BYTE *)status_ex,
+-                                alloc_size, &alloc_size, &count, resume_handle, NULL )
+-            && GetLastError() != ERROR_MORE_DATA)
+-    {
+-        free( status_ex );
+-        return FALSE;
+-    }
+-
+-    for (i = 0; i < count; i++)
+-    {
+-        *ret_size += sizeof(ENUM_SERVICE_STATUSW);
+-        *ret_size += (lstrlenW( status_ex[i].lpServiceName ) + 1) * sizeof(WCHAR);
+-        if (status_ex[i].lpDisplayName)
+-            *ret_size += (lstrlenW( status_ex[i].lpDisplayName ) + 1) * sizeof(WCHAR);
+-
+-        if (*ret_size <= size)
+-            ++*ret_count;
+-    }
+-
+-    p = (WCHAR *)(status + *ret_count);
+-    for (i = 0; i < *ret_count; i++)
+-    {
+-        lstrcpyW( p, status_ex[i].lpServiceName );
+-        status[i].lpServiceName = p;
+-        p += lstrlenW( p ) + 1;
+-        if (status_ex[i].lpDisplayName)
+-        {
+-            lstrcpyW( p, status_ex[i].lpDisplayName );
+-            status[i].lpDisplayName = p;
+-            p += lstrlenW( p ) + 1;
+-        }
+-        else status[i].lpDisplayName = NULL;
+-
+-        status[i].ServiceStatus.dwServiceType             = status_ex[i].ServiceStatusProcess.dwServiceType;
+-        status[i].ServiceStatus.dwCurrentState            = status_ex[i].ServiceStatusProcess.dwCurrentState;
+-        status[i].ServiceStatus.dwControlsAccepted        = status_ex[i].ServiceStatusProcess.dwControlsAccepted;
+-        status[i].ServiceStatus.dwWin32ExitCode           = status_ex[i].ServiceStatusProcess.dwWin32ExitCode;
+-        status[i].ServiceStatus.dwServiceSpecificExitCode = status_ex[i].ServiceStatusProcess.dwServiceSpecificExitCode;
+-        status[i].ServiceStatus.dwCheckPoint              = status_ex[i].ServiceStatusProcess.dwCheckPoint;
+-        status[i].ServiceStatus.dwWaitHint                = status_ex[i].ServiceStatusProcess.dwWaitHint;
+-    }
+-
+-    free( status_ex );
+-    if (*ret_size > size)
+-    {
+-        SetLastError( ERROR_MORE_DATA );
+-        return FALSE;
+-    }
+-
+-    *ret_size = 0;
+-    return TRUE;
++    return enum_services_status( manager, type, state, status, size, ret_size, ret_count, resume_handle, TRUE );
+ }
+ 
+ /******************************************************************************
+-- 
+2.55.0
+

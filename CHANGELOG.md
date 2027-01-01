@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Installed Alpha programs appear in the menu of the desktop**, with name and icon, like any other program, and go away again when they are uninstalled (`menu/`). You do not have to do anything for it:
+  - it reads the shortcuts that Windows setup programs make, and finds the program when a setup makes none;
+  - it tells uninstallers from programs whose names sound alike, and says so when a program gets no entry and which command makes one;
+  - a damaged icon cannot keep axp98 from starting;
+  - `axp98-menu` lists, hides, shows, renames and removes entries, and switches them off;
+  - entries of other programs, and files that you have changed, stay as they are;
+  - `axp98` makes these entries itself. `--add FILE` makes one without starting the program. `pc98run` does not make entries yet; the rules for its titles are in `menu/` already;
+  - the windows of a program carry the ID of its entry, so the task bar shows them together. This needs the new Wine patch `L3-axp98-app-id`;
+  - programs for Intel processors on drive C: of axp98 run in the Wine of axp98, and not in the program that your desktop has for them;
+  - a shortcut that asks for more than Windows programs can take gives a message before the start;
+  - a program that stays on the drive of its setup gets that drive again when it is started from the menu, with the same letter, so it finds files beside its own folder. This works also when the folder was moved and a link is in its place;
+  - when a program without an uninstaller lies in one folder with other programs, or not on drive C:, axp98 names its file and not the folder;
+  - tested in closed test boxes only, not on a real desktop.
 - **Windows programs for the PC-98 under our Wine**, first version, in `pc98/wine/README.md`. The Wine for Alpha programs gets six more patches, W1 to W6. One Wine now serves both halves, and you still have to build it yourself:
   - `AXP98_PC98=1` turns them on for one program. Without it nothing changes;
   - installers for Windows 3.1 are no longer ended when they ask for a Japanese input method, and find the name of a floppy disk;
@@ -15,12 +28,33 @@
   - keeps a Windows folder of its own and never uses `~/.wine` for Alpha programs. (A file that is not for Alpha is opened by the program of your desktop. That can be your own Wine, with your own folder.) A program sees drive C: of axp98 and its own folder, and more only with `--share`;
   - has settings for each program: processor cores, Windows version, display system, folders and libraries of your own. `--dry-run` shows what would be done;
   - gives back the exit code of the program, explains errors in one sentence, and saves a report when you ask for it;
+  - a program file that is cut off while axp98 reads it gives a message. Before, axp98 could end without a word;
   - opens files that are not for Alpha with the program that your desktop has for them, but not through a shell when the name of the file could be taken for a command.
 - **One way from the source code to `axp98 PROGRAM.EXE`**, in `alpha/wine/README.md`:
   - `apply.sh` applies the patches to Wine and stops at the first error;
   - `configure-desktop.sh` configures the complete Wine, with X11, Wayland, OpenGL, Vulkan, sound and printing, and stops when a part is missing;
   - `install.py` puts Wine, the processor module, the launcher and `axpdlls` into one folder. It refuses a build in which something important is missing.
-- `axpdlls` uses the Windows folder of `axp98` when no other is named. It shows names from program files as plain text, and does not look for a name that no library can have.
+- `axpdlls` uses the Windows folder of `axp98` when no other is named. It puts the run-time libraries of Visual C++, such as `mfc42.dll`, into the system folder too, because installation programs look for them there. When you use it again, it does the same with libraries that an older version has taken. Wine's own libraries stay as they are. It shows names from program files as plain text, and does not look for a name that no library can have.
+- **Programs of the time from Windows NT 3.1 to 4.0.** 430 files for Alpha from four old disc sets were tried, and these faults were repaired. Most of them were faults of Wine that i386 programs had too:
+  - functions that Windows NT 3.x for Alpha had in `ntdll` and `kernel32` are there, so programs of that time start;
+  - a service of an Alpha program starts. Before, it was looked for in the folder for i386 programs, and an i386 service with the same name ran instead. A service that was made before must be made again;
+  - fonts inside Alpha programs work. Some programs keep the pictures of their buttons there;
+  - `_strupr` makes capital letters again, so commands in small letters are understood;
+  - old programs that show processes and threads get the list as Windows NT 4 had it, with the idle process at the top. Without it, a process monitor of NT 3.1 divided by zero;
+  - a program that asks for planned jobs is no longer ended when the service for them does not run;
+  - `Beep` returns when the tone is over. Old programs use it as a clock;
+  - tool bars of programs for Windows NT 3.1 are complete;
+  - debugging tools that ask for the version of `imagehlp.dll` go on;
+  - a service that asks for the security functions of Windows while it starts no longer waits in vain;
+  - a missing function for error numbers of the network;
+  - programs for Windows NT 3.x can put their window where it was the last time;
+  - the list of services is complete when a program asks for it in parts;
+  - the list of users ends;
+  - the time since the start of the system is right in the performance functions;
+  - the table of the audit policy is there. It says that nothing is watched;
+  - two registry keys that old programs need are there;
+  - programs can ask what a service depends on;
+  - five functions for typing Japanese and Chinese no longer end the program that calls them. They still do nothing.
 - **Test tools for the Alpha half:**
   - `alpha/tests/sessions`: private desktop sessions with X11, Wayland, Xwayland and KWin, which operate windows from outside, listen to the sound and compare Wine's own tests between Alpha and i386. `desktop-run.sh` opens a program in a closed box on a real desktop; that was not tried yet;
   - `alpha/tests/accept`: checks of each milestone from a fresh build of the public patches, a scan for private details, and a check that nothing of your own Wine was changed. In the run of 31 December 2026 no check failed, but every milestone still has parts without a test;
@@ -42,7 +76,8 @@
   - a number in `speed` now means MHz for every emulator. Numbers in the profiles of titles are moved, so these titles keep their speed. **A number in `settings.ini` is not changed and has a new meaning;**
   - errors and crashes of an emulator are reported at any time, not only in the first seconds;
   - Neetan, still untested: gets a computer model that fits the hard disk image, and gets a hard disk image only when it is named. A private copy that another emulator has used is copied once more before that;
-  - long answers in the question window are no longer cut off.
+  - long answers in the question window are no longer cut off;
+  - when the display does not work, a question ends with a clear message and exit code 3, as it does without a display. Before, pc98run ended without a word.
 - **pc98run 0.1.0**, the first version of the PC-98 starter:
   - opens FDI, D88, HDM, NFD, VFDD, DCP, FIM, HDB, HDI, NHD and THD disk images, DOS programs and folders;
   - finds the other disks of a title and puts them in order;

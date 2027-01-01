@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] imagehlp: Add a version resource.
+
+Debugging tools of NT 4 look at the version before they use the library. Not specific to Alpha.
+---
+ dlls/imagehlp/Makefile.in | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/dlls/imagehlp/Makefile.in b/dlls/imagehlp/Makefile.in
+index 0518bbf..edf9ce8 100644
+--- a/dlls/imagehlp/Makefile.in
++++ b/dlls/imagehlp/Makefile.in
+@@ -2,6 +2,7 @@ EXTRADEFS = -D_IMAGEHLP_SOURCE_
+ MODULE    = imagehlp.dll
+ IMPORTLIB = imagehlp
+ DELAYIMPORTS = dbghelp
++VER_FILEDESCRIPTION_STR = "Wine Image Helper"
+ 
+ SOURCES = \
+ 	access.c \
+-- 
+2.55.0
+

@@ -23,7 +23,8 @@ fail() { echo "room.sh: $*" >&2; exit 1; }
 # The second half of this file runs inside the room.
 if [[ ${1-} == --inside ]]; then
     kind=$2; shift 2
-    ulimit -c 0
+    # No crash records. Where the system hands them to another program, 0 is not enough, but 1 byte is.
+    prlimit --pid $$ --core=1:1 2>/dev/null || ulimit -c 0
     Xvfb :7 -screen 0 1600x1000x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
     for _ in {1..200}; do [[ -S /tmp/.X11-unix/X7 ]] && break; sleep 0.05; done
     export AXP98_TEST_WINDOW=1 AXP98_TEST_SCREEN=:7

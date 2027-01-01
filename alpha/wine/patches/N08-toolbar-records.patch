@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] comctl32: Use the size of the button records that the program gives.
+
+In NT 3.1 a record had 16 bytes. Not specific to Alpha.
+---
+ dlls/comctl32/toolbar.c | 20 +++++++++++++-------
+ 1 file changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/dlls/comctl32/toolbar.c b/dlls/comctl32/toolbar.c
+index b42e3e0..5ee7ff5 100644
+--- a/dlls/comctl32/toolbar.c
++++ b/dlls/comctl32/toolbar.c
+@@ -1899,6 +1899,9 @@ TOOLBAR_InternalInsertButtonsT(TOOLBAR_INFO *infoPtr, INT iIndex, UINT nAddButto
+ {
+     INT nOldButtons, nNewButtons, iButton;
+     BOOL fHasString = FALSE;
++    /* The program says how large its records are. In NT 3.1 they had no iString. */
++    const BYTE *record = (const BYTE *)lpTbb;
++    DWORD size = infoPtr->dwStructSize >= FIELD_OFFSET(TBBUTTON, iString) ? infoPtr->dwStructSize : sizeof(TBBUTTON);
+ 
+     if (iIndex < 0)  /* iIndex can be negative, what means adding at the end */
+         iIndex = infoPtr->nNumButtons;
+@@ -1914,22 +1917,25 @@ TOOLBAR_InternalInsertButtonsT(TOOLBAR_INFO *infoPtr, INT iIndex, UINT nAddButto
+     /* insert new buttons data */
+     for (iButton = 0; iButton < nAddButtons; iButton++) {
+         TBUTTON_INFO *btnPtr = &infoPtr->buttons[iIndex + iButton];
++        TBBUTTON tbb = {0};
+         INT_PTR str;
+ 
+-        TOOLBAR_DumpTBButton(lpTbb + iButton, fUnicode);
++        tbb.iString = -1;
++        memcpy(&tbb, record + iButton * size, min(size, sizeof(tbb)));
++        TOOLBAR_DumpTBButton(&tbb, fUnicode);
+ 
+         ZeroMemory(btnPtr, sizeof(*btnPtr));
+ 
+-        btnPtr->iBitmap   = lpTbb[iButton].iBitmap;
+-        btnPtr->idCommand = lpTbb[iButton].idCommand;
+-        btnPtr->fsState   = lpTbb[iButton].fsState;
+-        btnPtr->fsStyle   = lpTbb[iButton].fsStyle;
+-        btnPtr->dwData    = lpTbb[iButton].dwData;
++        btnPtr->iBitmap   = tbb.iBitmap;
++        btnPtr->idCommand = tbb.idCommand;
++        btnPtr->fsState   = tbb.fsState;
++        btnPtr->fsStyle   = tbb.fsStyle;
++        btnPtr->dwData    = tbb.dwData;
+ 
+         if (btnPtr->fsStyle & BTNS_SEP)
+             str = -1;
+         else
+-            str = lpTbb[iButton].iString;
++            str = tbb.iString;
+         set_string_index( btnPtr, str, fUnicode );
+         fHasString |= TOOLBAR_ButtonHasString( btnPtr );
+ 
+-- 
+2.55.0
+

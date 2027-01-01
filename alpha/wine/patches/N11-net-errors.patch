@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] netapi32: Implement NetpNtStatusToApiStatus.
+
+Not specific to Alpha.
+---
+ dlls/netapi32/netapi32.c    | 22 ++++++++++++++++++++++
+ dlls/netapi32/netapi32.spec |  2 +-
+ 2 files changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/netapi32/netapi32.c b/dlls/netapi32/netapi32.c
+index 2bce3e4..74e4ea1 100644
+--- a/dlls/netapi32/netapi32.c
++++ b/dlls/netapi32/netapi32.c
+@@ -1809,6 +1809,28 @@ NetQueryDisplayInformation(
+     return NERR_Success;
+ }
+ 
++/************************************************************
++ *                NetpNtStatusToApiStatus  (NETAPI32.@)
++ *
++ * The errors for accounts have numbers of their own in the network functions.
++ */
++NET_API_STATUS WINAPI NetpNtStatusToApiStatus(NTSTATUS status)
++{
++    switch (status)
++    {
++    case STATUS_NO_SUCH_USER:                return NERR_UserNotFound;
++    case STATUS_USER_EXISTS:                 return NERR_UserExists;
++    case STATUS_NO_SUCH_GROUP:               return NERR_GroupNotFound;
++    case STATUS_GROUP_EXISTS:                return NERR_GroupExists;
++    case STATUS_MEMBER_IN_GROUP:             return NERR_UserInGroup;
++    case STATUS_MEMBER_NOT_IN_GROUP:         return NERR_UserNotInGroup;
++    case STATUS_LAST_ADMIN:                  return NERR_LastAdmin;
++    case STATUS_PASSWORD_RESTRICTION:        return NERR_PasswordTooShort;
++    case STATUS_ACCOUNT_LOCKED_OUT:          return ERROR_ACCOUNT_LOCKED_OUT;
++    default:                                 return RtlNtStatusToDosError(status);
++    }
++}
++
+ /************************************************************
+  *                NetGetDCName  (NETAPI32.@)
+  *
+diff --git a/dlls/netapi32/netapi32.spec b/dlls/netapi32/netapi32.spec
+index 14cf6a3..e21ce66 100644
+--- a/dlls/netapi32/netapi32.spec
++++ b/dlls/netapi32/netapi32.spec
+@@ -269,7 +269,7 @@
+ @ stub NetpNetBiosReset
+ @ stub NetpNetBiosSend
+ @ stdcall NetpNetBiosStatusToApiStatus(long)
+-@ stub NetpNtStatusToApiStatus
++@ stdcall NetpNtStatusToApiStatus(long)
+ @ stub NetpOpenConfigData
+ @ stub NetpPackString
+ @ stub NetpReleasePrivilege
+-- 
+2.55.0
+

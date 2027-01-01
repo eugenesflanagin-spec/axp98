@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:06:31 -0500
+Subject: [PATCH] win32u: Take fonts out of programs for Alpha too.
+
+FreeType reads a font inside a program only if the program is for i386. Old programs keep the
+pictures for their buttons in such a font. Only our copy in memory is changed, never the file.
+---
+ dlls/win32u/freetype.c | 35 +++++++++++++++++++++++++++++++++--
+ 1 file changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/win32u/freetype.c b/dlls/win32u/freetype.c
+index e353fa2..b0d89f4 100644
+--- a/dlls/win32u/freetype.c
++++ b/dlls/win32u/freetype.c
+@@ -224,6 +224,9 @@ struct font_mapping
+ 
+ static struct list mappings_list = LIST_INIT( mappings_list );
+ 
++static struct font_mapping *map_font_file( const char *name );
++static void unmap_font_file( struct font_mapping *mapping );
++
+ static UINT default_aa_flags;
+ static LCID system_lcid;
+ 
+@@ -883,8 +886,31 @@ struct unix_face
+     DWORD font_version;
+     FONTSIGNATURE fs;
+     struct bitmap_font_size size;
++    struct font_mapping *mapping;
+ };
+ 
++/* returns the header of a program for Alpha, NULL if the data is something else */
++static IMAGE_NT_HEADERS32 *get_alpha_pe_header( void *data, size_t size )
++{
++    const IMAGE_DOS_HEADER *dos = data;
++    IMAGE_NT_HEADERS32 *nt;
++
++    if (size < sizeof(*dos) || dos->e_magic != IMAGE_DOS_SIGNATURE) return NULL;
++    if (size < sizeof(*nt) || dos->e_lfanew < 0 || dos->e_lfanew > size - sizeof(*nt)) return NULL;
++    nt = (IMAGE_NT_HEADERS32 *)((char *)data + dos->e_lfanew);
++    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_ALPHA) return NULL;
++    return nt;
++}
++
++/* A font in a program for Alpha is read through map_font_file, which makes it readable for FreeType. */
++static FT_Face open_ft_face( struct unix_face *face, const char *unix_name, void *data_ptr, UINT data_size,
++                             UINT face_index, BOOL allow_bitmap )
++{
++    if (unix_name && get_alpha_pe_header( data_ptr, data_size ) && (face->mapping = map_font_file( unix_name )))
++        return new_ft_face( NULL, face->mapping->data, face->mapping->size, face_index, allow_bitmap );
++    return new_ft_face( unix_name, data_ptr, data_size, face_index, allow_bitmap );
++}
++
+ static void *map_font_data( const char *name, UINT *size )
+ {
+     void *data = MAP_FAILED;
+@@ -964,7 +990,7 @@ static struct unix_face *unix_face_create( const char *unix_name, void *data_ptr
+             WARN( "full name not found, using %s instead\n", debugstr_w(This->full_name) );
+         }
+     }
+-    else if ((This->ft_face = new_ft_face( unix_name, data_ptr, data_size, face_index, flags & ADDFONT_ALLOW_BITMAP )))
++    else if ((This->ft_face = open_ft_face( This, unix_name, data_ptr, data_size, face_index, flags & ADDFONT_ALLOW_BITMAP )))
+     {
+         TT_OS2 *os2;
+ 
+@@ -1000,6 +1026,7 @@ static struct unix_face *unix_face_create( const char *unix_name, void *data_ptr
+     }
+     else
+     {
++        if (This->mapping) unmap_font_file( This->mapping );
+         free( This );
+         This = NULL;
+     }
+@@ -1012,6 +1039,7 @@ done:
+ static void unix_face_destroy( struct unix_face *This )
+ {
+     if (This->ft_face) pFT_Done_Face( This->ft_face );
++    if (This->mapping) unmap_font_file( This->mapping );
+     free( This->full_name );
+     free( This->style_name );
+     free( This->second_name );
+@@ -1585,6 +1613,7 @@ static int calc_ppem_for_height(FT_Face ft_face, int height)
+ static struct font_mapping *map_font_file( const char *name )
+ {
+     struct font_mapping *mapping;
++    IMAGE_NT_HEADERS32 *nt;
+     struct stat st;
+     int fd;
+ 
+@@ -1603,7 +1632,7 @@ static struct font_mapping *map_font_file( const char *name )
+     if (!(mapping = malloc( sizeof(*mapping) )))
+         goto error;
+ 
+-    mapping->data = mmap( NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0 );
++    mapping->data = mmap( NULL, st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0 );
+     close( fd );
+ 
+     if (mapping->data == MAP_FAILED)
+@@ -1615,6 +1644,8 @@ static struct font_mapping *map_font_file( const char *name )
+     mapping->dev = st.st_dev;
+     mapping->ino = st.st_ino;
+     mapping->size = st.st_size;
++    /* FreeType takes fonts only from programs for i386. The change is made in our copy, not in the file. */
++    if ((nt = get_alpha_pe_header( mapping->data, mapping->size ))) nt->FileHeader.Machine = IMAGE_FILE_MACHINE_I386;
+     list_add_tail( &mappings_list, &mapping->entry );
+     return mapping;
+ 
+-- 
+2.55.0
+

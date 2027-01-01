@@ -19,7 +19,7 @@ The code is our own. It was written from these public sources:
 - *Alpha Architecture Reference Manual*, 4th edition, and *Alpha Architecture Handbook*, version 4 (Compaq): instruction encodings and behaviour, load locked and store conditional.
 - *Microsoft Portable Executable and Common Object File Format Specification*, revision 6.0 (Microsoft, 1999): file headers, relocations, imports, exports and `.pdata`.
 
-A few facts about Windows NT were first found in the original programs, by running them and by reading their machine code. Where a public document has the same fact, the source files name the document. None of those programs is included. For the part that belongs to Wine, the page [How the Alpha rules were found](docs/how-the-alpha-rules-were-found.md) tells the whole story.
+A few facts about Windows NT were first found in the original programs, by running them and by reading their machine code. Where a public document has the same fact, the source files name the document. None of those programs is included. The same is true for the faults that the patches N01 to N20 of Wine repair: they were found by running old tools of Windows NT for Alpha and for i386 side by side. No machine code was read for them. For the part that belongs to Wine, the page [How the Alpha rules were found](docs/how-the-alpha-rules-were-found.md) tells the whole story.
 
 ## Alpha floating point (`alpha/src/fp.c`)
 
@@ -29,6 +29,30 @@ The code is our own. It was written from these public sources:
 - Descriptions of [QEMU](https://www.qemu.org/) commits `05dfa5efc8`, `c5a643809b`, `188001b290` and `4b2f134dbd` by Matt Turner: results measured on a real AlphaServer ES47, used to confirm how the manual is to be read on underflow, NaN choice and integer overflow. No QEMU code was used.
 
 The test program can use [GNU MPFR](https://www.mpfr.org/) (LGPL-3.0-or-later) as a second opinion when it is installed. It is not included and not needed.
+
+## Entries in the menu (`menu/`)
+
+The four drawings are our own. So is the code, except for one function named below. It was written from these public sources:
+
+- [Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry-spec/latest/), [Desktop Menu Specification](https://specifications.freedesktop.org/menu-spec/latest/) and [Icon Theme Specification](https://specifications.freedesktop.org/icon-theme-spec/latest/) of freedesktop.org: entries, categories and the places of icons.
+- *[MS-SHLLINK]: Shell Link (.LNK) Binary File Format* (Microsoft): shortcut files. The item list inside them is not described there.
+- **[Wine](https://www.winehq.org/)** (LGPL-2.1-or-later), Copyright the Wine project authors. The function `short` in `menu/axp98menu/lnk.py` follows Wine's `hash_short_file_name` in `dlls/ntdll/unix/file.c` (Copyright 1993 Erik Bos, 2003 Eric Pouech, 1996, 2004 Alexandre Julliard), written again in Python. Facts that we took from Wine: the layout of the item list (`dlls/shell32/pidl.h`, Copyright 1998 Juergen Schmied, 2004 Juan Lang) and the text by which Wine marks its own programs. We also read how Wine makes shortcuts and menu entries itself (`dlls/shell32/shelllink.c`, `dlls/shell32/dde.c`, `programs/winemenubuilder`).
+- *Microsoft Portable Executable and Common Object File Format Specification* (Microsoft): resources in programs. The formats of 16-bit programs and of icons are described in many public texts of Microsoft.
+- *Portable Network Graphics (PNG) Specification* (W3C): the icon files that we write.
+- The page "AddItem" of the *Internet Client SDK* (Microsoft): how a setup program asks the Program Manager for a shortcut. Our test program `alpha/launcher/tests/guest/setup.c` does that.
+
+Before the design was made, the source code of these projects was read, to learn how desktops find entries and icons, and how they tell which entry a window belongs to. We used facts and no code:
+
+- **[KDE](https://invent.kde.org/)**, by the KDE community: KService, KDED, KIO and KConfig (LGPL), the launcher and the task manager of Plasma (GPL and LGPL), and KWin (GPL).
+- **[GNOME](https://gitlab.gnome.org/GNOME)**, by the GNOME project: GLib and gnome-menus (LGPL), and GNOME Shell (GPL).
+- **[Xfce](https://gitlab.xfce.org/xfce)**, by the Xfce team: Garcon and libxfce4util (LGPL), the panel and Thunar (GPL).
+- **[Cinnamon](https://github.com/linuxmint/cinnamon)**, cinnamon-menus and Nemo, by the Linux Mint team (GPL and LGPL).
+- **[LXQt](https://github.com/lxqt)**, by the LXQt team: libqtxdg, libfm-qt and the panel (LGPL).
+- **[Caja](https://github.com/mate-desktop/caja)**, by the MATE team (GPL and LGPL), and **[Desktop Icons NG](https://gitlab.com/rastersoft/desktop-icons-ng)** by Sergio Costas (GPL-3.0).
+- **[SDL](https://libsdl.org/)** and sdl2-compat, by Sam Lantinga and others (zlib licence): how a program tells the desktop its name.
+- Lutris, Bottles and the Heroic Games Launcher (GPL), and the documentation of Flatpak: how they name entries.
+
+`desktop-file-validate` of [desktop-file-utils](https://www.freedesktop.org/wiki/Software/desktop-file-utils/) checks the entries in our tests when it is installed. It is not included.
 
 ## Alpha programs under Wine (`alpha/wine/`, `alpha/wow64axp/`)
 

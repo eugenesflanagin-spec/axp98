@@ -9,14 +9,16 @@ TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'too
 bad = count = 0
 
 
-def image(machine=0x184, magic=0x10b, flags=0x2102, imports=(), version=(1, 0)):
-    """A small library: headers, one section with the import table and the head of a version resource"""
+def image(machine=0x184, magic=0x10b, flags=0x2102, imports=(), version=(1, 0), wine=b''):
+    """A small library: headers, one section with the import table and the head of a version resource. Wine's own ones have
+    a mark of 32 bytes between the two headers."""
     data, names = bytearray(20 * (len(imports) + 1)), []
     for n, name in enumerate(imports):
         struct.pack_into('<IIIII', data, 20 * n, 0, 0, 0, 0x1000 + len(data), 0x1000)
         data += name.encode() + b'\0'
     data += bytes(-len(data) % 4) + struct.pack('<IIII', 0xfeef04bd, 0x10000, version[0] << 16 | version[1], 0)
-    head = b'MZ' + bytes(58) + struct.pack('<I', 64) + b'PE\0\0' + struct.pack('<HHIIIHH', machine, 1, 0, 0, 0, 224, flags)
+    mark = wine.ljust(32, b'\0') if wine else b''
+    head = b'MZ' + bytes(58) + struct.pack('<I', 64 + len(mark)) + mark + b'PE\0\0' + struct.pack('<HHIIIHH', machine, 1, 0, 0, 0, 224, flags)
     optional = bytearray(224)
     struct.pack_into('<H', optional, 0, magic)
     struct.pack_into('<I', optional, 92, 16)
@@ -116,6 +118,57 @@ with tempfile.TemporaryDirectory(prefix='test-axpdlls-') as top:
     check('strange names are never looked for', result.stdout.count('no library can have this name') == 5 and
           len(result.stdout.splitlines()) == 5)
     check('no temporary files stay', not [name for name in os.listdir(target) if name.startswith('.')])
+
+    # installation programs look for the run-time libraries of Visual C++ in the system folder
+    put('MFC42.DLL', image(imports=['msvcp50.dll', 'four.dll'], version=(4, 21)))
+    put('MSVCP50.DLL', image(imports=['seven.dll']))
+    put('SEVEN.DLL', image())
+
+    def in_system(name):
+        path = os.path.join(system, name)
+        return open(path, 'rb').read() if os.path.exists(path) else None
+    result = tool(disc, 'mfc42')
+    check('run-time libraries are in the system folder too', result.returncode == 0 and
+          in_system('mfc42.dll') == copied('mfc42.dll') == image(imports=['msvcp50.dll', 'four.dll'], version=(4, 21)) and
+          in_system('msvcp50.dll') == copied('msvcp50.dll') is not None)
+    check('other libraries are not', in_system('four.dll') is None and in_system('seven.dll') is None)
+    put('MFC42.DLL', image(imports=['msvcp50.dll'], version=(4, 22)))
+    result = tool(disc, 'mfc42')
+    check('they are not taken for libraries of Wine: a newer one replaces them', result.returncode == 0 and
+          in_system('mfc42.dll') == copied('mfc42.dll') == image(imports=['msvcp50.dll'], version=(4, 22)))
+    os.unlink(os.path.join(target, 'mfc42.dll'))
+    put('mfc42.dll', b'from an installation program', system)
+    result = tool(disc, 'mfc42')
+    check('one that is only in the system folder stays as it is', in_system('mfc42.dll') == b'from an installation program' and
+          copied('mfc42.dll') is None)
+
+    # a file of the same name in alphadlls says nothing about a library that has the mark of Wine
+    for name, mark in (('msvcp60.dll', b'Wine builtin DLL'), ('msvcrt40.dll', b'Wine placeholder DLL')):
+        put(name, image(wine=mark), system)
+        put(name, image(version=(4, 0)), target)
+        put(name.upper(), image(version=(4, 1)))
+        result = tool(disc, name)
+        check(f"a library with the mark '{mark.decode()}' is never replaced", in_system(name) == image(wine=mark) and
+              copied(name) == image(version=(4, 0)) and 'Wine has this library itself' in result.stdout)
+
+    # a Windows folder from the time when run-time libraries were put only into alphadlls
+    os.unlink(os.path.join(system, 'mfc42.dll'))
+    old = {'mfc42.dll': image(version=(4, 20)), 'MFC30.DLL': image(version=(3, 0)), 'mfc40.dll': image(machine=0x14c),
+           'msvcp50.dll': b'only text', 'eight.dll': image()}
+    os.unlink(os.path.join(system, 'msvcp50.dll'))
+    for name, data in old.items():
+        put(name, data, target)
+    put('setup.exe', image(flags=0x102, imports=['mfc42.dll']), program)
+    setup = os.path.join(program, 'setup.exe')
+    result = tool('--check', setup)
+    check('an older Windows folder: --check changes nothing', result.returncode == 0 and in_system('mfc42.dll') is None)
+    result = tool(disc, '--for', setup)
+    check('--for puts the run-time libraries into the system folder, without taking them from the disc again',
+          result.returncode == 0 and 'mfc42.dll: put into the system folder too' in result.stdout and
+          in_system('mfc42.dll') == copied('mfc42.dll') == old['mfc42.dll'] and in_system('mfc30.dll') == old['MFC30.DLL'])
+    check('but no others, and none for another processor or damaged ones',
+          not [name for name in ('mfc40.dll', 'msvcp50.dll', 'eight.dll') if in_system(name) is not None])
+    check('only once', 'system folder' not in tool(disc, '--for', setup).stdout)
 
     # without --prefix: WINEPREFIX, or else the Windows folder of the launcher
     def bare(**variables):

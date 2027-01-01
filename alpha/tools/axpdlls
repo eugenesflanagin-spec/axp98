@@ -9,7 +9,8 @@
 
 SOURCE is a folder, a mounted disc or an ISO image. Files that the disc stores in compressed form (.DL_, .CAB) are
 unpacked. The libraries go to drive_c/windows/alphadlls in the Wine prefix, where only Alpha programs look for them, and
-only after all other places. A library that Wine has itself is never replaced.
+only after all other places. The run-time libraries of Visual C++ (MFC42.DLL and others) go to the system folder of the
+Alpha programs too, because installation programs look for them there. A library that Wine has itself is never replaced.
 
 The prefix is the Windows folder of the launcher axp98, unless --prefix or the variable WINEPREFIX names another one.
 """
@@ -17,6 +18,9 @@ import argparse, os, re, shutil, struct, subprocess, sys, tempfile
 
 MACHINE_ALPHA = 0x184
 FOLDER = 'alphadlls'
+# run-time libraries that belong into the system folder: installation programs look for them there
+IN_SYSTEM = re.compile(r'(mfc|msvc)[a-z]*[0-9]+[a-z]*\.dll')
+WINE_MARKS = b'Wine builtin DLL', b'Wine placeholder DLL'
 
 
 class Problem(Exception):
@@ -206,14 +210,26 @@ def folder_names(path):
         return set()
 
 
+def made_by_wine(path):
+    """Wine writes a mark between the two headers of its own libraries."""
+    try:
+        with open(path, 'rb') as file:
+            return file.read(96)[64:].startswith(WINE_MARKS)
+    except OSError:
+        return True
+
+
 class Prefix:
     def __init__(self, path):
         self.windows = os.path.join(path, 'drive_c', 'windows')
-        self.wine = folder_names(os.path.join(self.windows, 'sysalpha'))
-        if 'ntdll.dll' not in self.wine:
-            raise Problem(f'{path} is not a Wine prefix with support for Alpha programs')
+        self.system = os.path.join(self.windows, 'sysalpha')
         self.folder = os.path.join(self.windows, FOLDER)
         self.own = folder_names(self.folder)
+        # a library of this kind that is in both folders came from here, unless it has the mark of Wine
+        self.wine = folder_names(self.system) - {name for name in self.own if IN_SYSTEM.fullmatch(name)
+                                                 and not made_by_wine(os.path.join(self.system, name))}
+        if 'ntdll.dll' not in self.wine:
+            raise Problem(f'{path} is not a Wine prefix with support for Alpha programs')
 
     def missing(self, image, beside=()):
         names = []
@@ -225,18 +241,41 @@ class Prefix:
                 names.append(name)
         return names
 
-    def save(self, name, data):
-        os.makedirs(self.folder, exist_ok=True)
-        handle, temporary = tempfile.mkstemp(dir=self.folder, prefix='.new-')
+    def write(self, folder, name, data):
+        handle, temporary = tempfile.mkstemp(dir=folder, prefix='.new-')
         try:
             with os.fdopen(handle, 'wb') as file:
                 file.write(data)
             os.chmod(temporary, 0o644)
-            os.replace(temporary, os.path.join(self.folder, name))
+            os.replace(temporary, os.path.join(folder, name))
         except BaseException:
             os.unlink(temporary)
             raise
+
+    def save(self, name, data):
+        os.makedirs(self.folder, exist_ok=True)
+        # first the folder that says whose library it is
+        for folder in [self.folder] + [self.system] * bool(IN_SYSTEM.fullmatch(name)):
+            self.write(folder, name, data)
         self.own.add(name)
+
+    def complete(self):
+        """Older versions of this program put run-time libraries only into our own folder. Put them into the system folder
+        too, and return their names."""
+        names, there = [], folder_names(self.system)
+        for file in sorted(os.listdir(self.folder)) if self.own else ():
+            name = file.lower()
+            if name in there or not IN_SYSTEM.fullmatch(name):
+                continue
+            try:
+                with open(os.path.join(self.folder, file), 'rb') as library:
+                    data = library.read()
+                Image(data).check_dll()
+            except (Problem, OSError):
+                continue
+            self.write(self.system, name, data)
+            names.append(name)
+        return names
 
 
 def say(text, file=None):
@@ -269,6 +308,8 @@ def missing_for(prefix, program):
 
 def copy(prefix, source, names):
     """Copy libraries and what they need; return False if one that was asked for is missing."""
+    for name in prefix.complete():
+        print(f'{name}: put into the system folder too')
     good, todo, done = True, [(name, None) for name in names], set()
     while todo:
         name, parent = todo.pop(0)

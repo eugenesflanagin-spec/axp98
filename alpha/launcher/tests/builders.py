@@ -9,8 +9,9 @@ NATIVE, WINDOWS, CONSOLE, POSIX = 1, 2, 3, 7
 
 
 def pe(machine=ALPHA, subsystem=WINDOWS, imports=(), dll=False, header=0x80,
-       magic=0x10B):
-    """A program with one section that holds only its import table."""
+       magic=0x10B, mark=b""):
+    """A program with one section that holds only its import table. `mark` is
+    what Wine writes into its own libraries."""
     base, raw = 0x1000, 0x400
     table, names = b"", b""
     start = base + 20 * (len(imports) + 1)
@@ -25,7 +26,7 @@ def pe(machine=ALPHA, subsystem=WINDOWS, imports=(), dll=False, header=0x80,
     optional += struct.pack("<II", base if imports else 0, len(table))
     optional = optional.ljust(224, b"\0")
     flags = 0x102 | (0x2000 if dll else 0)
-    head = b"MZ".ljust(0x3C, b"\0") + struct.pack("<I", header)
+    head = b"MZ".ljust(0x3C, b"\0") + struct.pack("<I", header) + mark
     head = head.ljust(header, b"\0") + b"PE\0\0"
     head += struct.pack("<HHIIIHH", machine, 1, 0, 0, 0, len(optional), flags)
     head += optional

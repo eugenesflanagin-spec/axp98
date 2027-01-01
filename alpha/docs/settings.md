@@ -14,6 +14,7 @@ build and install that is in [../wine/README.md](../wine/README.md). Every setti
 | let it open files in another folder | `axp98 --share ~/letters PROGRAM.EXE` |
 | see what a file is, and start nothing | `axp98 --info FILE` |
 | see what would be done | `axp98 --dry-run PROGRAM.EXE` |
+| see which programs axp98 has put into the menu | `axp98-menu` |
 | begin with a new Windows folder | `axp98 --reset-alpha` |
 | save a report about the last error | `axp98 --save-report`, or with a file name behind it |
 
@@ -27,10 +28,10 @@ no way around it yet.
 Messages appear in the terminal. Without a terminal, for example in a script that runs in the background, they appear in a
 window of `kdialog` or `zenity`, and axp98 waits until you close it.
 
-If a file is not for Alpha, axp98 says what it is and opens it with the program that your desktop has for such files. That
-program works with its own settings, as if you had opened the file without axp98. **If it is your own Wine, it uses your own
-Windows folder, for example `~/.wine`.** `axp98 --dry-run FILE` shows which program it would be, and starts nothing. If there
-is none, nothing is started.
+If a file is not for Alpha and does not lie on drive C: of axp98, axp98 says what it is and opens it with the program that
+your desktop has for such files. That program works with its own settings, as if you had opened the file without axp98. **If
+it is your own Wine, it uses your own Windows folder, for example `~/.wine`.** `axp98 --dry-run FILE` shows which program it
+would be, and starts nothing. If there is none, nothing is started.
 
 Some desktops start a program through a shell, the part of Linux that carries out typed commands. Then a sign such as `$` or
 `;` in the name of the file could be taken for a command. axp98 does not use such a program for a file whose name, or whose
@@ -55,19 +56,56 @@ To end all Alpha programs at once, also those that no longer answer, type this. 
 | `--dry-run` | shows what would be done and changes nothing | to see all settings of a program and the folders it can see |
 | `--prepare` | only makes the Windows folder, or brings it up to date | you want to wait now, and not at the first start |
 | `--reset-alpha` | begins with a new Windows folder. The old one is kept under another name | something in the Windows folder is broken |
+| `--add FILE` | puts a program into the menu and does not start it | a program has no entry, for example a text program |
+| `--entry ID` | starts the program of an entry in the menu. The entries use this themselves | - |
+| `--uninstall` | only behind `--entry ID`: starts the uninstaller of that program, or else the list of all installed programs. The entries use this themselves | - |
 | `--save-report [FILE]` | saves the report about the last error, see [Reports](#reports) | you want to tell us about it |
 | `--debug CHANNELS` | shows messages of Wine, as in its variable `WINEDEBUG` | a developer asks for it |
 | `--jit MODE` | **has no effect yet**: there is no translator, and nothing reads this value | - |
 | `--version`, `--help` | show the version, or a short help, and stop | |
 
+## Your programs in the menu
+
+Install an Alpha program, and it is in the menu of your desktop, like any other program. axp98 looks for new programs while
+a setup program runs, every three seconds, and once more at its end. When a program is uninstalled, its entry goes away.
+
+- **Which programs:** those that the setup puts into the Start Menu or on the Desktop of Windows. If it makes no shortcut to
+  the program, axp98 looks for the new program on drive C:. If it is not clear which one is meant, the first click asks once.
+- **A program without a setup** gets an entry when it has run once and ended without an error, or after ten seconds. Text
+  programs, and files in a temporary folder, in the Trash or on a CD, get none by themselves. Some programs report an
+  error at their end although nothing is wrong. `axp98 --add FILE` makes an entry for all of these.
+- **A new version** of such a program at the same place keeps the entry. So does a program that you move or rename, when you
+  start it once at its new place. If you delete its file, the entry goes away at the next start of axp98.
+- **Right-click** an entry for **Remove from Menu** and **Uninstall**. If axp98 is not sure which uninstaller belongs to the
+  program, the list of all installed programs opens. If that list is empty, axp98 tells you which folder to delete. When
+  other programs lie in the same folder, or when the program is not on drive C:, it names only the program file.
+- **A program that stays on the drive of its setup**, for example in a folder beside the setup program, gets the same drive
+  again when you start it from the menu, with everything that the setup program could see. So it finds files that lie
+  outside its own folder. If you started the setup from your home folder, axp98 asks first. If you open the program
+  file itself and not its entry, it sees only its own folder. You can move the folder to another disk if you leave a link at
+  its old place, and start the program once from the menu. axp98 then remembers the new place.
+- **`axp98-menu`** lists all entries. It also hides and renames them, and `axp98-menu off` switches them off. All its
+  commands are in [../../menu/README.md](../../menu/README.md).
+- **Programs for Intel processors** on drive C: of axp98, and those that a setup puts into the menu, run in the Wine of
+  axp98, too. The program that your desktop has for such files does not know this drive C:.
+- **Limits of Windows:** an entry is not started when its shortcut names a folder with more than 258 letters or with the
+  name of a device, or hands over more than about 32000 letters. A message says so.
+- **`--reset-alpha`** takes the entries of the old Windows folder out of the menu. They come back when you put that folder
+  back or install the programs again.
+
+axp98 only touches entries that it has made itself. Entries of your own Wine and of other programs stay as they are.
+
+If you want to delete axp98 completely, type `axp98-menu off` first. It takes all entries out.
+
 ## What a program can see
 
 - **Drive C:** is a folder that belongs to axp98 alone.
-- **Its own folder** gets a drive letter from D: to Y: while it runs. The same folder gets the same letter next time.
+- **Its own folder** gets a drive letter from D: to Y: while it runs. The same folder gets the same letter next time. For a
+  program in the menu that stays on the drive of its setup, this is the folder of the setup program.
 - **Folders that you name** with `--share` get a letter too.
 
 There is no drive for the whole disk and no link to your documents. If a program lies directly in your home folder, axp98
-asks first, because the program would see everything there.
+asks first, because the program would see everything there. It asks once for each program.
 
 **This is no protection against harmful programs.** It only prevents that an old program changes your other files by
 accident. A program that knows Wine can still reach every file that you can reach, and every program can use the network.
@@ -106,7 +144,7 @@ Settings are looked for in this order. The first place that has a value wins:
 2. the file of the program, `~/.config/axp98/programs/SHA256.ini`,
 3. the file for all Alpha programs, `~/.config/axp98/alpha.ini`.
 
-`share`, `libraries` and `without` are lists. Here the values of all places count together.
+`share`, `libraries`, `without` and `agreed` are lists. Here the values of all places count together.
 
 `SHA256` is the checksum of the program file, so the settings stay when the file is moved or renamed. `axp98 --info PROGRAM`
 shows the name of the file. `--remember` writes it for you. A folder whose name has a line break in it or a blank at its end
@@ -128,6 +166,7 @@ share = /home/me/letters
 | `share` | folders, one on each line | folders that the program may see |
 | `libraries` | names, one on each line | your own libraries for this program, see below |
 | `without` | names, one on each line | libraries beside the program that are for another processor; the one of axp98 is used |
+| `agreed` | folders and names, one on each line | what axp98 has asked about this program and you have answered with **Start anyway**: a folder that is too large, or missing libraries. axp98 writes it. Take a line out, and it asks again |
 
 `display` is one value for all programs that run at the same time. It changes when the first one starts.
 
@@ -148,7 +187,8 @@ old disc has such a file beside the program, it is ignored. If you name one your
 ## Missing libraries
 
 Many programs need a library that is neither beside them nor in Wine, such as `mfc42u.dll`. axp98 finds that out before the
-start and names all of them. In a terminal it asks whether to start the program all the same.
+start and names all of them. Then it asks whether to start the program all the same. After a yes it does not ask again for
+this program, unless another library is missing.
 
 If the library came with the program, put it into the program's folder. Libraries of Windows are on your own disc of Windows
 NT or Windows 2000 for Alpha. `axpdlls` takes them from there; `install.py` has put it beside the launcher. The message shows
@@ -157,6 +197,10 @@ the command, which looks like this. `DISC` is a folder, a disc or an image file 
     ~/.local/lib/axp98/tools/axpdlls DISC --for PROGRAM.EXE
 
 The copies go to `C:\windows\alphadlls`, where all Alpha programs find them. A library that Wine has itself is never replaced.
+The run-time libraries of Visual C++, such as `mfc42.dll`, are also put into the system folder of the Alpha programs
+(`C:\windows\sysalpha`), because installation programs look for them there. To remove a library again, delete it in both folders.
+Older versions of `axpdlls` did not do that. If an installation program does not find a library that you have taken already,
+give the command again, with the name of the installation program. It puts the libraries of this kind into the system folder.
 `axpdlls` needs `bsdtar` for an image file and `cabextract` for most compressed files.
 
 ## Folders
@@ -171,6 +215,8 @@ The copies go to `C:\windows\alphadlls`, where all Alpha programs find them. A l
 | `~/.local/share/axp98/alpha/logs/` | the last messages of Wine, eight files at most |
 | `~/.local/share/axp98/alpha/last-error.txt` | the report about the last error, until the next one takes its place. Saving it makes a copy |
 | `~/.local/share/axp98/alpha/reports/` | saved error reports |
+| `~/.local/share/axp98/menu/` | what axp98 remembers about its entries in the menu. The entries are in `~/.local/share/applications/` |
+| `~/.config/axp98/menu.ini` | whether axp98 makes entries: `on`, `off` or `ask` |
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are respected. For Alpha programs, axp98 never uses `~/.wine`, your own Wine, your
 Proton or their settings. A file that is not for Alpha is opened by the program of your desktop, and that can be your own Wine
@@ -215,13 +261,17 @@ The launcher removes every variable that begins with `WINE`, `AXP98_` or `AXP_`,
 | `WINEDEBUG` | `-all,err+axp`, or the value of `--debug` | Wine |
 | `AXP98_CPUS` | `cores`; not set for `all` | `ntdll`, number of processors |
 | `AXP98_OWN_DLLS` | `C:\windows\axp98\own-` and 16 digits of the checksum; only with own libraries | `ntdll` of the Alpha side |
+| `AXP98_APP_ID` | the ID of the entry in the menu, or a similar name for a program without one | the display drivers of Wine, as the name of every window |
 | `AXP_JIT` | `jit`; not set by default | nothing yet; meant for `wow64axp.dll` |
 
 `cores` also sets the affinity of the program. Wine writes one field, `ActiveProcessorCount` in the memory page that all
 programs share, when the first program starts. It cannot differ between programs.
 
 `AXP98_WINE` is read from the user's environment. It names another Wine folder, with `bin/wine` and `share/wine/wine.inf`,
-and is meant for tests.
+and is meant for tests. No menu entries are made then.
+
+`AXP98_MENU` is read from the user's environment, too. `off`, `on` or `ask` changes the setting of the menu entries for one
+start. `on` makes entries also for a Wine that `AXP98_WINE` names.
 
 ### Codes between Wine and the launcher
 
