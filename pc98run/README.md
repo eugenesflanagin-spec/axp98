@@ -54,14 +54,20 @@ To look without starting anything:
 | You open | What starts |
 |---|---|
 | Disk images that start by themselves | The disk in drive 1, else the hard disk. A program on such a disk cannot be started directly: the disk decides what runs. With `--start` pc98run tells you so. |
-| A folder, or a DOS program in it | The program, from a private copy of the whole folder. This needs DOSBox-X, which has a DOS of its own. |
+| A folder, or a DOS program in it | The program, from a private copy of the whole folder. This needs DOSBox-X, which has a DOS of its own. See [names of programs](#names-of-dos-programs). |
 | A disk without DOS that holds a program | The program, in DOSBox-X. Without DOSBox-X, or with a kind of image that it cannot open, pc98run says what you can do. |
+
+### Names of DOS programs
+
+DOS knows only short names: up to 8 Latin letters or digits, and perhaps a dot and up to 3 more, such as `GAME.EXE`. Some other signs work too, but no blank and no `=`. When you start a program in a folder, its file and the folders between the one that you opened and the program need such a name. DOSBox-X does not find the others, so pc98run says so and starts nothing. Give the file another name. The opened folder itself, disk images and titles may have any name.
+
+DOSBox-X can also know long names. If you write `dos.lfn = true` and `dos.ver = 7.1` under `[dosbox-x]` in the [profile](#settings) of the title, pc98run does not check the name.
 
 ### Your titles in the menu
 
 Open a title once. When it has run for ten seconds, or has ended earlier without an error, it is in the menu of your desktop under *Games*, with its own icon and its own place in the task bar. From then on you start it there.
 
-- **You do not need the original files for that.** The entry starts the private copy, with your saves. Only with `--saves original` or `--saves overlay`, or when the copy is incomplete, the original files must be there. If they are not, pc98run names the missing file.
+- **You do not need the original files for that.** The entry starts the private copy, with your saves. Only with `--saves original` or `--saves overlay`, or when the copy is incomplete, the original files must be there. If they are not, pc98run names the missing file. It starts a title with `--saves original` without a user disk that is missing, and says so.
 - **No entry** for installation disks, for disks that do not start, for programs called SETUP or INSTALL, and for a title that fails to start. A disk that only shows an error message of its own does get one after ten seconds, because pc98run cannot see that. `pc98run --add FILE` makes an entry without starting the title.
 - **The name** comes from the disk files. It comes from their folder when the files are only called `DISK1` or have a very short name, and the folder belongs to this title alone. A folder such as `Downloads` or `PC98 Games` never gives the name. When a folder holds several versions of a title, each in a folder of its own, the entries are called `Star Saga (Original)` and `Star Saga (Patched)`. A program in a folder has the name of its folder, or of its own file when the folder has a general name such as `Games`. The window has the same name as the entry. `axp98-menu rename NAME NEW` changes both.
 - **A folder with several programs** has one entry. It starts the program that you opened first. To change that: `pc98run --entry ID --start OTHER.EXE --remember`. `axp98-menu` shows the ID.
@@ -70,7 +76,7 @@ Open a title once. When it has run for ten seconds, or has ended earlier without
 
 The entry names the place of pc98run. So leave the source folder where it is. If you have moved it, open any title once with pc98run at its new place. That puts all entries right.
 
-An entry cannot name every folder. If pc98run lies in a folder whose name holds one of the signs `=`, `%`, `"`, `$`, `` ` `` or `\`, or a line break, there are no entries, and a message says so once. Everything else works. Give the folder another name, and open a title once. Names of titles and of their folders may hold any sign.
+An entry cannot name every folder. If pc98run lies in a folder whose name holds one of the signs `=`, `%`, `"`, `$`, `` ` `` or `\`, a line break, a tab or a letter that is not in UTF-8, there are no entries. A message says so once, and again at each `--add`. Everything else works. Give the folder another name, and open a title once. Names of titles and of their folders may hold any sign.
 
 ### Opening files with a double click
 
@@ -100,7 +106,11 @@ By default the files you open are **never changed**. Each title gets a private c
 
 **Disks that you use with `--saves original` may be moved.** Their contents change with each save, so pc98run notes a new check sum when the title has ended. Open them once at their new place: it is the same title, and its entry in the menu works again. If pc98run could not make this note, for example because of a power failure, disks that you move are a new title with a new entry. Their saves are not lost, because they are in the disks themselves.
 
-**Links in a folder:** the private copy holds the file that a link leads to. Links to folders, links that lead nowhere, pipes and devices are left out. pc98run does not copy a folder that holds its own private copies, such as your whole home folder. Put the program and its files into a folder of their own.
+**A second copy of such disks is not changed**, for example a backup in another folder. While the disks that hold the saves are at their place, the copy gets a private copy of its own, as a title of its own or with the saves of this title, and a message says which disks it does not change. Only `--saves original` for the copy itself lets the program write into it.
+
+**Two titles that share a disk**, for example a data disk, and that both use `--saves original`: after you have moved all their files, only the title that you open first is found again. Open the other one with `--saves original --remember`. It gets a new entry and goes on with the saves in its disks. Without this option it also finds its saves, but goes on in a private copy.
+
+**Links in a folder:** the private copy holds the file that a link leads to. Links to folders, links that lead nowhere, pipes and devices are left out, and a message names them when the copy is made. If a program needs the files behind a link to a folder, put a real folder in its place and use `--reset-saves`. When a link leads to a file that cannot be read or reached, nothing is copied or started. pc98run does not copy a folder that holds its own private copies, such as your whole home folder. Put the program and its files into a folder of their own.
 
 **All emulators use the same private copy**, so your saves go with the title when you change from one to another. A private copy, an overlay and the original are separate from each other. If a title has saves in another of these places than the one you use, pc98run tells you at every start where they are. A folder that was started with an overlay stays with it, until you choose `--saves copy --remember`.
 
@@ -202,7 +212,7 @@ last_engine = xnp21kai
 saves = copy              # where a folder title keeps its changes
 ```
 
-Write the values without the notes after them. A name that begins with `[`, `#` or `;`, or that holds `=` or a line break, stands in quotation marks under `[programs]`, with the signs of JSON, for example `"A\u003dB.EXE" = pc98` for `A=B.EXE`. pc98run writes it so by itself. A `[run]` section in `~/.config/pc98run/settings.ini` sets defaults for all titles.
+Write the values without the notes after them. A name that begins with `[`, `#` or `;`, or that holds `=` or a line break, stands in quotation marks under `[programs]`, with the signs of JSON, for example `"#A.EXE" = pc98` for `#A.EXE`. `\u003d` stands for `=`. pc98run writes it so by itself. The value of `start` may stand in quotation marks in the same way. A `[run]` section in `~/.config/pc98run/settings.ini` sets defaults for all titles.
 
 These names in `[run]` are kept free for later versions and do nothing yet: `cores`, `disk`, `dos`, `font`, `fullscreen`, `keys`, `language`, `machine`, `pad`, `panel_key`, `scale`, `shape`, `smooth`, `volume`.
 

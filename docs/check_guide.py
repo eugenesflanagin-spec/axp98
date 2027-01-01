@@ -104,7 +104,8 @@ def check_tables(path):
     """A row with another number of cells than the head of its table shifts or loses text."""
     wanted = 0
     for line in FENCE.sub("", read(path)).splitlines():
-        cells = len(re.findall(r"(?<!\\)\|", line)) - 1 if line.startswith("|") else 0
+        row = re.fullmatch(r"\|(.*?)(?:(?<!\\)\|)?\s*", line)      # the last | may be missing
+        cells = len(re.findall(r"(?<!\\)\|", row.group(1))) + 1 if row else 0
         if cells and wanted and cells != wanted:
             problem(path, "a row with %d cells in a table with %d: %s" % (cells, wanted, line[:60]))
         wanted = wanted or cells if cells else 0

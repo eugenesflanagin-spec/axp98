@@ -13,9 +13,11 @@
   - when the drive is full or a folder cannot be written, it names the folder, starts nothing and leaves every save as it was;
   - a question that nobody can answer names the option that gives the answer, and nothing is asked when no emulator could run the title;
   - a desktop that takes no notification no longer stops a title or a message;
-  - disks that hold their own saves (`--saves original`) are found again after you have moved them;
-  - names of files and folders may hold any sign, such as `=`, `[` or a line break, and may be long;
-  - pipes, devices and links into nowhere in a folder are left out of the private copy. Before, pc98run could hang or fill the drive;
+  - disks that hold their own saves (`--saves original`) are found again after you have moved them. A second copy of them, such as a backup, is not changed;
+  - names of disk images, of folders that you open and of titles may hold any sign, such as `=`, `[` or a line break, and may be long;
+  - a DOS program in a folder needs a name that DOS knows. pc98run says so at once. Before, DOSBox-X opened and closed without a word;
+  - quotation marks around the value of `start`, or around the name of a program, in the profile of a title are read as in JSON. Before, they counted as a part of the name;
+  - pipes, devices and links into nowhere in a folder are left out of the private copy. Before, pc98run could hang or fill the drive. A message names everything that is left out, links to folders too;
   - when pc98run was ended by force and its emulator still runs, the title does not start a second time;
   - tested with free test disks in Neko Project II kai, Neko Project II and DOSBox-X in closed test boxes, not with titles that you can buy and not on a real desktop.
 - **Installed Alpha programs appear in the menu of the desktop**, with name and icon, like any other program, and go away again when they are uninstalled (`menu/`). You do not have to do anything for it:
