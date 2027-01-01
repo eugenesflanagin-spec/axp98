@@ -138,16 +138,18 @@ def _choose_tool(title, text, options):
                    "--width=420", "--text=" + text,
                    "--ok-label=" + options[0], "--cancel-label=Cancel"])
         return 0
+    if tool == "zenity":
+        # It shows a "--" as a row when another row begins with a dash.
+        options = [" " * option.startswith("-") + option for option in options]
     rows = [part for number, option in enumerate(options, 1)
             for part in (str(number), option)]
     answer = _run_tool(text, ["kdialog", "--title", title, "--menu",
-                              _rich(text), "--", *[
-                                  row.replace("\\", "\\\\") for row in rows]]
+                              _rich(text), "--", *rows]
                        if tool == "kdialog" else
                        ["zenity", "--list", "--title=" + title, "--text=" +
                         html.escape(text, quote=False), "--column=",
                         "--column=", "--hide-column=1", "--hide-header",
-                        "--width=620", "--height=340", "--", *rows])
+                        "--width=620", "--height=340", *rows])
     if not answer:                            # OK without a choice
         raise Cancelled("cancelled")
     if not answer.isdecimal() or not 1 <= int(answer) <= len(options):

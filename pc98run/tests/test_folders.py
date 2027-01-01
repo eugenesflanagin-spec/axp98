@@ -483,7 +483,7 @@ class WithoutQuestions(Folders):
             self.file("two/" + name, PC98_PROGRAM)
         said = self.start(self.games + "/two", code=3)
         self.assertIn("[COUNT.EXE / LAST.EXE]", said)
-        self.assertIn("--start COUNT.EXE", said)
+        self.assertIn("--start=COUNT.EXE", said)
         self.assertEqual(self.titles_there(), [])
         self.start(self.games + "/two", "--start", "LAST.EXE")
 

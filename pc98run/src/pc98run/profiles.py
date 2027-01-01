@@ -96,6 +96,12 @@ def _written(name, is_key=False):
     return json.dumps(name, ensure_ascii=False).replace("=", "\\u003d")
 
 
+def shown(name):
+    """The same name in a message. An old profile can hold "DATA\\new.exe", in
+    which JSON sees a line break."""
+    return _written(name) if re.search(r"[\x00-\x1f]", name) else name
+
+
 def _read(text):
     """The other direction."""
     if text and text[0] == text[-1] == '"':

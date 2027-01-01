@@ -771,6 +771,20 @@ class Running(Home):
         code, _, err = self.run_cli("--no-ask", path)
         self.assertEqual(code, 0, err)
 
+    def test_a_start_that_is_not_there_is_shown_as_it_was_written(self):
+        """A profile written by hand, in which JSON sees a line break."""
+        path = self.file("g/GAME.EXE", b.exe(b.PC98_CODE))
+        self.run_cli("--no-ask", path)
+        profile, = glob.glob(self.base + "/config/pc98run/titles/*.ini")
+        with open(profile, encoding="utf-8") as handle:
+            before = handle.read()
+        for value in ('"DATA\\new.exe"', '"GAME" "two"', "DATA\\new.exe"):
+            with open(profile, "w", encoding="utf-8") as out:
+                out.write("%s\n[run]\nstart = %s\n" % (before, value))
+            code, _, err = self.run_cli("--no-ask", self.games + "/g")
+            self.assertEqual(code, cli.CANNOT)
+            self.assertIn("pc98run: %s is not in " % value, err)
+
     def test_what_is_no_normal_file(self):
         """Nobody waits for a pipe or reads a device without an end."""
         for number, ending in enumerate((".hdm", ".d88", ".exe", ".bat")):
@@ -1067,9 +1081,17 @@ class Question(Home):
                         if isinstance(wanted, int):
                             self.assertEqual(ask.choose(
                                 "T", "Which?", ["a", "b"]), wanted)
-                            # Behind "--" no name is taken for an option.
-                            self.assertIn("\n--\n1\na\n2\nb\n",
-                                          self.words())
+                            # Behind "--" kdialog takes no name for an
+                            # option. zenity shows the "--".
+                            self.assertIn({
+                                "kdialog": "\n--\n1\na\n2\nb\n",
+                                "zenity": "\n--height=340\n1\na\n2\nb\n"
+                            }[name], self.words())
+                            ask.choose("T", "Which?", ["-a", "b-"])
+                            self.assertIn({
+                                "kdialog": "\n--\n1\n-a\n2\nb-\n",
+                                "zenity": "\n--height=340\n1\n -a\n2\nb-\n"
+                            }[name], self.words())
                             continue
                         with self.assertRaises(ask.NoAnswer) as found:
                             ask.choose("T", "Which?", ["a", "b"])
@@ -1095,7 +1117,7 @@ class Question(Home):
             self.small_program("kdialog", "echo 1")
             ask.choose("T", odd, [odd, "x"])
             self.assertIn("&lt;b&gt;a&lt;/b&gt;\\\\nb &amp; c", self.words())
-            self.assertIn("\n<b>a</b>\\\\nb & c\n", self.words())
+            self.assertIn("\n" + odd + "\n", self.words())
             self.small_program("zenity", "echo 1")
             ask.choose("T", odd, [odd, "x"])
             self.assertIn("--text=&lt;b&gt;a", self.words())

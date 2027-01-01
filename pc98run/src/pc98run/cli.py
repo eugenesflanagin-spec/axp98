@@ -645,8 +645,8 @@ class Run:
                 name, arguments = titles._split_command(wanted)
                 found = titles._look_up(name, files)
             if not found:
-                raise titles.TitleError("%s is not in %s" % (wanted,
-                                                             title.root))
+                raise titles.TitleError("%s is not in %s" % (
+                    profiles.shown(wanted), title.root))
             job.program, job.arguments = found, arguments
             if self.options.start and self.options.remember:
                 self.profile.set("start", wanted)
@@ -663,7 +663,7 @@ class Run:
             raise titles.TitleError("no program to start was found")
         self.refuse_before_a_question(job)
         number = self.question("Which program starts this title?", why,
-                               ". The option --start names one: --start %s"
+                               ". The option --start names one: --start=%s"
                                % shlex.quote(why[0]))
         job.program = why[number]
         self.profile.set("start", job.program)
@@ -752,7 +752,8 @@ class Run:
                 name, job.arguments = titles._split_command(wanted)
                 job.program = titles._look_up(name, programs)
                 if not job.program:
-                    raise titles.TitleError("%s is not on the disk" % wanted)
+                    raise titles.TitleError("%s is not on the disk" %
+                                            profiles.shown(wanted))
                 return
             self.pick_program(job, programs, disk.command)
             return
