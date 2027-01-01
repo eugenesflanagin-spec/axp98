@@ -2,11 +2,25 @@
 
 ## Unreleased
 
+- **Installed Alpha programs appear in the menu of the desktop**, with name and icon, like any other program, and go away again when they are uninstalled (`menu/`). You do not have to do anything for it:
+  - it reads the shortcuts that Windows setup programs make, and finds the program when a setup makes none;
+  - it tells uninstallers from programs whose names sound alike, and says so when a program gets no entry and which command makes one;
+  - a damaged icon cannot keep axp98 from starting;
+  - `axp98-menu` lists, hides, shows, renames and removes entries, and switches them off;
+  - entries of other programs, and files that you have changed, stay as they are;
+  - `axp98` makes these entries itself. `--add FILE` makes one without starting the program. `pc98run` does not make entries yet; the rules for its titles are in `menu/` already;
+  - the windows of a program carry the ID of its entry, so the task bar shows them together. This needs the new Wine patch `L3-axp98-app-id`;
+  - programs for Intel processors on drive C: of axp98 run in the Wine of axp98, and not in the program that your desktop has for them;
+  - a shortcut that asks for more than Windows programs can take gives a message before the start;
+  - a program that stays on the drive of its setup gets that drive again when it is started from the menu, with the same letter, so it finds files beside its own folder. This works also when the folder was moved and a link is in its place;
+  - when a program without an uninstaller lies in one folder with other programs, or not on drive C:, axp98 names its file and not the folder;
+  - tested in closed test boxes only, not on a real desktop.
 - **The command `axp98`** starts Alpha programs (`alpha/launcher/`). It was tested with the real Wine on private screens with X11, Wayland and Xwayland, not on a real desktop:
   - checks what a file is, names missing libraries before the start, and shows the command that takes them from your own disc. It also says before the start when a name, a folder or an argument is one that Windows cannot take;
   - keeps a Windows folder of its own and never uses `~/.wine` for Alpha programs. (A file that is not for Alpha is opened by the program of your desktop. That can be your own Wine, with your own folder.) A program sees drive C: of axp98 and its own folder, and more only with `--share`;
   - has settings for each program: processor cores, Windows version, display system, folders and libraries of your own. `--dry-run` shows what would be done;
   - gives back the exit code of the program, explains errors in one sentence, and saves a report when you ask for it;
+  - a program file that is cut off while axp98 reads it gives a message. Before, axp98 could end without a word;
   - opens files that are not for Alpha with the program that your desktop has for them, but not through a shell when the name of the file could be taken for a command.
 - **One way from the source code to `axp98 PROGRAM.EXE`**, in `alpha/wine/README.md`:
   - `apply.sh` applies the patches to Wine and stops at the first error;
@@ -34,7 +48,8 @@
   - a number in `speed` now means MHz for every emulator. Numbers in the profiles of titles are moved, so these titles keep their speed. **A number in `settings.ini` is not changed and has a new meaning;**
   - errors and crashes of an emulator are reported at any time, not only in the first seconds;
   - Neetan, still untested: gets a computer model that fits the hard disk image, and gets a hard disk image only when it is named. A private copy that another emulator has used is copied once more before that;
-  - long answers in the question window are no longer cut off.
+  - long answers in the question window are no longer cut off;
+  - when the display does not work, a question ends with a clear message and exit code 3, as it does without a display. Before, pc98run ended without a word.
 - **pc98run 0.1.0**, the first version of the PC-98 starter:
   - opens FDI, D88, HDM, NFD, VFDD, DCP, FIM, HDB, HDI, NHD and THD disk images, DOS programs and folders;
   - finds the other disks of a title and puts them in order;

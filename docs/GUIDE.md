@@ -93,7 +93,8 @@ The tests in this table were run on 30 and 31 December 2026. See also the remark
 
 | Feature | State | How it was tested | Try it |
 |---------------|------------|-----------------------|-------|
-| With Wine: the command `axp98`, which starts an Alpha program | Works in some cases | 63 checks each on private screens with X11, Wayland and Xwayland: the first start, **exit codes** (the number with which a program says how it ended), messages, settings, what a program can see, and Minesweeper, Notepad and Calculator of Windows NT 4.0 opened, used with the keyboard and closed. 0 wrong. 108 more tests with a stand-in for Wine, 0 wrong. | [7.3](#73-start-a-program) |
+| With Wine: the command `axp98`, which starts an Alpha program | Works in some cases | 76 checks each on private screens with X11, Wayland and Xwayland: the first start, **exit codes** (the number with which a program says how it ended), messages, settings, what a program can see, and Minesweeper, Notepad and Calculator of Windows NT 4.0 opened, used with the keyboard and closed. 0 wrong. 148 more tests with a stand-in for Wine, 0 wrong. | [7.3](#73-start-a-program) |
+| With Wine: installed Alpha programs in the menu of the desktop | Works in some cases | 53 checks each on private screens with X11 and with two Wayland desktops, 0 wrong. A setup program made for the purpose was installed in six ways. Each entry was started as a desktop does it, and removed again. 134 more tests with stand-ins, 0 wrong. An original setup program of 1995 was tried with a slightly older version: its three programs got entries, and the entries went away when it was uninstalled. | [7.9](#79-your-programs-in-the-menu) |
 | With Wine: programs with windows and menus | Works in some cases | 7 programs of Windows NT 4.0 for Alpha were started on a private test screen: Minesweeper, Solitaire, Calculator, Notepad, Pinball, Paint and WordPad. All 7 started and looked right in pictures of that screen. 7 checks of typing, menus, saving, moving windows and copying text, and 6 checks with WordPad and Paint: 0 wrong. Minesweeper also ran once on a real desktop, see the remarks below the table. | [7.3](#73-start-a-program) |
 | With Wine: the same picture as on a normal PC | Works in some cases | 8 programs of Windows NT 4.0 for Alpha were compared, point by point, with the same programs for normal PCs in the same Wine: About Windows, Minesweeper, Calculator, Notepad, FreeCell, Solitaire, Clock and Character Map. The pictures were equal, except two lines in Minesweeper, see below. The two tests that do this, M7 and M8, made 104 checks in all, 0 wrong. They also have planned checks for which there is no test yet. | [11.8](#118-tests-with-wine) |
 | With Wine: programs that only print text | Works in some cases | 9 programs of Windows NT 4.0 and its Resource Kit gave the right results: `cat`, `wc`, `sleep`, `robocopy`, `find`, `fc`, `comp`, `attrib` and `tree`. | [7.3](#73-start-a-program) |
@@ -110,7 +111,7 @@ The tests in this table were run on 30 and 31 December 2026. See also the remark
 | With Wine: sound | Works as a part | The sound recorder of Windows NT 4.0 for Alpha played a tone of 3 seconds, once with Wayland and once with X11. The tone arrived at a sound server, the program that passes sound on, which had no loudspeaker. 2 runs, 0 wrong. No other program with sound was tried. | - |
 | Alpha programs on a real desktop with `axp98` | Not available yet (written, not tested) | Nobody has run the command on a real desktop. An earlier version of the same work showed Minesweeper there once, see below. | [7.3](#73-start-a-program) |
 | Alpha programs with a real graphics card or a real sound device, printing, 3D graphics | Not available yet (written, not tested) | The complete Wine has the parts for all of this. No program was tried with them. | - |
-| A package to install, menu entries, and opening an Alpha program with a double-click | Not available yet (planned) | No test | - |
+| A package to install, and opening an Alpha program with a double-click | Not available yet (planned) | No test | - |
 | Faster running with a **JIT**, a translator that works while the program runs ([4.1](#41-the-alpha-half)) | Not available yet (planned) | No test | - |
 | Programs for the **64-bit** test version of Windows ([3.1](#31-dec-alpha-computers)) | Not available yet (nothing decided) | A file marked as this kind is refused with a message. | - |
 
@@ -132,14 +133,15 @@ All tests in this table were run on 30 December 2026.
 | Showing what would be done, without doing it | Works | Tried by hand with small examples made for this guide. The plan was shown, nothing was started and no file was written. | [6.3](#63-what-would-happen) |
 | Starting games and programs in a window of their own | Works in some cases | 14 titles were tried with real emulators and 13 started. In 5 of them the game itself was seen running. The others got as far as a title picture, an introduction, a menu or a question. See the remarks below the table. | [6.7](#67-starting-a-title) |
 | Changing disks while a game runs | Works in some cases | One title went on correctly after a disk change in Neko Project II kai. More was not recorded. | [6.8](#68-changing-disks-while-a-game-runs) |
-| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 45 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
+| Finding all disks of a game, making private copies, keeping the originals unchanged, choosing the way to the screen | Works as a part | 48 tests. Small stand-in programs took the place of the emulators. 0 wrong. | [11.7](#117-test-pc98run) |
 | Finding your saves again, whichever disks of a title you open | Works | 64 tests with stand-ins, 0 wrong. A test disk made for the purpose also saved inside each of the three emulators and found its save again. Saving inside a real game was not checked. | [9.2](#92-what-pc98run-writes-when-it-starts-a-title) |
 | Sound, game controllers, Japanese typing, copying text between windows | Not available yet (written, not tested) | No test. These things are the work of the emulators. | - |
 | Drawing with the graphics chip of your PC | Not available yet (written, not tested) | Tried only with a replacement that lets the processor draw, not with a real graphics card. | - |
 | The emulator Neetan | Not available yet (written, not tested) | `pc98run` was never tried with it. | - |
 | CD images, and games that must first be installed on a hard disk | Not available yet | `pc98run` recognises both and says that it cannot use them. | - |
 | Windows programs made for the PC-98 | Not available yet (planned) | No test. `pc98run` recognises a Windows program but does not start it. | - |
-| Menu entries, and opening a file with a double-click | Not available yet (written, not tested) | The files for it exist. Nothing installs them, and a double-click was not tried. | - |
+| Entries in the menu of the desktop | Not available yet (planned) | Alpha programs have them, see [7.9](#79-your-programs-in-the-menu). `pc98run` does not make any. | - |
+| Opening a file with a double-click | Not available yet (written, not tested) | The files for it exist. Nothing installs them, and a double-click was not tried. | - |
 
 **About the 14 titles:** they were tried by the project on the same day and not again for this guide. Each was started from a private copy, on a test screen without sound, and judged by pictures of that screen. 12 of the 13 ran in Neko Project II kai. One of these 12 also ran in Neko Project II and in DOSBox-X. The last one, a folder with a DOS program, ran in DOSBox-X. Nobody has played a title from start to end, and saving inside a game was not checked. The title that did not start stopped at a line of text in both Neko Project programs.
 
@@ -155,7 +157,7 @@ The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. 
 - **Recognition can be wrong.** How often `pc98run` is right about real old disks has not been counted.
 - **Without Wine, only two threads were tested at a time.**
 - **The Alpha engine was not compared with a real Alpha computer.** No test ran on a real Windows NT either.
-- **Alpha programs that you must install first were not tried.** Game controllers and programs that use a network were not tried either.
+- **Only one original setup program for Alpha was tried.** All other tests with installing used a setup program of our own. Game controllers and programs that use a network were not tried either.
 - **Speed was not measured.** The only exceptions: the first start of `axp98` took about 30 seconds, and the windows of three small programs then came after about 4 seconds. A program that looks at every font of the PC, such as the character map of Windows NT 4.0, needed more than two minutes on a PC with thousands of fonts.
 - **Only one PC was used.** Other Linux systems and other processors have not been tried.
 
@@ -533,7 +535,7 @@ pc98run/bin/pc98run --dry-run --speed slow --sound 26k "Hello (Disk 1 of 2).fdi"
 
 **In plain words:** first find out whether a program is for Alpha. That is easy. To run it with its windows, you build a special version of Wine once. That takes an hour or more, and it is easier if you have built software before. After that, the command `axp98 PROGRAM.EXE` opens the program in its own window.
 
-> **Not available yet:** a package that you can install, a menu entry, and opening an Alpha program with a double-click. The command was tested on private test screens only, not on a real desktop.
+> **Not available yet:** a package that you can install, and opening an Alpha program with a double-click. The command was tested on private test screens only, not on a real desktop.
 
 If you only want to try a small tool that prints text, you do not need Wine. See [11.4](#114-try-small-text-tools) and [11.6](#116-run-the-three-test-programs).
 
@@ -587,6 +589,7 @@ If the answer is `axp98: command not found`, the link from step 6 of the page is
 - **The first start:** it takes longer, because axp98 makes a Windows folder for all your Alpha programs. That took about half a minute in our tests. In the language of Wine, such a folder is a **prefix**.
 - **A program with windows:** it opens like any other program of your desktop.
 - **A text program:** it writes into the terminal in which you started it. Without a terminal it gets a window of its own, which stays open until you press a key.
+- **A program with a setup:** start its setup program in the same way. When it is installed, the program is in the menu of your desktop, see [7.9](#79-your-programs-in-the-menu).
 - **Problems:** they are explained in one or two sentences, in the terminal or in a small window. [Section 10.1](#101-troubleshooting-tables) lists the messages.
 - **Compressed programs:** if your disc has only a file such as `NOTEPAD.EX_`, the program must be unpacked first. The commands are in [alpha/tests/wine/README.md](../alpha/tests/wine/README.md#programs-from-your-own-disc).
 
@@ -621,6 +624,14 @@ Options stand before the name of the program. What you type after the name goes 
 | `--debug` and a word | Shows messages of Wine. | A programmer asks you for it. |
 | `--jit` and `on`, `off`, `verify` or `guard` | Nothing yet. It is meant for the JIT ([4.1](#41-the-alpha-half)). | Not today. |
 
+**Options for the menu of your desktop:** see [7.9](#79-your-programs-in-the-menu), too.
+
+| Option | What it does | When you would use it |
+|-------------|------------------------|-------------------|
+| `--add` and a file | Puts this program into the menu. It does not start it. | A program has no entry. |
+| `--entry` and an ID | Starts the program of this entry. | Never by hand. The entries use it. |
+| `--uninstall` | Only together with `--entry`. Starts the uninstaller of the program. | Never by hand. The entries use it. |
+
 An example: `axp98 --cores 1 --remember PROGRAM.EXE` starts the program with one core, now and every time after this.
 
 ### 7.5 What a program can see of your files
@@ -628,7 +639,7 @@ An example: `axp98 --cores 1 --remember PROGRAM.EXE` starts the program with one
 | Drive | What is in it |
 |--------|------------------|
 | C: | A folder that belongs to axp98. All Alpha programs share it. |
-| D: to Y: | The folder of the program, and each folder that you named with `--share`. The same folder gets the same letter the next time. |
+| D: to Y: | The folder of the program, and each folder that you named with `--share`. The same folder gets the same letter the next time. A program in the menu that was not copied to drive C: gets the folder of its setup program, with the letter that the setup had. |
 
 An Alpha program finds no drive with your whole disk and no link to your documents. So an old program cannot change your other files by accident.
 
@@ -654,6 +665,7 @@ The file for one program is in the folder `~/.config/axp98/programs`. `axp98 --i
 | `share` | Folders that the program may see, one on each line. | You use the same folder every time. |
 | `libraries` | The names of your own libraries for this program. `--own-library` writes them. Remove a name to use the library of Wine again. | A program does not work with your own library after all. |
 | `without` | Names of libraries that lie beside the program and are made for another processor. The one of Wine is used instead. | You rarely need it: axp98 tells you about such a library, and can enter the name for you. |
+| `agreed` | Folders and missing libraries about which axp98 has asked you, and you said "Start anyway". axp98 writes them. Remove a line, and it asks again. | You want to be asked again. |
 | `jit` | Nothing yet. | Not today. |
 
 The page [settings.md](../alpha/docs/settings.md) is the complete list, also with the codes that axp98 gives back to scripts.
@@ -685,6 +697,38 @@ The tests of this project run in closed boxes. A program in such a box has no ne
 | The script `desktop-run.sh`. See [alpha/tests/sessions/README.md](../alpha/tests/sessions/README.md). | The program opens on your desktop. It can read its own folder and nothing else of yours. Without `--yes`, `desktop-run.sh` only shows what it would do. | A build of Wine for these test sessions, made as that page says. |
 
 `desktop-run.sh` was tested only on private screens. Its option for the graphics card was never tried.
+
+### 7.9 Your programs in the menu
+
+**State:** works in some cases, see [2.1](#21-alpha-what-works). It was tested in closed test boxes, not on a real desktop.
+
+You do not have to do anything. **Install an Alpha program with `axp98`, and it is in the menu of your desktop.** It has a name and an icon there, like any other program, and one click starts it.
+
+> **Not available yet:** entries for PC-98 titles. `pc98run` does not make any.
+
+- **To install a program:** start its setup program, for example with `axp98 ~/Games/alpha/quest/setup.exe`. The **menu entry** comes while the setup is still running, or right after it. If the setup made no shortcut, axp98 looks for the new program itself. When it is not clear which program is the right one, the first click asks you once.
+- **To take an entry away:** right-click it. *Remove from Menu* removes only the entry. *Uninstall* removes the program. If axp98 is not sure which uninstaller belongs to it, the list of installed programs opens.
+- **A program without a setup:** it gets its entry after its first run. You can move or rename its file: start it once at its new place, and the entry works again. If you delete the file, the entry goes away at the next start of axp98.
+- **What gets no entry by itself:** text programs, manuals, uninstallers, and programs in a temporary folder, in the Trash or on a CD.
+- **A program that its setup did not copy to drive C:** it still needs the folder of the setup program. You can move this folder to another disk if you leave a link at its old place. Start the program once from the menu after that.
+
+axp98 never changes entries of other programs or of your own Wine.
+
+The command `axp98-menu` shows and changes the entries. If it is not found, make the second link in step 6 of [alpha/wine/README.md](../alpha/wine/README.md), or type its full name: `~/.local/lib/axp98/menu/bin/axp98-menu`.
+
+| What you type | What it does | When you would use it |
+|-------------|------------------------|-------------------|
+| `axp98-menu` | Lists all entries, also hidden ones. | You look for a name. |
+| `axp98-menu add FILE` | Puts a program into the menu. It does not start it. | Something is missing in the menu. |
+| `axp98-menu hide NAME` | Takes an entry out of the menu. The program stays. | You do not want to see it. |
+| `axp98-menu show NAME` | Puts it back. `all` in place of the name puts all of them back. | You want to see it again. |
+| `axp98-menu rename NAME NEW` | Gives it another name. Put a name with spaces in quotation marks. | The name does not suit you. |
+| `axp98-menu remove NAME` | Uninstalls the program. | You do not need it any more. |
+| `axp98-menu off` | Takes all entries away and makes no new ones. | You do not want entries, or you remove axp98. |
+| `axp98-menu on` | Makes entries again. This is the usual state. | After `off` or `ask`. |
+| `axp98-menu ask` | axp98 asks before a program without a setup gets an entry. | You try many single programs. |
+
+The page [menu/README.md](../menu/README.md) has more about it, also what each message means.
 
 ## 8. Settings, including processor cores
 
@@ -874,20 +918,23 @@ Sometimes this is not clear, for example when a file was changed or when only a 
 | `~/.local/share/axp98/alpha/drives/` | Notes about which folder has which letter | Yes. Folders can get other letters then. |
 | `~/.local/share/axp98/alpha/logs/`, `reports/` and `last-error.txt` | The last messages of Wine, at most eight files, and reports about errors | Yes, at any time. |
 | `~/.config/axp98/` | Your settings | Yes. Then the usual values count again. |
+| `~/.local/share/applications/`, files whose names begin with `axp98-alpha-` | The entries in the menu ([7.9](#79-your-programs-in-the-menu)) | Better with `axp98-menu hide` or `axp98-menu off`. An entry that you delete here stays away, too. |
+| `~/.local/share/icons/hicolor/`, files whose names begin with `axp98-alpha-` | The icons of the entries | They go away together with the entries. |
+| `~/.local/share/axp98/menu/` | What axp98 remembers about the entries | Only after `axp98-menu off`. |
 
 Close all Alpha programs before you delete something here. In our tests a new Windows folder had a size of about 840 MB, because Wine copies its libraries into it. Apart from the libraries that a program needs, the reports hold no names of files, folders or persons. The files in `logs/` can hold such names, so read them before you give them to somebody.
 
-For Alpha programs, axp98 never uses `~/.wine`, your Proton or their settings. Tests check this, with a stand-in for Wine and with the real one in a closed box. A file that is not for Alpha is another matter: axp98 gives it to the program that your desktop has for such files. If that is your own Wine, it works in your own Windows folder, for example `~/.wine`, as it always does.
+For Alpha programs, axp98 never uses `~/.wine`, your Proton or their settings. Tests check this, with a stand-in for Wine and with the real one in a closed box. A program for normal PCs that lies on drive C: of axp98 runs there, too. Any other file that is not for Alpha is another matter: axp98 gives it to the program that your desktop has for such files. If that is your own Wine, it works in your own Windows folder, for example `~/.wine`, as it always does.
 
 ### 9.4 Removing everything
 
-axp98 has no uninstaller. These are all the places. Copy your saved games and other files first if you want to keep them.
+axp98 has no uninstaller. If you used Alpha programs, type `axp98-menu off` first. It takes their entries out of the menu of your desktop. These are all the places. Copy your saved games and other files first if you want to keep them.
 
 | What you used | What you delete |
 |--------------|--------------------|
 | anything | the project's folder, `~/axp98` |
 | `pc98run` | `~/.config/pc98run` and `~/.local/share/pc98run`. **Your saved games are in the second one.** |
-| Alpha programs with Wine | `~/.local/lib/axp98`, the link `~/.local/bin/axp98`, `~/.config/axp98` and `~/.local/share/axp98`. **What your programs saved on drive C: is in the last one.** Also `~/alpha-wine` and `~/alpha-compiler`, if you still have them. |
+| Alpha programs with Wine | `~/.local/lib/axp98`, the links `~/.local/bin/axp98` and `~/.local/bin/axp98-menu`, `~/.config/axp98` and `~/.local/share/axp98`. **What your programs saved on drive C: is in the last one.** Also `~/alpha-wine` and `~/alpha-compiler`, if you still have them. |
 
 ## 10. Troubleshooting, questions and answers
 
@@ -943,7 +990,7 @@ axp98 has no uninstaller. These are all the places. Copy your saved games and ot
 | `axp98: command not found` | The link to the command is missing. | Type its full name, or make the link: step 6 in [alpha/wine/README.md](../alpha/wine/README.md). |
 | `is preparing its Windows folder` | This is the first start. | Wait. It took about half a minute in our tests. |
 | `needs libraries that are missing` | Neither the program's folder nor Wine has these files. | See [7.7](#77-missing-libraries). |
-| `is not a program for Windows NT on Alpha` | The file is made for another processor, or it is no program. | You do not need axp98 for it. If your desktop has a program for such files, axp98 opens the file with that. If that is your own Wine, it uses your own Windows folder. |
+| `is not a program for Windows NT on Alpha` | The file is made for another processor, or it is no program. | You do not need axp98 for it. If your desktop has a program for such files, axp98 opens the file with that. If that is your own Wine, it uses your own Windows folder. This message does not come for programs on drive C: of axp98. |
 | the same, and `through a shell` | The name of the file or its folder has a blank or a special sign in it. The way in which your desktop starts the program could take such a sign for a command. | Rename the file, or open it in the other program yourself. |
 | `is a program for 64-bit Windows on Alpha` | It is for the 64-bit test version of Windows. | It cannot be used today. |
 | `is a library` or `is part of Windows NT itself` | You opened a file that belongs to other programs. | Open the program itself. |
@@ -962,6 +1009,14 @@ axp98 has no uninstaller. These are all the places. Copy your saved games and ot
 | `Alpha programs are still running` | axp98 cannot change its Windows folder now. | Close them. If you see none, the line below this table ends them all. Work that is not saved is lost. |
 | `Too many Alpha programs from different folders are running` | Each folder needs a drive letter, and all of them are in use. | Close one of the programs. |
 | `is not known. Possible:` | A settings file has a wrong value. The message names the file. | Correct it, see [7.6](#76-settings-that-stay). |
+| `is in your menu now` or `is no longer in your menu` | axp98 has made or removed an entry in the menu of your desktop. | Nothing. See [7.9](#79-your-programs-in-the-menu). |
+| `has no entry in your menu yet` | Two programs ran at the same time, and axp98 does not know which one was the setup. | Start the program once more, or type the command that the message names. |
+| A program has no entry in the menu, and there is no message | It is a text program, it lies in a temporary folder, in the Trash or on a CD, or it ended with an error within 10 seconds. | Type `axp98-menu add FILE`. |
+| `is no longer installed` | You clicked an entry whose program is gone. | Choose "Remove from Menu". |
+| `because its shortcut hands over` or `cannot start in the folder` | The setup made a shortcut that asks for more than Windows programs can take. | Start the program file itself with `axp98`. |
+| `another program that is running has this letter now` | The setup wrote a drive letter into the shortcut, for example D:. Each folder gets a letter of its own, but there are only 22. | If the program does not find its files, close the other program and start it again. |
+| `is not sure which uninstaller belongs to` | More than one uninstaller could be meant, or none was found. | Choose the program in the list that opens. |
+| `has no uninstaller` | The program came without one. | Delete the files that the message names. The entry goes away at the next start of axp98. |
 | The mouse and the picture work, but everything is slow | The engine is an interpreter ([4.1](#41-the-alpha-half)), and there is no JIT yet. | Nothing can be done today. |
 
 This line ends all Alpha programs at once, also those that no longer answer:
@@ -1014,7 +1069,7 @@ WINEPREFIX=~/.local/share/axp98/alpha/prefix ~/.local/lib/axp98/wine/bin/wineser
 
 **Can I use Wine alone for PC-98 programs?** Perhaps for Windows programs made for the PC-98. The project has not tried that yet. DOS programs and boot disks need the PC-98 parts that Wine does not have.
 
-**Can I install a program for Alpha from its setup disk?** Unknown. No installer was tried. Programs that only need to be copied are the better choice today.
+**Can I install a program for Alpha from its setup disk?** Perhaps. One original setup program of 1995 was tried, and it worked. Start the setup program with `axp98`, see [7.9](#79-your-programs-in-the-menu). Setups in files that end in `.msi` were not tried.
 
 **What can I use for Alpha programs today?** axp98, if you are ready to build Wine yourself ([chapter 7](#7-using-it-alpha-programs)). There are also other projects. They were not tested for this guide, and you have to set them up yourself. [QEMU](https://www.qemu.org/), ES40 and AXPbox imitate whole Alpha computers. This guide did not check whether Windows NT runs in them. The author of [ntrun](https://github.com/tenox7/ntrun) says that it runs Alpha programs without windows on Linux.
 
@@ -1230,7 +1285,7 @@ python3 pc98run/tests/test_launcher.py
 python3 pc98run/tests/test_saves.py
 ```
 
-The results end with the lines `Ran 23 tests`, `Ran 45 tests` and `Ran 64 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
+The results end with the lines `Ran 23 tests`, `Ran 48 tests` and `Ran 64 tests`, each with a time, and with the word `OK`. The tests make their own small disk images in the system's folder for temporary files and delete them again. They start no real emulator.
 
 ### 11.8 Tests with Wine
 
@@ -1238,8 +1293,10 @@ These tests are for people who change axp98. You do not need them to use it. Eac
 
 | What you type, in the project's folder | What it tests | What it needs |
 |-------------|------------------------|-------------------|
-| `python3 -B -m unittest discover alpha/launcher/tests` | The command `axp98`, and the scripts that patch and install Wine. They use stand-ins, so no program is started. Half a minute. | Python 3 and the tools of [7.2](#72-build-wine-for-alpha-programs) |
+| `python3 -B -m unittest discover alpha/launcher/tests` | The command `axp98`, and the scripts that patch and install Wine. They use stand-ins, so no program is started. About two minutes. | Python 3 and the tools of [7.2](#72-build-wine-for-alpha-programs) |
 | `alpha/launcher/tests/real.sh` in a test session, see [alpha/launcher/README.md](../alpha/launcher/README.md) | The command `axp98` with the real Wine, on a private screen. About two minutes. | The finished build, and a desktop for the private screen |
+| `python3 -B -m unittest discover menu/tests` | The entries in the menu. They use a home folder of their own, so your menu stays as it is. About ten seconds. | Python 3 |
+| `alpha/launcher/tests/menu.sh` in a test session, see [alpha/launcher/README.md](../alpha/launcher/README.md) | Installing, starting from the menu and uninstalling, with the real Wine, on a private screen. About three minutes. | The finished build, and a desktop for the private screen |
 | `alpha/tests/wine/all.sh`, see [alpha/tests/wine/README.md](../alpha/tests/wine/README.md) | Threads, errors, the C library, typing and menus | A smaller build of Wine |
 | `show.sh`, `sound.sh` and others, see [alpha/tests/sessions/README.md](../alpha/tests/sessions/README.md) | Windows on X11 and Wayland, sound, and Wine's own tests | A build for these sessions |
 | `m00.sh` to `m09.sh`, see [alpha/tests/accept/README.md](../alpha/tests/accept/README.md) | Each milestone of the Alpha half, from a fresh build. The windows of old programs are compared with those of the same programs for normal PCs, point by point. | A few hours, and your own discs of Windows NT 4.0 |
@@ -1345,6 +1402,7 @@ These are not settings for users. A programmer who builds the engine into anothe
 | **make** | A program that builds other programs. It knows what has to be built and in which order. |
 | **MB** | Megabyte, about a million bytes. One byte is 8 bits. |
 | **Memory address** | The number of a place in the computer's memory. |
+| **Menu entry** | A small text file that tells the desktop the name, icon and command of a program, so that it appears in the menu. Its name ends in `.desktop`. |
 | **MHz** | Megahertz, a million ticks per second. |
 | **MPFR** | Multiple Precision Floating-Point Reliable library. A free library for calculations with as many digits as you like. |
 | **MS-DOS** | Microsoft's version of DOS. |
@@ -1392,7 +1450,7 @@ There is no warranty. Keep a backup of files that matter to you.
 
 ### 14.2 Credits
 
-axp98 contains changes to Wine, and new files that are based on Wine's code. The unfinished PC-98 player in `pc98/` contains code from Neetan and the crate sdl3-sys. All other code is the project's own. The file [CREDITS.md](../CREDITS.md) is the complete list. If this chapter and that file differ, the file is right.
+axp98 contains changes to Wine, and new files that are based on Wine's code. The unfinished PC-98 player in `pc98/` contains code from Neetan and the crate sdl3-sys. One function in `menu/` is written after one of Wine. All other code is the project's own. The file [CREDITS.md](../CREDITS.md) is the complete list. If this chapter and that file differ, the file is right.
 
 **The Alpha engine:** this is the project's own code. It was written from public sources:
 
@@ -1412,6 +1470,8 @@ A few facts about Windows NT that no document gives were first found in the orig
 Some rules that Alpha programs follow are in no public document. They were first found by reading machine code, and the code for them was then written again. The page [How the Alpha rules were found](../docs/how-the-alpha-rules-were-found.md) tells the whole story and says what is not proven.
 
 **The command axp98:** this is the project's own code. Its small helper inside Wine follows Wine in two places: a request from a file by Alexandre Julliard, and the way to open a text window, learned from `wineconsole` by Eric Pouech. The command needs Python and Wine. If [kdialog](https://apps.kde.org/kdialog/) or zenity is installed, it shows its messages in a window. Neither is included.
+
+**The entries in the menu:** this is the project's own code. It follows the public rules of [freedesktop.org](https://specifications.freedesktop.org/) for menus and icons, and Microsoft's descriptions of shortcut files and of icons in programs. One small function, which finds the short names of files, follows Wine. The source code of KDE, GNOME, Xfce, Cinnamon, LXQt, MATE and other projects was read to learn how desktops use entries. CREDITS.md names them all.
 
 **The command pc98run:** this is the project's own code too. It was written with the help of the source files or documentation of these projects:
 
