@@ -729,6 +729,10 @@ class Running(Home):
         before = os.stat(self.games + "/other/SOUND.DAT")
         code, _, err = self.run_cli("--no-ask", self.games + "/g")
         self.assertEqual(code, 0, err)
+        self.assertIn("not in the private copy: CONFIG.SYS, GONE.DAT, "
+                      "OTHER.EXE, PIPE.DAT, SELF.DAT and 2 more. ", err)
+        self.assertNotIn("not in the private copy", self.run_cli(
+            "--no-ask", self.games + "/g")[2])      # said once
         copy, = glob.glob(self.base + "/data/pc98run/titles/*/drive_c")
         found = {path[len(copy) + 1:] for path in tree(copy)}
         self.assertEqual(found, {
@@ -745,6 +749,27 @@ class Running(Home):
         _, _, err = self.run_cli("--no-ask", "--saves", "original",
                                  self.games + "/g")
         self.assertNotIn("other changes", err)
+
+    def test_a_link_to_a_file_that_cannot_be_reached(self):
+        """The folder is not copied without that file."""
+        self.file("g/GAME.EXE", b.exe(b.PC98_CODE))
+        self.file("away/IN.DAT", b"in")
+        os.symlink(self.games + "/away/IN.DAT", self.games + "/g/IN.DAT")
+        os.chmod(self.games + "/away", 0)
+        self.addCleanup(os.chmod, self.games + "/away", 0o700)
+        code, _, err = self.run_cli("--no-ask", self.games + "/g")
+        self.assertEqual((code, glob.glob(
+            self.base + "/data/pc98run/titles/*/drive_c")),
+            (cli.CANNOT, []), err)
+        self.assertRegex(err, "could not copy the folder: .*Permission "
+                              "denied: .*/g/IN.DAT")
+
+    def test_a_batch_file_that_names_a_link_into_nowhere(self):
+        path = self.file("g/RUN.BAT", b"THING\r\nGAME\r\n")
+        self.file("g/GAME.EXE", b.exe(b.PC98_CODE))
+        os.symlink("nowhere", self.games + "/g/THING.COM")
+        code, _, err = self.run_cli("--no-ask", path)
+        self.assertEqual(code, 0, err)
 
     def test_what_is_no_normal_file(self):
         """Nobody waits for a pipe or reads a device without an end."""

@@ -482,8 +482,8 @@ def _batch(path, data, nearby):
     for word in sorted(words):
         for ending in (".COM", ".EXE"):
             name = here.get(word + ending)
-            if not name:
-                continue
+            if not name or not os.path.isfile(os.path.join(folder, name)):
+                continue                  # also a link that leads nowhere
             report = program(os.path.join(folder, name), nearby)
             if report.platform == WINDOWS:
                 continue

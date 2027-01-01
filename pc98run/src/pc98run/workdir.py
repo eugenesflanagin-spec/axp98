@@ -135,6 +135,7 @@ class Work:
         self.record = os.path.join(folder, "copied-from.json")
         self._lock = None
         self._aside, self._recorded = [], None    # by put_aside()
+        self.left_out = []                        # by copy_folder()
 
     def lock(self):
         """Two runs of one title would damage each other's saves."""
@@ -296,11 +297,18 @@ class Work:
             return False
         partial = target + ".part"
         _remove_folder(partial)              # left by an interrupted copy
+
+        def ignore(folder, names):
+            found = _left_out(folder, names)
+            self.left_out += [os.path.relpath(os.path.join(folder, name),
+                                              source) for name in found]
+            return found
+
         # A link to a file is copied as that file, because a link kept as a
         # link would lead saves back to the original.
         try:
             shutil.copytree(source, partial, symlinks=False,
-                            ignore=_left_out, copy_function=_copy_one)
+                            ignore=ignore, copy_function=_copy_one)
             _allow_all(partial, below=True)
             os.replace(partial, target)
         except shutil.Error as error:
@@ -359,8 +367,11 @@ def _left_out(folder, names):
     def is_wanted(path):
         try:
             mode = os.stat(path).st_mode
-        except OSError:
-            return not os.path.islink(path)     # the copying will say why
+        except OSError as error:
+            # A link to a place that cannot be reached is no link into
+            # nowhere. The copying will say why.
+            return not os.path.islink(path) or error.errno not in (
+                errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
         return stat.S_ISREG(mode) or stat.S_ISDIR(mode) and \
             not os.path.islink(path)
 

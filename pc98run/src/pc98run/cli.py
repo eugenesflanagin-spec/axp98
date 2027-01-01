@@ -961,6 +961,13 @@ class Run:
     def copy_folder(self):
         if self.work.copy_folder(self.title.root, self.folder.copy):
             self.fresh.add(self.folder.copy)
+        names = sorted(self.work.left_out)
+        if names:
+            self.notes.append(
+                "not in the private copy: %s%s. Links to folders, links that "
+                "lead nowhere, pipes and devices are not copied" % (
+                    ", ".join(names[:5]), " and %d more" % (len(names) - 5)
+                    if len(names) > 5 else ""))
 
     def remember_title(self, engine, job):
         if self.manifest:
