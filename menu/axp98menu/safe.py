@@ -9,7 +9,7 @@ import os
 import time
 import traceback
 
-from . import dialog, names, records
+from . import dialog, entry, names, records
 from .menu import Menu
 from .watch import Watch
 
@@ -47,7 +47,9 @@ class Entries:
                 error.strerror, os.path.dirname(error.filename)) \
                 if isinstance(error, OSError) and error.strerror and \
                 isinstance(error.filename, str) else \
-                " ".join(str(error).split()) or type(error).__name__
+                ("the path %s cannot stand in a menu entry" if isinstance(
+                    error, entry.BadPath) else "%s") % " ".join(
+                        str(error).split()) or type(error).__name__
             with contextlib.suppress(Exception):
                 records.write(
                     os.path.join(records.Store().folder, ERROR),

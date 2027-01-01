@@ -54,6 +54,7 @@ class Menu:
         self.active = self.setting != "off" and not (
             test and os.environ.get("AXP98_MENU", "").lower() != "on")
         self.added, self.removed, self.problems = [], [], []
+        self.refused = ""               # why no entry can be made at all
 
     # ---- questions
 
@@ -104,17 +105,19 @@ class Menu:
         return True
 
     def _refuse_path(self, path):
-        """Said once for each path."""
+        """Said once for each path, and again in add() when it was asked for
+        an entry."""
+        self.refused = (
+            "axp98 cannot put programs into the menu from the folder in "
+            "which it lies: %s. Move axp98 to a folder without the signs "
+            "= %% \" $ ` \\ and without a line break, a tab or a letter that "
+            "is not in UTF-8 in its name." % " ".join(path.splitlines()))
         note = os.path.join(self.store.folder, "path-refused.txt")
         text = path.encode("utf-8", "surrogateescape")
         if records.read_file(note) == text:
             return
         records.write(note, text)
-        self.problems.append(
-            "axp98 cannot put programs into the menu from the folder in "
-            "which it lies: %s. Move axp98 to a folder without the signs "
-            "= %% \" $ ` \\ and without a line break in its name."
-            % " ".join(path.splitlines()))
+        self.problems.append(self.refused)
 
     def _take_out(self, record, want):
         was_there = record["want"] == SHOWN
@@ -177,6 +180,7 @@ class Menu:
         the name when the user wants to be asked."""
         if not (self.active or force):
             return False
+        facts = dict(facts)             # the caller still needs its own
         facts = self._new(facts.pop("id"), facts.pop("kind"), **facts)
         with self.store.lock():
             old = self.find(facts["id"])
@@ -197,7 +201,10 @@ class Menu:
                 if known and known["kind"] != SINGLE and \
                         not known.get("arguments"):
                     facts = known           # a setup has made one for it
-            return self._settle(facts, force)
+            done = self._settle(facts, force)
+            if force and self.refused and self.refused not in self.problems:
+                self.problems.append(self.refused)
+            return done
 
     def _not_wanted(self, facts, old, unasked):
         """The answer was no, or nobody could be asked."""

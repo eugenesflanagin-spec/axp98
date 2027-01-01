@@ -49,10 +49,6 @@ def _rich(text):
         "\n", "<br>")
 
 
-def _plain(text):
-    return text.replace("\\", "\\\\")
-
-
 def choose(text, choices, title=TITLE):
     """The number of the answer, or None when there is none."""
     if terminal():
@@ -65,17 +61,18 @@ def choose(text, choices, title=TITLE):
     else:
         tool, rows = _tool(), []
         for number, choice in enumerate(choices, 1):
+            if tool == "zenity" and choice.startswith("-"):
+                choice = " " + choice       # it would show a "--" as a row
             rows += [str(number), choice]
         if tool == "kdialog":
             answer = _run(["kdialog", "--title", title, "--menu",
-                           _rich(text), "--", *map(_plain, rows)
-                           ]).stdout.strip()
+                           _rich(text), "--", *rows]).stdout.strip()
         elif tool == "zenity":
             answer = _run([
                 "zenity", "--list", "--title=" + title, "--text=" +
                 html.escape(text, quote=False), "--column=", "--column=",
                 "--hide-column=1", "--hide-header", "--width=420",
-                "--height=320", "--", *rows]).stdout.strip()
+                "--height=320", *rows]).stdout.strip()
         else:
             return None
     if answer.isascii() and answer.isdigit() and \
@@ -108,9 +105,10 @@ def note(text, title=TITLE):
             shutil.which("notify-send"):
         # It waits for the desktop, but no program waits for it for long.
         try:
-            _run(["notify-send", "--app-name=" + title, "--", title,
-                  html.escape(text, quote=False)], PATIENCE)
-            return
+            if not _run(["notify-send", "--app-name=" + title, "--", title,
+                         html.escape(text, quote=False)],
+                        PATIENCE).returncode:
+                return
         except (OSError, subprocess.TimeoutExpired):
             _silent.add(True)
     if sys.stderr is not None:

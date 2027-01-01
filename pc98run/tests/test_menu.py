@@ -6,7 +6,9 @@
 Stand-ins take the place of pc98play and of the emulators that everybody can
 install, and all folders are private ones."""
 
+import contextlib
 import glob
+import io
 import json
 import os
 import re
@@ -21,6 +23,9 @@ sys.path[:0] = [HERE, os.path.join(HERE, os.pardir, "src")]
 
 import builders as b  # noqa: E402
 from pc98run import ask, menu, player  # noqa: E402
+
+sys.path.append(os.path.join(HERE, os.pardir, os.pardir, "menu"))
+from axp98menu import command, records  # noqa: E402
 from test_launcher import DOS, Home, tree  # noqa: E402
 from test_player import PC98_PROGRAM, Player  # noqa: E402
 
@@ -238,6 +243,33 @@ class WithoutOurPlayer(Entries):
         os.rename(game, game + ".away")
         self.assertIn(game + " is not there",
                       self.start("--entry", ident, code=4))
+
+    def test_added_twice(self):
+        """Nothing went wrong, and the entry is called as in the menu."""
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.start(path)
+        ident, _ = self.entry()
+        self.assertIn('"a" is in your menu already',
+                      self.start("--add", path))
+        store = records.Store()
+        with contextlib.redirect_stdout(io.StringIO()):
+            command.rename(store, ident, "My Own")
+        self.assertIn('"My Own" is in your menu already',
+                      self.start("--add", path))
+        self.assertFalse(os.path.exists(store.folder + "/last-error.txt"))
+
+    def test_a_folder_of_axp98_that_no_entry_can_name(self):
+        """Everybody who asks for an entry is told why there is none."""
+        path = self.file("a.hdm", b.fat_floppy(DOS, b.LOADER))
+        other = self.file("b.hdm", b.fat_floppy({**DOS, "B": b""}, b.LOADER))
+        with mock.patch.object(menu, "LAUNCHER", self.base + "/100%/pc98run"):
+            for one in (path, path, other):
+                said = self.start("--add", one, code=1)
+                self.assertIn("/100%/pc98run. Move axp98 to a folder without",
+                              said)
+            # Nobody has asked now.
+            self.assertNotIn("Move axp98", self.start(path))
+        self.assertEqual(self.entries(), [])
 
     def test_a_player_that_is_not_there_is_no_test_build(self):
         """Only the name of one is set, and it is used nowhere."""

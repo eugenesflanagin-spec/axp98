@@ -1256,7 +1256,7 @@ class Setups(Home):
         self.launcher = self.program_file(self.home + "/a\nb/axp98")
         line, = self.run_once(self.install)
         self.assertIn("/a b/axp98", line)
-        self.assertIn("without a line break in its name", line)
+        self.assertIn("without a line break, a tab", line)
         self.assertEqual(self.there(), {})
 
 
@@ -1779,6 +1779,11 @@ class Safe(Home):
                      "name": "game"})
         self.assertEqual(set(self.there()), {"game", "game (Two)",
                                              "game (夢の話)"})
+        # The caller keeps what it gave, and can ask for the name after that.
+        facts = title(2, "Two")
+        entries.add(facts)
+        self.assertEqual((facts, entries.shown_name(facts)),
+                         (title(2, "Two"), "game (Two)"))
         entries.title_gone("axp98-pc98-3")
         entries.title_gone("axp98-pc98-1")
         entries.add({**title(1, "Three"), "name": "Star Saga"})
@@ -1980,6 +1985,8 @@ class Command(Home):
                                           "DISPLAY": ":nothing"}), \
                 mock.patch.object(dialog, "terminal", return_value=False):
             self.assertEqual(dialog.choose("<b>x</b>", ["a", "\\n"]), 1)
+            with open(self.home + "/said", encoding="ascii") as handle:
+                self.assertEqual(handle.read().splitlines()[-1], "\\n")
             self.assertEqual(dialog.choose("x", ["-X.EXE", "--help"]), 1)
             with open(self.home + "/said", encoding="ascii") as handle:
                 # Behind this sign kdialog takes nothing for an option.
@@ -1987,6 +1994,13 @@ class Command(Home):
                     "--", "1", "-X.EXE", "2", "--help"])
             self.assertTrue(dialog.confirm("a", "Yes"))
             self.assertTrue(dialog.can_ask())
+            os.rename(tools + "/kdialog", tools + "/zenity")
+            with mock.patch.object(dialog, "_tool", return_value="zenity"):
+                self.assertEqual(dialog.choose("x", ["-X.EXE", "b"]), 1)
+            with open(self.home + "/said", encoding="ascii") as handle:
+                # It would show a "--" as a row.
+                self.assertEqual(handle.read().splitlines()[-5:], [
+                    "--height=320", "1", " -X.EXE", "2", "b"])
         self.assertEqual(dialog.choose("x", ["a"]), None)
         self.assertEqual((dialog.confirm("x", "Yes"), dialog.can_ask()),
                          (None, False))
@@ -2008,10 +2022,17 @@ class Command(Home):
             dialog.note("one")
             dialog.note("two")
             self.assertLess(time.monotonic() - start, 10)
-        with open(self.home + "/said", encoding="ascii") as handle:
-            self.assertEqual(handle.read(), "x\n")
-        self.assertIn("one", err.getvalue())
-        self.assertIn("two", err.getvalue())
+            with open(self.home + "/said", encoding="ascii") as handle:
+                self.assertEqual(handle.read(), "x\n")
+            dialog._silent.clear()
+            with open(tools + "/notify-send", "w", encoding="ascii") as out:
+                out.write("#!/bin/sh\nexit 1\n")
+            dialog.note("three")
+            with open(tools + "/notify-send", "w", encoding="ascii") as out:
+                out.write("#!/bin/sh\nexit 0\n")
+            dialog.note("four")
+        self.assertEqual(err.getvalue(),
+                         "axp98: one\naxp98: two\naxp98: three\n")
 
 
 if __name__ == "__main__":
