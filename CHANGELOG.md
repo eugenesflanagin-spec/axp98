@@ -26,6 +26,14 @@
   - a program that stays on the drive of its setup gets that drive again when it is started from the menu, with the same letter, so it finds files beside its own folder. This works also when the folder was moved and a link is in its place;
   - when a program without an uninstaller lies in one folder with other programs, or not on drive C:, axp98 names its file and not the folder;
   - tested in closed test boxes only, not on a real desktop.
+- **Windows programs for the PC-98 under our Wine**, first version, in `pc98/wine/README.md`. The Wine for Alpha programs gets six more patches, W1 to W6. One Wine now serves both halves, and you still have to build it yourself:
+  - `AXP98_PC98=1` turns them on for one program. Without it nothing changes;
+  - installers for Windows 3.1 are no longer ended when they ask for a Japanese input method, and find the name of a floppy disk;
+  - pictures drawn with the DrawDib functions get their colours, also in programs for Windows 3.1;
+  - a small program for Windows 3.1 that starts another one and ends no longer stops it;
+  - programs for Windows 3.1 no longer crash at random when they use a disk. We found this fault in Wine 12.0-rc3 while testing;
+  - ten test programs in `pc98/wine/tests/`, and `alpha/tests/wine/patches.sh`, which finds a new file of Wine that a patch adds but does not name in a `Makefile.in`;
+  - the answers of a real PC-98, such as its keyboard type or a screen with 640 x 400 points, are not imitated: none of the programs that we examined asks for them.
 - **The command `axp98`** starts Alpha programs (`alpha/launcher/`). It was tested with the real Wine on private screens with X11, Wayland and Xwayland, not on a real desktop:
   - checks what a file is, names missing libraries before the start, and shows the command that takes them from your own disc. It also says before the start when a name, a folder or an argument is one that Windows cannot take;
   - keeps a Windows folder of its own and never uses `~/.wine` for Alpha programs. (A file that is not for Alpha is opened by the program of your desktop. That can be your own Wine, with your own folder.) A program sees drive C: of axp98 and its own folder, and more only with `--share`;

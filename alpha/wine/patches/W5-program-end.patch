@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 11:28:02 -0500
+Subject: [PATCH] win32u: Don't load the wait cursor when a cursor or icon is
+ destroyed.
+
+Only with AXP98_PC98=1. When a 16-bit program ends, its cursors and icons are destroyed after user32 has given up the data of
+the thread. Loading a cursor then fails with a lock held, and all other 16-bit programs wait forever.
+A thread that still has its data loads the cursor as before, so the answers of DestroyCursor do not change.
+---
+ dlls/win32u/cursoricon.c     | 9 +++++++--
+ dlls/win32u/ntuser_private.h | 1 +
+ dlls/win32u/sysparams.c      | 3 +++
+ 3 files changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/win32u/cursoricon.c b/dlls/win32u/cursoricon.c
+index 1dfcb6e..24048a7 100644
+--- a/dlls/win32u/cursoricon.c
++++ b/dlls/win32u/cursoricon.c
+@@ -33,6 +33,7 @@
+ #include "ntuser_private.h"
+ #include "wine/server.h"
+ #include "wine/debug.h"
++#include "wine/pc98.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(cursor);
+ WINE_DECLARE_DEBUG_CHANNEL(icon);
+@@ -236,14 +237,18 @@ static BOOL free_icon_handle( HICON handle )
+ BOOL WINAPI NtUserDestroyCursor( HCURSOR cursor, ULONG arg )
+ {
+     struct cursoricon_object *obj;
+-    BOOL shared, ret;
++    BOOL shared, wait, ret;
+ 
+     TRACE( "%p\n", cursor );
+ 
+     if (!(obj = get_icon_ptr( cursor ))) return FALSE;
+     shared = obj->is_shared;
++    wait = shared && !obj->is_icon && obj->resname == (WCHAR *)IDC_WAIT;
+     release_user_handle_ptr( obj );
+-    ret = NtUserGetCursor() != cursor;
++    /* axp98: NtUserGetCursor loads the wait cursor when the process has not set one yet. A thread that has given up its
++     * data can't do that any more: it would stop with a lock held. So look only whether this is the wait cursor. */
++    if (thread_data_gone && !ReadNoFence( &has_set_cursor ) && is_pc98_mode()) ret = !wait;
++    else ret = NtUserGetCursor() != cursor;
+     if (!shared) free_icon_handle( cursor );
+     return ret;
+ }
+diff --git a/dlls/win32u/ntuser_private.h b/dlls/win32u/ntuser_private.h
+index 3a9dfa2..676aaa9 100644
+--- a/dlls/win32u/ntuser_private.h
++++ b/dlls/win32u/ntuser_private.h
+@@ -136,6 +136,7 @@ struct user_thread_info
+ };
+ 
+ extern struct user_thread_info *get_user_thread_info(void);
++extern __thread BOOL thread_data_gone;
+ 
+ struct hook_extra_info
+ {
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+index a79d7ad..96c19e2 100644
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -7592,6 +7592,8 @@ BOOL is_exiting_thread( DWORD tid )
+     return tid == exiting_thread_id;
+ }
+ 
++__thread BOOL thread_data_gone = FALSE;  /* axp98: set when the thread has given up its data, see NtUserDestroyCursor */
++
+ static void thread_detach(void)
+ {
+     struct user_thread_info *thread_info = get_user_thread_info();
+@@ -7609,6 +7611,7 @@ static void thread_detach(void)
+     free( thread_info->session_data );
+     free( thread_info->mouse_tracking_info );
+     free( thread_info );
++    thread_data_gone = TRUE;
+ 
+     exiting_thread_id = 0;
+ }

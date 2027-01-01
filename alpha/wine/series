@@ -34,3 +34,9 @@ N17-registry-keys.patch
 N18-dependencies.patch
 N19-ime-functions.patch
 N20-idle-process.patch
+W1-pc98-switch.patch
+W2-winnls.patch
+W3-disk-label.patch
+W4-drawdib-colours.patch
+W5-program-end.patch
+W6-wow64-selectors.patch

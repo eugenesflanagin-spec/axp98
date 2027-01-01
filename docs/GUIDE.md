@@ -125,7 +125,7 @@ The tests in this table were run on 30 and 31 December 2026. See also the remark
 
 ### 2.2 PC-98: what works
 
-The tests in this table were run from 30 December 2026 to 1 January 2027. The 14 titles were tried with version 0.1.0 of `pc98run`. Everything else was tested with version 0.2.0. "The free test disks" are disks that this project made itself.
+The tests in this table were run from 30 December 2026 to 1 January 2027. The 14 titles were tried with version 0.1.0 of `pc98run`, and the Windows programs without it, in our Wine. Everything else was tested with version 0.2.0. "The free test disks" are disks that this project made itself.
 
 | Feature | State | How it was tested | Try it |
 |---------------|------------|-----------------------|-------|
@@ -140,12 +140,12 @@ The tests in this table were run from 30 December 2026 to 1 January 2027. The 14
 | Drawing with the graphics chip of your PC | Not available yet (written, not tested) | Tried only with a replacement that lets the processor draw, not with a real graphics card. | - |
 | The emulator Neetan | Not available yet (written, not tested) | `pc98run` was never tried with it. | - |
 | CD images, and games that must first be installed on a hard disk | Not available yet | `pc98run` recognises both and says that it cannot use them. | - |
-| Windows programs made for the PC-98 | Not available yet (planned) | No test. `pc98run` recognises a Windows program but does not start it. | - |
+| Windows programs made for the PC-98, with our Wine | Works in some cases | 13 titles were tried on a private test screen. Four were stopped by faults in Wine. With our patches, two of these games install and reach the playing screen, one shows its pictures, and one installer opens. The other nine run as far as in Wine without the patches. Playing and sound were not tested. `pc98run` recognises a Windows program but does not start it. | [6.9](#69-windows-programs-for-the-pc-98) |
 | Entries in the menu of the desktop | Works in some cases | The free test disks, hard disk images and a small program in a folder were opened in real emulators, on private screens with X11 and with Wayland and Xwayland. Each got its entry, was started from it without its original files, and was uninstalled. A script did this. It read the entries as a desktop does, but no menu was on the screen. 39 more tests with stand-ins. 0 wrong. It was not tried with a real game or on a real desktop. | [7.9](#79-your-programs-in-the-menu) |
 | Questions and error messages in a window, when there is no terminal | Works in some cases | One message and two questions each with PySide6, kdialog and zenity, on the same private screens. 0 wrong. | [6.7](#67-starting-a-title) |
 | Opening a file with a double-click | Not available yet (written, not tested) | The files for it exist. Nothing installs them, and a double-click was not tried. | - |
 
-**About the 14 titles:** they were tried by the project on the same day and not again for this guide. Each was started from a private copy, on a test screen without sound, and judged by pictures of that screen. 12 of the 13 ran in Neko Project II kai. One of these 12 also ran in Neko Project II and in DOSBox-X. The last one, a folder with a DOS program, ran in DOSBox-X. Nobody has played a title from start to end, and saving inside a game was not checked. The title that did not start stopped at a line of text in both Neko Project programs.
+**About the 14 titles:** they were tried by the project on 30 December 2026 and not again for this guide. Each was started from a private copy, on a test screen without sound, and judged by pictures of that screen. 12 of the 13 ran in Neko Project II kai. One of these 12 also ran in Neko Project II and in DOSBox-X. The last one, a folder with a DOS program, ran in DOSBox-X. Nobody has played a title from start to end, and saving inside a game was not checked. The title that did not start stopped at a line of text in both Neko Project programs.
 
 ### 2.3 Where these results come from
 
@@ -263,7 +263,7 @@ An interpreter is simple and exact, but not fast. Later it could be joined by a 
 1. You give `pc98run` a program, a folder or a **disk image**. A disk image is one file that holds everything that was on a floppy disk or hard disk.
 2. `pc98run` finds out what it is and looks for the other disks of the same game. *This works.*
 3. It picks a helper. For DOS programs and boot disks the helper is an **emulator**. Good free PC-98 emulators already exist, so `pc98run` uses them. It knows four: Neko Project II kai, Neko Project II, DOSBox-X and Neetan. They are separate projects and not part of axp98. *This works in some cases with the first three. With Neetan it was never tried.*
-4. For Windows programs made for the PC-98 the helper is meant to be Wine. *Not available yet.*
+4. For Windows programs made for the PC-98 the helper is meant to be Wine. *`pc98run` does not do this yet. You can start them by hand, see [6.9](#69-windows-programs-for-the-pc-98).*
 5. The program opens in its own window. *This works in some cases for DOS programs and boot disks.*
 
 ### 4.3 Real windows and your own graphics card
@@ -566,6 +566,31 @@ pc98run/bin/pc98run --dry-run --speed slow --sound 26k "Hello (Disk 1 of 2).fdi"
 
 <!-- To complete later: a first title from start to end with screenshots of free programs, keyboard and mouse,
      full screen, sound. -->
+
+### 6.9 Windows programs for the PC-98
+
+The PC-98 had Windows too. Programs for it are made for the same kind of processor as your PC, so nothing has to be imitated. They only need **Wine**. Old Japanese programs meet some gaps in Wine, and axp98 repairs five of them.
+
+You need the Wine of axp98, the same one that runs Alpha programs. There is no package yet. Build it first ([7.2](#72-build-wine-for-alpha-programs)). Then make a Windows folder with Japanese settings and start the program:
+
+```sh
+export LC_ALL=ja_JP.UTF-8 WINEPREFIX=~/pc98-windows AXP98_PC98=1
+~/.local/lib/axp98/wine/bin/wineboot -i
+cd /folder/of/the/program
+~/.local/lib/axp98/wine/bin/wine PROGRAM.EXE
+```
+
+`ja_JP.UTF-8` must be installed on your Linux. The command `locale -a` shows the list.
+
+| Part | What it means |
+|---------------|------------------------|
+| `LC_ALL=ja_JP.UTF-8` | Japanese settings. Without them Japanese text becomes nonsense. |
+| `WINEPREFIX=...` | A Windows folder only for these programs. Your other Wine programs are not touched. |
+| `AXP98_PC98=1` | Turns the five repairs on. Without it, this Wine does the same as without them. |
+
+The page [Windows programs for the PC-98](../pc98/wine/README.md) lists the repairs, the fonts and the habits that such programs need, and what was not tested.
+
+**For the PC-98 or for a normal PC?** Many packages have both versions and ask you during the setup. We would choose the one for an ordinary PC (`DOS/V` or `PC/AT`), because Wine behaves like an ordinary PC. We have not compared the two choices.
 
 ## 7. Using it: Alpha programs
 
@@ -1126,7 +1151,7 @@ WINEPREFIX=~/.local/share/axp98/alpha/prefix ~/.local/lib/axp98/wine/bin/wineser
 
 **Can I use Wine alone for Alpha programs?** No. On a PC, the usual Wine starts programs made for normal PC processors. It refuses a program file for Alpha. The patches of axp98 change that ([7.2](#72-build-wine-for-alpha-programs)). This was found by reading Wine's source code, not by trying it.
 
-**Can I use Wine alone for PC-98 programs?** Perhaps for Windows programs made for the PC-98. The project has not tried that yet. DOS programs and boot disks need the PC-98 parts that Wine does not have.
+**Can I use Wine alone for PC-98 programs?** For DOS programs and boot disks, no: they need the PC-98 parts that Wine does not have. For Windows programs made for the PC-98, often yes. Of those that we tried, several ran in Wine without changes, and others needed the repairs of axp98 ([6.9](#69-windows-programs-for-the-pc-98)).
 
 **Can I install a program for Alpha from its setup disk?** Perhaps. One original setup program of 1995 was tried, and it worked. Start the setup program with `axp98`, see [7.9](#79-your-programs-in-the-menu). Setups in files that end in `.msi` were not tried.
 

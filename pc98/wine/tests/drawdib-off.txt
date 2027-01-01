@@ -1,0 +1,19 @@
+begin 1 last-error 1234
+first 1 000000 101010 202020 303030
+change 1
+changed 1 000000 101010 202020 303030
+again 1
+changed-again 1 000000 101010 202020 303030
+palette 1 800000
+other-dc-said-same 0 000000 000000 000000 000000
+other-dc 1 000000 101010 202020 303030
+own-colours 1 000000 101010 202020 303030
+begin-gone 1
+begin-gone-draw 0 000000 000000 000000 000000
+too-far 1
+no-entries 1
+wrong-handle 1
+cut-off 1
+not-animated 1
+not-animated-draw 1 000000 101010 202020 303030
+close 1

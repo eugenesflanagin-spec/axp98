@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 11:28:02 -0500
+Subject: [PATCH] krnl386.exe16: Look for the name of a disk on the current
+ drive when the search has no drive letter.
+
+Only with AXP98_PC98=1. INT 21h, function 4Eh with "*.*" took the first character of the search for the drive.
+---
+ dlls/krnl386.exe16/int21.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/krnl386.exe16/int21.c b/dlls/krnl386.exe16/int21.c
+index 5f47bd5..a77af9b 100644
+--- a/dlls/krnl386.exe16/int21.c
++++ b/dlls/krnl386.exe16/int21.c
+@@ -38,6 +38,7 @@
+ #include "winerror.h"
+ #include "winuser.h"
+ #include "wine/debug.h"
++#include "wine/pc98.h"
+ 
+ /*
+  * Note:
+@@ -3479,7 +3480,10 @@ static BOOL INT21_FindFirst( CONTEXT *context )
+     /* we must have a fully qualified file name in dta->fullPath
+      * (we could have a UNC path, but this would lead to some errors later on)
+      */
+-    dta->drive = drive_number( dta->fullPath[0] );
++    if (is_pc98_mode() && !(pathW[0] && pathW[1] == ':') && !(pathW[0] == '\\' && pathW[1] == '\\'))
++        dta->drive = INT21_GetCurrentDrive();  /* axp98: no drive in the name: a disk label is searched on the current drive */
++    else
++        dta->drive = drive_number( dta->fullPath[0] );
+     dta->count = 0;
+     dta->search_attr = CL_reg(context);
+     return TRUE;

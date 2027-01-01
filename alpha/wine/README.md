@@ -141,10 +141,18 @@ To remove axp98, first type `axp98-menu off`, which takes its entries out of you
 | N18-dependencies | 2 | what a service depends on |
 | N19-ime-functions | 1 | five functions of `imm32` that were only stubs |
 | N20-idle-process | 1 | the idle process in the list of processes that old programs get |
+| W1-pc98-switch | 2 | `AXP98_PC98=1`: turns W2 to W6 on, see below |
+| W2-winnls | 2 | programs for Windows 3.1 that ask for a Japanese input method |
+| W3-disk-label | 1 | looking for the name of a disk |
+| W4-drawdib-colours | 3 | pictures that change their colours |
+| W5-program-end | 3 | a small program that starts another one and ends |
+| W6-wow64-selectors | 1 | programs for Windows 3.1 that crashed at random |
 
 A file can be in more than one patch.
 
 **N01 to N20** were made after a test with 430 old programs and libraries for Alpha, from Windows NT 3.1 to 4.0. Only N01, N02, N03 and a part of N05 are about Alpha. The others correct faults that i386 programs have in Wine 12.0-rc3, too. Each of them has a check in [`oldnt.sh`](../tests/wine/oldnt.sh) that failed before.
+
+**W1 to W6 are for Windows programs of the PC-98, not for Alpha.** Without `AXP98_PC98=1` they change nothing. The page [Windows programs for the PC-98](../../pc98/wine/README.md) describes them.
 
 **R1 is special.** Most of the rules that it follows are in no public document. They were first found by reading the machine code of Windows and of old programs, and the code was then written again. [How the Alpha rules were found](../../docs/how-the-alpha-rules-were-found.md) tells the whole story and says what is not proven.
 

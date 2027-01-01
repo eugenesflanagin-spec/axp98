@@ -118,6 +118,31 @@ These are separate programs. None of them is included here, and no code was take
 - For the test sessions and the milestone checks also: [Wayfire](https://wayfire.org/), [KWin](https://invent.kde.org/plasma/kwin), [grim](https://gitlab.freedesktop.org/emersion/grim), [PipeWire](https://pipewire.org/), [D-Bus](https://www.freedesktop.org/wiki/Software/dbus/) with the Python modules dbus-python and PyGObject, [Pillow](https://python-pillow.org/), Fontconfig, 7-Zip, and Tesseract and Poppler for the privacy scan.
 - `alpha/tools/axpdlls` uses [cabextract](https://www.cabextract.org.uk/), and bsdtar from [libarchive](https://www.libarchive.org/), to take libraries from the user's own Windows disc.
 
+## Windows programs for the PC-98 under Wine (`pc98/wine/`, patches W1 to W6)
+
+The patches W1 to W6 in `alpha/wine/patches/` change these files of **[Wine](https://www.winehq.org/)** (LGPL-2.1-or-later). The changes and the new file `include/wine/pc98.h` are Copyright (C) 2026 by Eugene Flanagin and have the same licence.
+
+| File of Wine | Copyright of the earlier code |
+|---|---|
+| `dlls/winnls.dll16/winnls.c` | 2001 Andreas Mohr |
+| `dlls/krnl386.exe16/int21.c` | 1993, 1994 Erik Bos; 1996 Alexandre Julliard; 1997 Andreas Mohr; 1998 Uwe Bonnes; 1998, 1999 Ove Kaaven; 2003 Thomas Mertes |
+| `dlls/msvfw32/drawdib.c` | 2000 Bradley Baetz |
+| `dlls/msvideo.dll16/msvideo16.c` | 1998 Marcus Meissner; 2000 Bradley Baetz |
+| `dlls/wow64cpu/cpu.c` | 2021 Alexandre Julliard |
+| `dlls/win32u/cursoricon.c` | 1995 Alexandre Julliard; 1996 Martin Von Loewis; 1997 Alex Korobka; 1998 Turchanov Sergey; 2007 Henri Verbeet; 2009 Vincent Povirk for CodeWeavers; 2016 Dmitry Timoshkov |
+| `dlls/win32u/sysparams.c` | 1994 Alexandre Julliard; 2019 Zhiyi Zhang for CodeWeavers; 2021 Jacek Caban for CodeWeavers |
+| `dlls/win32u/ntuser_private.h` | 1993 Alexandre Julliard; 2022 Jacek Caban |
+
+Three lists of Wine without copyright lines are changed too: `include/Makefile.in`, `dlls/winnls.dll16/winnls.dll16.spec` and `dlls/msvideo.dll16/msvideo.dll16.spec`.
+
+Public documents of Microsoft, used for facts. No text was copied:
+
+- the pages about [DrawDibChangePalette](https://learn.microsoft.com/en-us/windows/win32/api/vfw/nf-vfw-drawdibchangepalette), DrawDibBegin, DrawDibDraw, DrawDibRealize and DrawDibSetPalette, and ["Animating a Palette"](https://learn.microsoft.com/en-us/windows/win32/multimedia/animating-a-palette): how a picture gets other colours;
+- the page about [SendIMEMessageEx](https://learn.microsoft.com/en-us/windows/win32/api/ime/nf-ime-sendimemessageexa): the answer when there is no input method;
+- *Executable-File Header Format*: the program files of Windows 3, for `pc98/wine/tests/makene.py`.
+
+The test programs in `pc98/wine/tests/` are our own and are built with [MinGW-w64](https://www.mingw-w64.org/) and GNU as. The free [IPA fonts](https://moji.or.jp/ipafont/) of the Information-technology Promotion Agency, Japan (IPA Font License 1.0) stand in for the Japanese fonts of Windows when they are installed. They are not included.
+
 ## PC-98 player, still without an engine (`pc98/`, `tests/pc98/`)
 
 Code from other projects that is in this repository:
