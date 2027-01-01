@@ -20,7 +20,7 @@ use common::{FLOPPY, Folder, Player, count, hard_disk, job, program, small_flopp
 use pc98_contract::{
     control::{Command, DiskSize, DriveState, Event, KeyAction, Medium, PictureOf, Setting, StopReason},
     engine::Drive,
-    job::{BootDevice, HardDisk, Pace, Program, Saves, Shape},
+    job::{AtEnd, BootDevice, HardDisk, Pace, Program, Saves, Shape},
     keys::{MouseButton, PadPart},
 };
 
@@ -537,7 +537,12 @@ fn every_way_to_end() {
         let mut job = job(&folder);
         if program {
             job.machine.boot = BootDevice::Dos;
-            job.program = Some(Program { on: Some(Drive::Fdd1), path: "GAME.EXE".into(), arguments: String::new() });
+            job.program = Some(Program {
+                on: Some(Drive::Fdd1),
+                path: "GAME.EXE".into(),
+                arguments: String::new(),
+                at_end: AtEnd::Close,
+            });
         }
         let mut player = Player::start(&job, &folder);
         let mut line = player.connect();

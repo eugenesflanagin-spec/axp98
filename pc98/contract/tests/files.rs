@@ -7,10 +7,13 @@
 use std::{collections::BTreeSet, fs, path::PathBuf, process};
 
 use pc98_contract::{
-    control::{Command, Event, KeyAction, LONGEST_LINE, Medium, Notice, Order, Question, Setting, reason},
+    control::{
+        Command, Event, KeyAction, LONGEST_LINE, Medium, Notice, Order, Question, Setting, changed_settings,
+        read_settings, reason,
+    },
     engine::Drive,
     form::{FormError, Word},
-    job::{BootDevice, DosVersion, Job, KeyMode, Model, Pace, PadMode, SoundBoard},
+    job::{AtEnd, BootDevice, DosVersion, Job, KeyMode, Model, Pace, PadMode, SoundBoard},
     json::{self, Value},
     keys::{self, MouseButton},
     roms::RomPiece,
@@ -28,6 +31,7 @@ fn read(name: &str, text: &[u8]) -> Result<Value, FormError> {
         Some("job") => Job::from_json(text)?.to_json(),
         Some("piece") => RomPiece::from_json(text, raw)?.to_json("piece.bin"),
         Some("question" | "message") => Question::from_json(text)?.to_json(),
+        Some("settings") => changed_settings(&read_settings(text)?),
         _ => panic!("{name}?"),
     }
 }
@@ -42,6 +46,7 @@ fn examples_are_read_and_written() {
         "piece.json",
         "question.json",
         "message.json",
+        "settings.json",
     ] {
         let written = read(name, &example(name)).unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_eq!(read(name, written.pretty().as_bytes()).as_ref(), Ok(&written), "{name}");
@@ -83,12 +88,30 @@ fn the_jobs_say_what_they_should() {
     let job = Job::from_json(&example("job-folder.json")).unwrap();
     assert_eq!((job.machine.dos, job.input.keys), (DosVersion::Dos310, KeyMode::Character));
     assert_eq!(job.folder_drive(), Some(Drive::Hdd1));
-    assert_eq!(job.program.as_ref().unwrap().on, None);
+    let program = job.program.as_ref().unwrap();
+    assert_eq!((program.on, program.at_end), (None, AtEnd::Wait));
+    assert!(job.settings_file.is_some());
     let machine = job.machine_job(48_000, Vec::new());
     assert_eq!((machine.boot, machine.sample_rate, machine.dos), (BootDevice::Dos, 48_000, DosVersion::Dos310));
 
     let job = Job::from_json(&example("job-cd.json")).unwrap();
     assert_eq!(job.machine_job(48_000, Vec::new()).cd, Some("/path/of/discs/story.cue".into()));
+}
+
+#[test]
+fn a_program_that_ends_closes_the_window_when_nothing_else_is_said() {
+    let mut value = json::parse(&example("job-folder.json")).unwrap();
+    change(&mut value, &["program".into(), "at_end".into()], &Value::Null);
+    assert_eq!(Job::from_json(value.line().as_bytes()).unwrap().program.unwrap().at_end, AtEnd::Close);
+}
+
+#[test]
+fn a_setting_that_was_changed_twice_is_noted_once() {
+    let settings = [Setting::Volume(50), Setting::Pad(PadMode::Off), Setting::Volume(70)];
+    let file = changed_settings(&settings).unwrap();
+    let read = read_settings(file.pretty().as_bytes());
+    assert_eq!(read, Ok(vec![Setting::Pad(PadMode::Off), Setting::Volume(70)]));
+    assert_eq!(read_settings(changed_settings(&[]).unwrap().line().as_bytes()), Ok(vec![]));
 }
 
 fn lines(name: &str) -> Vec<String> {

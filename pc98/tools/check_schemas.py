@@ -42,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONTRACT = os.path.join(HERE, os.pardir, "contract")
 ONLY = "only the program can tell: "
 FORMS = {"job": "job", "piece": "piece", "question": "control", "message": "control", "manifest": "manifest",
-         "commands": "control", "events": "control"}
+         "commands": "control", "events": "control", "settings": "control"}
 
 
 def load(*name):
@@ -69,6 +69,7 @@ def validators():
     found = {}
     for form, name in FORMS.items():
         part = {"commands": "#/$defs/command", "events": "#/$defs/event", "question": "#/$defs/question",
+                "settings": "#/$defs/settings",
                 "message": "#/$defs/question"}.get(form, "")
         found[form] = kind({"$ref": schemas[name]["$id"] + part}, registry=registry)
     return found

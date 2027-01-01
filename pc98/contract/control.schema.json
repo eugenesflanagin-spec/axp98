@@ -576,6 +576,31 @@
         }
       ]
     },
+    "settings": {
+      "description": "The file settings_file of a job. pc98play writes it anew each time the user changes a setting; it holds every setting that was changed since the start, with the names and values of the command set.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "settings"],
+      "properties": {
+        "format": {"const": 1},
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "window.scale": {"$ref": "job.schema.json#/properties/window/properties/scale"},
+            "window.shape": {"$ref": "job.schema.json#/properties/window/properties/shape"},
+            "window.fullscreen": {"$ref": "job.schema.json#/properties/window/properties/fullscreen"},
+            "window.smooth": {"$ref": "job.schema.json#/properties/window/properties/smooth"},
+            "window.language": {"$ref": "job.schema.json#/properties/window/properties/language"},
+            "sound.volume": {"$ref": "job.schema.json#/properties/sound/properties/volume"},
+            "machine.disk": {"$ref": "job.schema.json#/properties/machine/properties/disk"},
+            "input.keys": {"$ref": "job.schema.json#/properties/input/properties/keys"},
+            "input.panel_key": {"$ref": "job.schema.json#/properties/input/properties/panel_key"},
+            "input.pad": {"$ref": "job.schema.json#/properties/input/properties/pad"}
+          }
+        }
+      }
+    },
     "question": {
       "description": "The file for pc98play --ask and --message. --ask prints the number of the answer, from 1, and ends with 0; closed without an answer it prints nothing and ends with 3.",
       "type": "object",

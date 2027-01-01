@@ -4,6 +4,7 @@
   "title_folder": "/path/of/titles/example-puzzle-00112233aabb",
   "machine": {"model": "pc9801vx", "dos": "3.10", "boot": "dos"},
   "folder": "/path/of/titles/example-puzzle-00112233aabb/drive_c",
-  "program": {"on": "folder", "path": "PUZZLE/Start.exe", "arguments": "/S -2"},
+  "program": {"on": "folder", "path": "PUZZLE/Start.exe", "arguments": "/S -2", "at_end": "wait"},
+  "settings_file": "/path/of/titles/example-puzzle-00112233aabb/engine-pc98play/changed.json",
   "input": {"keys": "character", "panel_key": "F12"}
 }

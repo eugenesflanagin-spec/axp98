@@ -279,6 +279,41 @@ impl Setting {
     }
 }
 
+/// The file `settings_file` of a job: what the user has changed while the title ran, each setting once.
+///
+/// # Errors
+///
+/// For a setting that [`read_settings`] would refuse.
+pub fn changed_settings(settings: &[Setting]) -> Form<Value> {
+    let mut all: Vec<(String, Value)> = Vec::new();
+    for (name, value) in settings.iter().map(Setting::parts) {
+        all.retain(|(known, _)| known != name);
+        all.push((name.into(), value));
+    }
+    let value = Out::default().put("format", CONTROL_FORMAT).put("settings", Value::Object(all)).done();
+    read_settings(value.line().as_bytes()).map(|_| value)
+}
+
+/// Reads such a file.
+///
+/// # Errors
+///
+/// With the place of the mistake.
+pub fn read_settings(text: &[u8]) -> Form<Vec<Setting>> {
+    let value = json::parse(text)?;
+    let mut all = Item::root(&value).fields()?;
+    all.format(CONTROL_FORMAT)?;
+    let settings = all.need("settings")?;
+    all.end()?;
+    let Value::Object(list) = settings.value else { return settings.fail("must be an object") };
+    let read = |(name, value): &(String, Value)| {
+        let place = format!("settings.{name}");
+        let name = Value::from(name);
+        Setting::read(&Item { place: place.clone(), value: &name }, &Item { place, value })
+    };
+    list.iter().map(read).collect()
+}
+
 fn changeable(drive: Drive) -> bool {
     drive.is_floppy() || drive == Drive::Cd
 }

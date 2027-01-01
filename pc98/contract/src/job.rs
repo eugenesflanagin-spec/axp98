@@ -42,6 +42,9 @@ pub struct Job {
     pub program: Option<Program>,
     /// Where saves go.
     pub saves: Saves,
+    /// Where pc98play notes the settings that the user changes while the title runs, so that the launcher can remember
+    /// them ([`changed_settings`](crate::control::changed_settings)). `None`: they hold until the window is closed.
+    pub settings_file: Option<PathBuf>,
     /// The window.
     pub window: Window,
     /// Keyboard, mouse and controllers.
@@ -314,6 +317,19 @@ pub struct Program {
     pub path: String,
     /// The rest of the command line.
     pub arguments: String,
+    /// What happens when it has ended.
+    pub at_end: AtEnd,
+}
+
+words! {
+    /// What happens when the program that the built-in DOS started has ended.
+    AtEnd {
+        /// The window closes.
+        Close = "close",
+        /// When the program has left something on the screen, the window stays until the user has pressed a key.
+        /// Otherwise it closes.
+        Wait = "wait",
+    }
 }
 
 /// How the window looks at the start.
@@ -489,6 +505,7 @@ impl Job {
             folder: None,
             program: None,
             saves: Saves::Copy,
+            settings_file: None,
             window: Window {
                 scale: None,
                 shape: Shape::Square,
@@ -534,6 +551,7 @@ impl Job {
         job.folder = all.optional("folder", Item::path)?;
         job.program = all.optional("program", read_program)?;
         job.saves = all.or("saves", job.saves, Item::word)?;
+        job.settings_file = all.optional("settings_file", Item::path)?;
         if let Some(item) = all.maybe("window") {
             job.window = read_window(&item, job.window)?;
         }
@@ -680,6 +698,7 @@ impl Job {
             .some("folder", self.folder.as_ref())
             .some("program", self.program.as_ref().map(Program::to_json))
             .put("saves", self.saves)
+            .some("settings_file", self.settings_file.as_ref())
             .put("window", self.window.to_json())
             .put("input", self.input.to_json())
             .put("cores", self.cores.map_or("auto".into(), Value::from))
@@ -845,8 +864,9 @@ fn read_program(item: &Item) -> Form<Program> {
         }
         text => Ok(text.to_owned()),
     })?;
+    let at_end = all.or("at_end", AtEnd::Close, Item::word)?;
     all.end()?;
-    Ok(Program { on, path: text, arguments })
+    Ok(Program { on, path: text, arguments, at_end })
 }
 
 impl Program {
@@ -855,6 +875,7 @@ impl Program {
             .put("on", self.on.map_or("folder", Word::word))
             .put("path", &self.path)
             .put("arguments", &self.arguments)
+            .put("at_end", self.at_end)
             .done()
     }
 }

@@ -3,7 +3,7 @@
 
 //! `pc98-check KIND FILE...` reads files with the same code as pc98play and says what is wrong with them.
 //!
-//! KIND is `job`, `commands`, `events`, `question` or `piece`. A file of commands or events has one JSON object on
+//! KIND is `job`, `commands`, `events`, `question`, `settings` or `piece`. A file of commands or events has one JSON object on
 //! each line. With `--print` the file is printed again as this program understood it.
 
 use std::{path::Path, process::ExitCode};
@@ -22,9 +22,9 @@ fn main() -> ExitCode {
         arguments.remove(0);
     }
     let kind = arguments.first().and_then(|kind| kind.to_str()).unwrap_or("").to_owned();
-    let known = ["job", "commands", "events", "question", "piece"].contains(&&*kind);
+    let known = ["job", "commands", "events", "question", "settings", "piece"].contains(&&*kind);
     if arguments.len() < 2 || !known {
-        eprintln!("usage: pc98-check [--print] job|commands|events|question|piece FILE...");
+        eprintln!("usage: pc98-check [--print] job|commands|events|question|settings|piece FILE...");
         return exit::USAGE.into();
     }
     let mut good = true;
@@ -62,6 +62,7 @@ fn check(kind: &str, path: &Path) -> Result<String, FormError> {
     match kind {
         "job" => Ok(Job::from_json(&text)?.to_json()?.pretty()),
         "question" => Ok(Question::from_json(&text)?.to_json()?.pretty()),
+        "settings" => Ok(control::changed_settings(&control::read_settings(&text)?)?.pretty()),
         "piece" => {
             let mut raw = String::new();
             let piece = RomPiece::from_json(&text, |file| {

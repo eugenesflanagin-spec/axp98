@@ -20,7 +20,7 @@
         "properties": {
           "n": {"description": "The number in the panel and in I2 and I3.", "type": "integer", "minimum": 1, "maximum": 999},
           "file": {
-            "description": "The private copy in media. This name never changes.",
+            "description": "The private copy in media. This name changes only when the copy gets another form, which pc98play can save into. The old copy then stays beside it under a dated name.",
             "type": "string",
             "pattern": "^[^/\\u0000]+$",
             "not": {"enum": [".", ".."]}

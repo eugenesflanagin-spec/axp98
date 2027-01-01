@@ -95,6 +95,17 @@ can be seen only in the image. There the engine refuses with `wrong-model`, and 
 
 The launcher holds the lock of the title until `pc98play` has ended.
 
+**The end of a program.** With `"at_end": "wait"` the window stays when a DOS program has ended and has left something on
+the screen, so that its last text can be read. Everything is saved at that moment. The next key closes the window.
+Without that key, and always with `"pace": "steps"`, the window closes at once.
+
+**Settings that the user changes in the window** hold until it is closed. With `settings_file` in the job, `pc98play`
+notes them there: `{"format": 1, "settings": {"window.scale": 2}}`, with the names and values of the command `set`. The
+file is written anew at each change, and only when there was one. What is in it is for the launcher to remember.
+
+The player in this repository reads `at_end` and `settings_file` and does nothing with them yet: its window always closes
+at the end of a program, and changed settings are not noted.
+
 Exit codes of `pc98play`: 0 good, 1 failed, 2 wrong command line or job, 3 a question was closed without an answer, 4
 this title or this computer cannot do it.
 
@@ -133,6 +144,9 @@ beginning with 1, and a line end.
 their private copies, so that a save is found again. Only `pc98run` reads and writes it, so there is no Rust code for
 it here. It must stay readable for years. Therefore unknown keys are kept, and a later version may add keys without a
 new number.
+
+A title that is a folder with a program has `folder.json` there instead: the files of the original with size, time and
+check sum, and the places where the folder was opened. It is a matter of `pc98run` alone and no part of this contract.
 
 ## Changing the contract
 

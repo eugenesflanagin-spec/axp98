@@ -160,6 +160,11 @@
           "maxLength": 126,
           "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
           "default": ""
+        },
+        "at_end": {
+          "description": "When the program has ended. close: the window closes. wait: when the program has left something on the screen, the window stays until the user has pressed a key; otherwise it closes. With \"pace\": \"steps\" it always closes.",
+          "enum": ["close", "wait"],
+          "default": "close"
         }
       }
     },
@@ -167,6 +172,10 @@
       "description": "copy: the files of this job are the private copies. original: they are the user's own files, because the user said so.",
       "enum": ["copy", "original"],
       "default": "copy"
+    },
+    "settings_file": {
+      "description": "pc98play notes here which settings the user changes while the title runs, so that the launcher can remember them. The form of the file: control.schema.json, $defs/settings. Left out: they hold until the window is closed.",
+      "$ref": "#/$defs/path"
     },
     "window": {
       "type": "object",

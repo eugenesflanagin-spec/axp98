@@ -42,7 +42,15 @@
     [["program", "path"], "PUZZLE\\START.EXE", "program.path: must be a path inside the folder or disk"],
     [["program", "path"], "/START.EXE", "program.path: must be a path inside the folder or disk"],
     [["program", "on"], "c:", "program.on: must be \"folder\", \"fdd1\", "],
-    [["program", "arguments"], "/A\n/B", "program.arguments: must be one line"]
+    [["program", "arguments"], "/A\n/B", "program.arguments: must be one line"],
+    [["program", "at_end"], "stay", "program.at_end: must be \"close\" or \"wait\""],
+    [["settings_file"], "changed.json", "settings_file: "]
+  ],
+  "settings.json": [
+    [["settings", "window.scale"], 17, "settings.window.scale: must be \"auto\" or a whole number from 1 to 16"],
+    [["settings", "window.title"], "x", "settings.window.title: is not a setting that can change while the title runs"],
+    [["settings"], [], "settings: must be an object"],
+    [["format"], 2, "format: this program understands only format 1"]
   ],
   "job-cd.json": [
     [["machine", "model"], "pc9801ra", "cd: needs a CD drive: machine.model must be \"pc9821as\" or \"pc9821ap\""],
