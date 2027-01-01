@@ -6,6 +6,7 @@ import configparser
 import contextlib
 import hashlib
 import io
+import json
 import os
 import re
 import tempfile
@@ -32,6 +33,9 @@ CHOICES = {
     "keys": ("position", "character"),
     "pad": ("joystick", "keys", "off"),
 }
+# These hold the names of files, which can have every sign. In [programs] the
+# names stand in the place of the key.
+FILES = ("source", "start", "menu_start", "menu_program")
 
 
 def _home(variable, default):
@@ -82,6 +86,25 @@ def write_whole(path, text):
         raise
 
 
+def _written(name, is_key=False):
+    """A name of a file as it stands in a profile. One that the file could not
+    hold, for example with a line break or a = in a key, gets the quotes and
+    signs of JSON. All others stay as they are."""
+    if name == name.strip() and not re.search(
+            r'[\x00-\x1f]|^".*"$' + (r"|=|^[\[#;]" if is_key else ""), name):
+        return name
+    return json.dumps(name, ensure_ascii=False).replace("=", "\\u003d")
+
+
+def _read(text):
+    """The other direction."""
+    if text and text[0] == text[-1] == '"':
+        with contextlib.suppress(ValueError):
+            name = json.loads(text)
+            return name if isinstance(name, str) else text
+    return text
+
+
 class Profile:
     """Settings of one title. Unknown keys are kept when it is saved."""
 
@@ -96,15 +119,22 @@ class Profile:
                 self.data.read_file(handle)
 
     def get(self, key, default="", section="run"):
-        return self.data.get(section, key, fallback=default)
+        if section == "programs":
+            key = _written(key, True)
+        value = self.data.get(section, key, fallback=default)
+        return _read(value) if key in FILES else value
 
     def set(self, key, value, section="run"):
-        value = re.sub(r"[\r\n]+", " ", str(value))
+        if key not in FILES:
+            value = re.sub(r"[\r\n]+", " ", str(value))
         if self.get(key, None, section) == value:
             return
         if not self.data.has_section(section):
             self.data.add_section(section)
-        self.data.set(section, key, value)
+        if section == "programs":
+            key = _written(key, True)
+        self.data.set(section, key, _written(value) if key in FILES
+                      else value)
         self.changed = True
 
     def remove(self, key, section="run"):

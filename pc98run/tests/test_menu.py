@@ -123,6 +123,30 @@ class WithoutOurPlayer(Entries):
         self.start("--entry", ident)
         self.assertEqual(self.started(), words)
 
+    def test_programs_and_folders_with_unusual_names(self):
+        """Nothing in these programs tells for which computer they are."""
+        for number, (folder, name) in enumerate((
+                ("Odd", "A=B.EXE"), ("Odd", "[GAME].EXE"), ("Odd", "#A.EXE"),
+                ("Odd", ";A.EXE"), ("Odd", " A.EXE"), (" Odd ", "A.EXE"),
+                ("Odd\nQuest", "A.EXE"), ('"Odd"', "A.EXE"))):
+            with self.subTest(folder=folder, name=name):
+                path = self.file("%d/%s/%s" % (number, folder, name),
+                                 b.exe(b"\x90" * (number + 1)))
+                self.start("--platform", "ibmpc", path)
+                ident, _ = self.entry()
+                words = self.started()
+                # The answer is known, and the original is found again.
+                self.start("--entry", ident)
+                self.assertEqual(self.started(), words)
+                self.start("--entry", ident, "--reset-saves")
+                self.assertEqual(self.started(), words)
+                self.start(path)
+                self.assertEqual(self.started(), words)
+                shutil.rmtree(self.games)
+                self.start("--entry", ident)
+                self.assertEqual(self.started(), words)
+                shutil.rmtree(self.base + "/data")
+
     def test_a_player_that_is_not_there_is_no_test_build(self):
         """Only the name of one is set, and it is used nowhere."""
         del os.environ["AXP98_MENU"]

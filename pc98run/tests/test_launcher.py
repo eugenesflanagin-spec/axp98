@@ -229,6 +229,43 @@ class Profiles(Home):
         self.assertEqual(again.extras("xnp2"), {"clk_mult": "12"})
         self.assertTrue(again.path.startswith(self.base + "/config/pc98run"))
 
+    def test_every_name_of_a_file_comes_back(self):
+        """Also one that looks like a part of the profile itself."""
+        plain = ["GAME.EXE", "SUB/A B.EXE", "A;B#C[D].EXE", "\u6708\u732b.EXE",
+                 'A"B".EXE', "C:\\A.EXE /P", '"', os.fsdecode(b"\x8c\x8e.EXE")]
+        odd = ["A=B.EXE", "=.EXE", "[A].EXE", "[run]", "#A.EXE", ";A.EXE",
+               " A.EXE", "A.EXE ", "\u3000A.EXE", "A\nB.EXE", "A\r.EXE",
+               "\n[run]\nsaves = original", '"A"', '"A=B"', "A\tB.EXE",
+               os.fsdecode(b"\x8c\x8e=.EXE")]
+        for name in plain + odd:
+            with self.subTest(name):
+                profile = profiles.Profile("a-1")
+                profile.set(name, "ibmpc", "programs")
+                profile.set("GAME", "pc98", "programs")
+                for key, section in (("source", "title"), ("start", "run"),
+                                     ("menu_program", "state")):
+                    profile.set(key, name, section)
+                profile.save()
+                again = profiles.Profile("a-1")
+                self.assertEqual(again.get(name, section="programs"), "ibmpc")
+                self.assertEqual(again.get("GAME", section="programs"),
+                                 "pc98")
+                self.assertEqual(again.get("saves"), "")
+                for key, section in (("source", "title"), ("start", "run"),
+                                     ("menu_program", "state")):
+                    self.assertEqual(again.get(key, section=section), name)
+                    again.set(key, name, section)
+                again.set(name, "ibmpc", "programs")
+                self.assertFalse(again.changed)
+                with open(again.path, encoding="utf-8",
+                          errors="surrogateescape") as handle:
+                    text = handle.read()
+                # Old versions read those that they could write.
+                self.assertEqual("\nstart = %s\n" % name in text and
+                                 "\n%s = ibmpc\n" % name in text,
+                                 name in plain)
+                os.remove(again.path)
+
     def test_a_file_that_cannot_be_written_leaves_nothing(self):
         path = self.base + "/config/x"
         profiles.write_whole(path, "old")

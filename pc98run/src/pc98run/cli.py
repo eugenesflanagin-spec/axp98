@@ -638,9 +638,10 @@ class Run:
         wanted = self.options.start or title.program or \
             self.profile.get("start")
         if wanted:
-            name, arguments = titles._split_command(wanted) \
-                if self.options.start or not title.program else (wanted, "")
-            found = titles._look_up(name, files)
+            found, arguments = titles._look_up(wanted, files), ""
+            if not found and (self.options.start or not title.program):
+                name, arguments = titles._split_command(wanted)
+                found = titles._look_up(name, files)
             if not found:
                 raise titles.TitleError("%s is not in %s" % (wanted,
                                                              title.root))
