@@ -119,6 +119,99 @@ static void test_threads( const char *arg )
     check( !shared_count, "four threads count up and down at the same time: %ld is left", shared_count );
 }
 
+static BYTE *put( BYTE *pos, DWORD value, int bytes )
+{
+    while (bytes--) { *pos++ = value; value >>= 8; }
+    return pos;
+}
+
+/* a bitmap font with the two characters A and B of 8 by 8 points, in the format of Windows 2.x */
+static DWORD make_font( BYTE *font )
+{
+    static const char name[] = "Axp98 Test";
+    DWORD bits = 118 + 3 * 4, face = bits + 2 * 8, size = face + sizeof(name);
+    BYTE *pos;
+    int i;
+
+    memset( font, 0, size );
+    put( font, 0x200, 2 );              /* version of the format */
+    put( font + 2, size, 4 );
+    pos = put( font + 68, 8, 2 );       /* size in points */
+    pos = put( pos, 96, 2 );            /* resolution, vertical and horizontal */
+    pos = put( pos, 96, 2 );
+    put( pos, 7, 2 );                   /* ascent */
+    put( font + 83, FW_NORMAL, 2 );
+    put( font + 86, 8, 2 );             /* width and height of the characters */
+    put( font + 88, 8, 2 );
+    put( font + 91, 8, 2 );             /* average and largest width */
+    put( font + 93, 8, 2 );
+    font[95] = 'A';                     /* first and last character */
+    font[96] = 'B';
+    put( font + 99, 2, 2 );             /* bytes in one row of all pictures */
+    put( font + 105, face, 4 );
+    put( font + 113, bits, 4 );
+    for (i = 0, pos = font + 118; i < 3; i++)  /* width and place of A, of B, and of the end */
+        pos = put( put( pos, 8, 2 ), bits + 8 * i, 2 );
+    memset( font + bits, 0x7e, 16 );
+    memcpy( font + face, name, sizeof(name) );
+    return size;
+}
+
+static int CALLBACK font_found( const LOGFONTA *font, const TEXTMETRICA *metric, DWORD type, LPARAM found )
+{
+    *(int *)found = 1;
+    return 0;
+}
+
+/* Programs keep pictures for their buttons in a font in their own file and add it with AddFontResource. */
+static void test_font( const char *arg )
+{
+    char self[MAX_PATH], temp[MAX_PATH], path[MAX_PATH];
+    static const WORD machines[] = { 0, IMAGE_FILE_MACHINE_I386 };
+    BYTE font[256];
+    DWORD size = make_font( font ), offset, count;
+    HANDLE update, file, old;
+    HDC hdc = CreateCompatibleDC( 0 );
+    HBITMAP bitmap = CreateBitmap( 16, 16, 1, 1, NULL );
+    int i, n, x, y, found, points;
+
+    SelectObject( hdc, bitmap );
+    GetModuleFileNameA( NULL, self, sizeof(self) );
+    GetTempPathA( sizeof(temp), temp );
+    for (i = 0; i < 2; i++)
+    {
+        sprintf( path, "%soldnt%d.fon", temp, i );
+        CopyFileA( self, path, FALSE );
+        update = BeginUpdateResourceA( path, FALSE );
+        UpdateResourceA( update, (char *)RT_FONT, MAKEINTRESOURCEA(1), 0, font, size );
+        if (!EndUpdateResourceA( update, FALSE )) { check( 0, "cannot make the test file, error %lu", GetLastError() ); return; }
+        if (machines[i])  /* the same file, but it says that it is for another processor */
+        {
+            file = CreateFileA( path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, 0 );
+            SetFilePointer( file, 0x3c, NULL, FILE_BEGIN );
+            ReadFile( file, &offset, sizeof(offset), &count, NULL );
+            SetFilePointer( file, offset + 4, NULL, FILE_BEGIN );
+            WriteFile( file, &machines[i], sizeof(machines[i]), &count, NULL );
+            CloseHandle( file );
+        }
+        n = AddFontResourceA( path );
+        found = 0;
+        EnumFontFamiliesA( hdc, "Axp98 Test", font_found, (LPARAM)&found );
+        check( n == 1 && found, "font in a program %s: %d added, %s", machines[i] ? "for i386" : "of this processor", n,
+               found ? "found by its name" : "not found by its name" );
+        old = SelectObject( hdc, CreateFontA( 8, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, "Axp98 Test" ) );
+        PatBlt( hdc, 0, 0, 16, 16, WHITENESS );
+        TextOutA( hdc, 0, 0, "A", 1 );
+        for (y = points = 0; y < 16; y++) for (x = 0; x < 16; x++) if (!GetPixel( hdc, x, y )) points++;
+        check( points == 48, "its letter A has %d points, expected 48", points );
+        DeleteObject( SelectObject( hdc, old ) );
+        RemoveFontResourceA( path );
+        DeleteFileA( path );
+    }
+    DeleteDC( hdc );
+    DeleteObject( bitmap );
+}
+
 static const struct
 {
     const char *name;
@@ -127,6 +220,7 @@ static const struct
 {
     { "exports", test_exports },
     { "threads", test_threads },
+    { "font", test_font },
 };
 
 int main( int argc, char *argv[] )

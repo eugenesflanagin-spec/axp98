@@ -24,4 +24,5 @@ if wants service; then
   who i386/svcwho.exe "made by an i386 program, both files are there" 'i386 C:\windows\syswow64\svcwho.exe'
   rm -f $windows/sysalpha/svcwho.exe $windows/syswow64/svcwho.exe
 fi
+t oldnt.exe font
 echo "oldnt: $((n-bad)) of $n passed"; [ $bad = 0 ]
