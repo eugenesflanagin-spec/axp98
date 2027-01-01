@@ -301,7 +301,7 @@ class Run:
         self.unsettled = []
         self.is_new = False              # a title that was never started
         self.profile = self.work = self.look = None
-        self.in_place = False            # a folder without a private copy
+        self.in_place = False            # the title changes its own files
         self.before = None               # the manifest before --reset-saves
         self.numbers = {}                # private copy -> number of the disk
         self.links = {}
@@ -766,7 +766,7 @@ class Run:
                                            saves == "original")
         self.notes += notes
         self.items = items
-        job.in_place = saves == "original"
+        job.in_place = self.in_place = saves == "original"
         for item in items:
             disk = next(disk for disk in opened if (disk.path, disk.index) ==
                         (item.source, item.disk))
@@ -779,6 +779,9 @@ class Run:
                 job.several = disk.path
             if not os.path.exists(item.target):
                 self.fresh.add(item.target)
+                if not job.in_place:     # this is what the copy is made of
+                    disk.line["sectors_sha256"] = disk.sectors
+                    disk.line["container_sha256"] = disk.container
             if disk.shape:
                 job.hard_disks.append(item.target)
                 job.shapes.append(disk.shape)
@@ -949,9 +952,12 @@ class Run:
         self.profile.save()
 
     def remember_originals(self):
-        """The title has changed its own folder, not a private copy. It is
-        known again by these files when the folder gets another place."""
-        with contextlib.suppress(OSError):
+        """The title has changed its own files, not a private copy. It is
+        known again by them when they get another place."""
+        with contextlib.suppress(OSError, images.ImageError):
+            if self.manifest:
+                self.manifest.remember_originals(self.opened)
+                return
             self.folder.start_from(folders.Look(self.title.root))
             self.folder.save()
 

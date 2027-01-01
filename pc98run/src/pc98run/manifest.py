@@ -165,7 +165,8 @@ def look(reports):
 
 def is_same(item, line):
     """Do these two have the same sectors?"""
-    return item.sectors == line["sectors_sha256"] or \
+    return item.sectors in (line["sectors_sha256"],
+                            line.get("in_place_sha256")) or \
         item.sectors in line.get("unsure_sha256", ())
 
 
@@ -173,6 +174,18 @@ def is_at(item, line):
     """Was this disk opened from the same place before?"""
     return any(item.path == place["source"] and item.index == place["index"]
                for place in [line] + line.get("also", []))
+
+
+def place_of(line, only_last=False):
+    """Where the original is: at the place where it was opened last, or at an
+    older one. `only_last`: the title saves into it, and another copy of it
+    does not have these saves."""
+    last = line.get("last", "")
+    places = [last, line["source"]] + [
+        place["source"] for place in reversed(line.get("also", []))]
+    return last if last and only_last else next(
+        (path for path in places if path and os.path.isfile(path)),
+        last or line["source"])
 
 
 def counts(line):
@@ -235,6 +248,18 @@ class Manifest:
         self.is_old = False
 
     # ---- names and numbers
+
+    def remember_originals(self, opened):
+        """The title has changed its own disks, not private copies. They are
+        known again by what they hold now when they get another place."""
+        for item in opened:
+            image = images.open_image(item.path)
+            now = sector_sum(image.hard_disk or image.disks[item.index])
+            if now != item.line["sectors_sha256"]:
+                item.line["in_place_sha256"] = now
+            else:
+                item.line.pop("in_place_sha256", None)
+        self.save()
 
     def _free_name(self, name, ending):
         """A name that no copy has, so that nothing is taken for this disk
@@ -420,7 +445,8 @@ def _is_disk(line):
     return _is_place(line) and isinstance(line.get("n"), int) and \
         _is_name(line.get("file")) and _is_text(line.get("sectors_sha256")) \
         and all(_is_text(line.get(key, "")) for key in (
-            "label", "role", "container_sha256")) and \
+            "label", "role", "container_sha256", "in_place_sha256",
+            "last")) and \
         _is_list(line, "also", _is_place) and \
         _is_list(line, "unsure_sha256", _is_text) and \
         _is_list(line, "kept", _is_name)

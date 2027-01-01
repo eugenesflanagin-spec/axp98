@@ -158,18 +158,19 @@ def open_title(options):
                                 "pc98run" % error) from None
     name = profile.get("name", section="title") or title_id
     if not kept:
-        return _from_disks(name, known, options.reset_saves or
+        return _from_disks(name, known, options.reset_saves,
                            saves == "original")
     return _from_folder(name, kept, profile, saves,
                         options.reset_saves), kept, []
 
 
-def _from_disks(name, known, originals):
+def _from_disks(name, known, reset, in_place):
     lines = sorted((line for line in known.disks if not line.get("added")),
                    key=lambda line: (line.get("role") == manifest.HARD_DISK,
                                      line["n"]))
-    sources = list(dict.fromkeys(line["source"] for line in lines))
-    if originals or not all(os.path.isfile(known.path_of(line))
+    sources = list(dict.fromkeys(manifest.place_of(line, in_place)
+                                 for line in lines))
+    if reset or in_place or not all(os.path.isfile(known.path_of(line))
                             for line in lines):
         _must_be_there(name, sources)
         title = titles.from_paths(sources, False)

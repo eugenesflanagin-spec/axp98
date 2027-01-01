@@ -123,6 +123,51 @@ class WithoutOurPlayer(Entries):
         self.start("--entry", ident)
         self.assertEqual(self.started(), words)
 
+    def test_originals_with_saves_were_moved(self):
+        """The entry says what to do, and that helps."""
+        write = 'for f in "$@"; do :; done; printf SAVED | /bin/dd ' \
+            'conv=notrunc bs=1 seek=700000 of="$f" 2>/dev/null'
+        for number, script in enumerate(("exit 0", write)):
+            self.install("xnp21kai", script='printf "%%s\\n" "$@" > '
+                         '%s/started\n%s' % (self.base, script))
+            first = self.file("%d/one/saga.hdm" % number, b.fat_floppy(
+                {**DOS, "N": b"%d" % number}, b.LOADER))
+            self.start(first, "--saves", "original", "--remember")
+            ident = next(word for word in self.started()
+                         if word.startswith("--class="))[8:]
+            places = [first]
+            for name in ("two", "three"):
+                places.append(first.replace("/one/", "/%s/" % name))
+                os.makedirs(os.path.dirname(places[-1]))
+                os.rename(places[-2], places[-1])
+                said = self.start("--entry", ident, code=4)
+                self.assertIn(places[-2] + " is not there", said)
+                self.assertIn("open the file once at its new place", said)
+                self.start(places[-1])
+                self.started()
+                self.start("--entry", ident)
+                self.assertIn("--class=" + ident, self.started())
+            # An older copy has no saves, so it does not step in.
+            shutil.copy(places[-1], first)
+            os.remove(places[-1])
+            self.assertIn(places[-1] + " is not there",
+                          self.start("--entry", ident, code=4))
+            self.assertEqual(len(self.entries()), number + 1)
+
+    def test_a_new_copy_from_a_moved_original(self):
+        """--reset-saves takes the original where it is now."""
+        first = self.file("one/saga.hdm", b.fat_floppy(DOS, b.LOADER))
+        self.start(first)
+        ident, _ = self.entry()
+        os.rename(self.games + "/one", self.games + "/two")
+        self.assertIn(first + " is not there",
+                      self.start("--entry", ident, "--reset-saves", code=4))
+        self.start(self.games + "/two/saga.hdm")
+        self.start("--entry", ident, "--reset-saves")
+        os.rename(self.games + "/two", self.games + "/one")
+        self.start("--entry", ident, "--reset-saves")
+        self.assertEqual(self.entry()[0], ident)
+
     def test_programs_and_folders_with_unusual_names(self):
         """Nothing in these programs tells for which computer they are."""
         for number, (folder, name) in enumerate((

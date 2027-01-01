@@ -456,7 +456,12 @@ def _take(fit, opened, notes):
         if not manifest.is_at(item, line):
             line.setdefault("also", []).append(
                 {"source": item.path, "index": item.index})
+        if line.get("also"):
+            line["last"] = item.path
         if item.counts and not manifest.is_same(item, line):
+            if line.get("in_place"):      # it was changed after the last run
+                line["in_place_sha256"] = item.sectors
+                continue
             line["sectors_sha256"] = item.sectors
             line["container_sha256"] = item.container
         if item.sectors == line["sectors_sha256"]:

@@ -276,6 +276,48 @@ class SameTitle(Case):
         self.unasked(one)
         self.assertEqual(self.folders(), [title])
 
+    def test_saves_in_the_original_are_found_after_a_move(self):
+        """The disks are known by what the title left in them, also when it
+        wrote nothing, and a backup of the first state is known as well."""
+        for script in ("exit 0", "printf SAVED | /bin/dd conv=notrunc bs=1 "
+                       "seek=%d of=%s/saga/saga_2.hdm 2>/dev/null"
+                       % (PLACE, self.games)):
+            with self.subTest(script):
+                self.install("xnp21kai", script=script)
+                disks = self.set()
+                backup = self.set("backup")
+                self.start("--saves", "original", "--remember", disks[0])
+                title = self.title(disks[0])
+                self.install("xnp21kai")
+                os.rename(self.games + "/saga", self.games + "/moved")
+                moved = [path.replace("/saga/", "/moved/") for path in disks]
+                self.unasked(moved[0])
+                self.assertEqual(self.title(moved[0]), title)
+                self.assertEqual(self.title(backup[0]), title)
+                self.assertEqual(self.folders(), [title])
+                subprocess.run(["/bin/rm", "-r", self.base + "/data",
+                                self.base + "/config", *map(
+                                    os.path.dirname, (moved[0], backup[0]))],
+                               check=True)
+
+    def test_back_from_the_original_to_a_private_copy(self):
+        """The copy is made of the disk with the save, and nothing has been
+        saved in the copy itself."""
+        one, _, _ = self.set()
+        self.install("xnp21kai", script="printf SAVED | /bin/dd conv=notrunc "
+                     "bs=1 seek=%d of=%s 2>/dev/null" % (PLACE, one))
+        self.start("--saves", "original", one)
+        title = self.title(one)
+        line = self.manifest(title)["disks"][0]
+        self.assertNotEqual(line["in_place_sha256"], line["sectors_sha256"])
+        self.install("xnp21kai")
+        self.start(one)
+        self.assertSaved(self.copy(one), b"SAVED")
+        self.assertEqual(manifest.load(title).changed(), [])
+        self.save(self.copy(one))
+        self.assertEqual(len(manifest.load(title).changed()), 1)
+        self.assertEqual(self.folders(), [title])
+
     def test_two_starts_at_once_make_one_folder(self):
         disks = self.set()
         self.install("xnp21kai", script="exec /bin/sleep 2")
@@ -1029,7 +1071,8 @@ class TheFile(Case):
                 (0, "unsure_sha256", 5), (0, "unsure_sha256", [[]]),
                 (0, "kept", 5), (0, "kept", ["../x"]), (0, "file", ".."),
                 (0, "file", "a\0b"), (0, "file", good["disks"][1]["file"]),
-                (0, "role", []), (0, "label", 5),
+                (0, "role", []), (0, "label", 5), (0, "last", 5),
+                (0, "in_place_sha256", []),
                 (None, "not_asked", 5), (None, "not_asked", None),
                 (None, "chosen_for", {}), (None, "chosen_for", [1])):
             with self.subTest(key, value=value):

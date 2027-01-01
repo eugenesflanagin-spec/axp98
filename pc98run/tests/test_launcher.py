@@ -5,6 +5,7 @@
 No emulator is started: small stand-in programs take their place."""
 
 import contextlib
+import glob
 import hashlib
 import io
 import itertools
@@ -692,9 +693,8 @@ class Running(Home):
                                               "pc98run"), "--no-ask", path],
                 stderr=subprocess.PIPE)
             end = time.monotonic() + 20
-            while time.monotonic() < end and not any(
-                    name.endswith("/started")
-                    for name in tree(self.base + "/data")):
+            while time.monotonic() < end and not glob.glob(
+                    self.base + "/data/pc98run/titles/*/*/started"):
                 time.sleep(0.05)
             process.send_signal(number)
             self.assertEqual(process.communicate(timeout=20)[1], b"")
