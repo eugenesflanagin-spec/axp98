@@ -117,8 +117,30 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | R1-compiler-rules | 25 | functions that programs from Microsoft's Alpha compiler call |
 | L1-axp98-cpus | 1 | `AXP98_CPUS`: how many processors a program sees |
 | L2-axp98-own-dlls | 2 | `AXP98_OWN_DLLS`: a folder with libraries for one program |
+| N01-old-exports | 4 | functions that programs for Windows NT 3.x take from `ntdll` and `kernel32` |
+| N02-service-machine | 5 | a service of an Alpha program starts from the system folder for Alpha |
+| N03-font-in-program | 1 | fonts inside programs for Alpha |
+| N04-strupr | 1 | `_strupr` makes capital letters |
+| N05-old-process-list | 3 | the list of processes and the record of the file cache as programs up to NT 4 know them |
+| N06-job-list | 1 | an error instead of an exception when the service for planned jobs does not run |
+| N07-beep | 1 | `Beep` returns when the tone is over |
+| N08-toolbar-records | 1 | tool bars of programs for NT 3.1 |
+| N09-imagehlp-version | 1 | `imagehlp.dll` has a version |
+| N10-samss-start | 1 | the service `SamSs` starts by itself |
+| N11-net-errors | 2 | `NetpNtStatusToApiStatus`, which was only a stub |
+| N12-window-placement | 1 | `SetWindowPlacement` for programs of NT 3.x |
+| N13-service-list | 1 | the list of services in parts |
+| N14-user-list | 1 | the list of users in parts |
+| N15-uptime | 1 | the time since the start of the system as a floating point number |
+| N16-audit-table | 1 | the table of the audit policy, which was missing |
+| N17-registry-keys | 2 | two registry keys that old programs open |
+| N18-dependencies | 2 | what a service depends on |
+| N19-ime-functions | 1 | five functions of `imm32` that were only stubs |
+| N20-idle-process | 1 | the idle process in the list of processes that old programs get |
 
 A file can be in more than one patch.
+
+**N01 to N20** were made after a test with 430 old programs and libraries for Alpha, from Windows NT 3.1 to 4.0. Only N01, N02, N03 and a part of N05 are about Alpha. The others correct faults that i386 programs have in Wine 12.0-rc3, too. Each of them has a check in [`oldnt.sh`](../tests/wine/oldnt.sh) that failed before.
 
 **R1 is special.** Most of the rules that it follows are in no public document. They were first found by reading the machine code of Windows and of old programs, and the code was then written again. [How the Alpha rules were found](../../docs/how-the-alpha-rules-were-found.md) tells the whole story and says what is not proven.
 
@@ -130,6 +152,9 @@ A file can be in more than one patch.
 - Not tested: a real sound device, printing, 3D graphics, drawing with a real graphics card, game controllers, installers, programs that use the network. In a closed box, the sound recorder of Windows NT 4 played a tone that arrived at a silent sound server.
 - Two kinds of calls between programs are probably wrong and were not tested with old programs: asynchronous remote procedure calls (`NdrAsyncClientCall`), and calls of COM objects in another program with numbers of the type `float` as arguments.
 - A program that calls the memory functions of the Alpha compiler with a negative length can overwrite its own memory. Correct programs do not do that.
+- Old programs for administrators can do less than on Windows NT. Wine has no functions, or only empty ones, for user groups, for shares and open files of a server, for performance counters of other programs, and for SNMP. Services run with the rights of the user and not with those of the system.
+- A service of an Alpha program that was made with an older version of this Wine is still looked for in the folder for i386 programs. Remove it and make it again.
+- In old programs, the list of processes and the record of the file cache have the right form, but not all numbers in them are real. The numbers of the file cache are always 0. The idle process has one thread, also on a PC with many processors. Its time is all the time that no program of this Windows has used, so it also holds what your Linux programs use.
 - No test has run on a real Alpha computer.
 
 ## Licence, and a request

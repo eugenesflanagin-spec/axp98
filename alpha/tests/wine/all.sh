@@ -24,6 +24,7 @@ if [ -n "$T_MSVCRT" ]; then t crtcmp NOX=1 -- bash -c 'cp "$1/msvcrt.dll" /tmp/o
 else t crtcmp NOX=1 -- rules.sh crtcmp; fi
 v=; "$here/video.sh" "$AXP98_WORK/run/colours.avi" && v=/work/run/colours.avi || out "libs, video part" ffmpeg
 t libs NOX=1 -- libs.sh $v
+t oldnt -- oldnt.sh
 t system NOX=1 OWN="$T_MSVCRT" -- system.sh
 t msgbox -- msgbox.sh
 [ -n "$T_ULIB" ] && t ulib NOX=1 -- ulib.sh "$T_ULIB" || out ulib T_ULIB

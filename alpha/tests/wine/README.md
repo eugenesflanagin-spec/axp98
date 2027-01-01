@@ -116,6 +116,7 @@ reads the list of all fonts. The tests wait up to 180 seconds for a window. `exp
 | `suspend.c` | another thread stops a thread, reads and changes its registers; number of rounds as argument |
 | `pages.c` | page size of 8 KB: commit, protection, guard pages, fibers, numbers of pages |
 | `system.sh` | processor type, `AXP98_CPUS`, `AXP98_OWN_DLLS`, exit codes, missing libraries |
+| `oldnt.sh`, `oldnt.c` | what programs for Windows NT 3.1 to 4.0 expect: one check for each fault that was found with such programs. `oldnt.sh NAME` runs one check |
 | `msgbox.sh` | first window |
 | `input.sh` | typing, menus, saving, moving and closing windows, clipboard |
 | `mfc.sh` | wordpad and mspaint: formatted text and a drawing, saved and checked |

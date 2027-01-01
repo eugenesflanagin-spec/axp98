@@ -19,7 +19,7 @@ The code is our own. It was written from these public sources:
 - *Alpha Architecture Reference Manual*, 4th edition, and *Alpha Architecture Handbook*, version 4 (Compaq): instruction encodings and behaviour, load locked and store conditional.
 - *Microsoft Portable Executable and Common Object File Format Specification*, revision 6.0 (Microsoft, 1999): file headers, relocations, imports, exports and `.pdata`.
 
-A few facts about Windows NT were first found in the original programs, by running them and by reading their machine code. Where a public document has the same fact, the source files name the document. None of those programs is included. For the part that belongs to Wine, the page [How the Alpha rules were found](docs/how-the-alpha-rules-were-found.md) tells the whole story.
+A few facts about Windows NT were first found in the original programs, by running them and by reading their machine code. Where a public document has the same fact, the source files name the document. None of those programs is included. The same is true for the faults that the patches N01 to N20 of Wine repair: they were found by running old tools of Windows NT for Alpha and for i386 side by side. No machine code was read for them. For the part that belongs to Wine, the page [How the Alpha rules were found](docs/how-the-alpha-rules-were-found.md) tells the whole story.
 
 ## Alpha floating point (`alpha/src/fp.c`)
 

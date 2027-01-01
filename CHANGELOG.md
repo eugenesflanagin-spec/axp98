@@ -12,7 +12,27 @@
   - `apply.sh` applies the patches to Wine and stops at the first error;
   - `configure-desktop.sh` configures the complete Wine, with X11, Wayland, OpenGL, Vulkan, sound and printing, and stops when a part is missing;
   - `install.py` puts Wine, the processor module, the launcher and `axpdlls` into one folder. It refuses a build in which something important is missing.
-- `axpdlls` uses the Windows folder of `axp98` when no other is named. It shows names from program files as plain text, and does not look for a name that no library can have.
+- `axpdlls` uses the Windows folder of `axp98` when no other is named. It puts the run-time libraries of Visual C++, such as `mfc42.dll`, into the system folder too, because installation programs look for them there. When you use it again, it does the same with libraries that an older version has taken. Wine's own libraries stay as they are. It shows names from program files as plain text, and does not look for a name that no library can have.
+- **Programs of the time from Windows NT 3.1 to 4.0.** 430 files for Alpha from four old disc sets were tried, and these faults were repaired. Most of them were faults of Wine that i386 programs had too:
+  - functions that Windows NT 3.x for Alpha had in `ntdll` and `kernel32` are there, so programs of that time start;
+  - a service of an Alpha program starts. Before, it was looked for in the folder for i386 programs, and an i386 service with the same name ran instead. A service that was made before must be made again;
+  - fonts inside Alpha programs work. Some programs keep the pictures of their buttons there;
+  - `_strupr` makes capital letters again, so commands in small letters are understood;
+  - old programs that show processes and threads get the list as Windows NT 4 had it, with the idle process at the top. Without it, a process monitor of NT 3.1 divided by zero;
+  - a program that asks for planned jobs is no longer ended when the service for them does not run;
+  - `Beep` returns when the tone is over. Old programs use it as a clock;
+  - tool bars of programs for Windows NT 3.1 are complete;
+  - debugging tools that ask for the version of `imagehlp.dll` go on;
+  - a service that asks for the security functions of Windows while it starts no longer waits in vain;
+  - a missing function for error numbers of the network;
+  - programs for Windows NT 3.x can put their window where it was the last time;
+  - the list of services is complete when a program asks for it in parts;
+  - the list of users ends;
+  - the time since the start of the system is right in the performance functions;
+  - the table of the audit policy is there. It says that nothing is watched;
+  - two registry keys that old programs need are there;
+  - programs can ask what a service depends on;
+  - five functions for typing Japanese and Chinese no longer end the program that calls them. They still do nothing.
 - **Test tools for the Alpha half:**
   - `alpha/tests/sessions`: private desktop sessions with X11, Wayland, Xwayland and KWin, which operate windows from outside, listen to the sound and compare Wine's own tests between Alpha and i386. `desktop-run.sh` opens a program in a closed box on a real desktop; that was not tried yet;
   - `alpha/tests/accept`: checks of each milestone from a fresh build of the public patches, a scan for private details, and a check that nothing of your own Wine was changed. In the run of 31 December 2026 no check failed, but every milestone still has parts without a test;

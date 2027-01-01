@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] wine.inf: Start the service SamSs with the others.
+
+It was started when a program asked for it first. If a service asks while it starts itself, both wait for
+each other. Not specific to Alpha.
+---
+ loader/wine.inf.in | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/loader/wine.inf.in b/loader/wine.inf.in
+index 087811c..045752b 100644
+--- a/loader/wine.inf.in
++++ b/loader/wine.inf.in
+@@ -1008,7 +1008,7 @@ Description="Security Accounts Manager service"
+ DisplayName="Security Accounts Manager"
+ ServiceBinary="%11%\lsass.exe"
+ ServiceType=32
+-StartType=3
++StartType=2
+ ErrorControl=1
+ 
+ [ScardSvrService]
+-- 
+2.55.0
+

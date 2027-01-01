@@ -157,6 +157,10 @@ the command, which looks like this. `DISC` is a folder, a disc or an image file 
     ~/.local/lib/axp98/tools/axpdlls DISC --for PROGRAM.EXE
 
 The copies go to `C:\windows\alphadlls`, where all Alpha programs find them. A library that Wine has itself is never replaced.
+The run-time libraries of Visual C++, such as `mfc42.dll`, are also put into the system folder of the Alpha programs
+(`C:\windows\sysalpha`), because installation programs look for them there. To remove a library again, delete it in both folders.
+Older versions of `axpdlls` did not do that. If an installation program does not find a library that you have taken already,
+give the command again, with the name of the installation program. It puts the libraries of this kind into the system folder.
 `axpdlls` needs `bsdtar` for an image file and `cabextract` for most compressed files.
 
 ## Folders

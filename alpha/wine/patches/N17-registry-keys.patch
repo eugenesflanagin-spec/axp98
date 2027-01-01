@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:58:22 -0500
+Subject: [PATCH] wine.inf, wineboot: Add two registry keys that old programs open.
+
+Not specific to Alpha.
+---
+ loader/wine.inf.in           | 1 +
+ programs/wineboot/wineboot.c | 7 ++++++-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/loader/wine.inf.in b/loader/wine.inf.in
+index 045752b..d204d39 100644
+--- a/loader/wine.inf.in
++++ b/loader/wine.inf.in
+@@ -580,6 +580,7 @@ HKLM,%MciExtStr%,"wmx",,"MPEGVideo"
+ HKLM,%MciExtStr%,"wvx",,"MPEGVideo"
+ 
+ [Misc]
++HKU,.DEFAULT\Control Panel\Desktop,,16
+ HKLM,Software\Borland\Database Engine\Settings\SYSTEM\INIT,SHAREDMEMLOCATION,,9000
+ HKLM,Software\Clients,,16
+ HKLM,Software\Clients\Mail,,2,"Native Mail Client"
+diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
+index dcf4e8e..7cd61bd 100644
+--- a/programs/wineboot/wineboot.c
++++ b/programs/wineboot/wineboot.c
+@@ -807,10 +807,15 @@ static void create_bios_processor_values( HKEY system_key, const char *buf, UINT
+ /* create the volatile hardware registry keys */
+ static void create_hardware_registry_keys(void)
+ {
+-    HKEY system_key, bios_key;
++    HKEY system_key, bios_key, map_key;
+     UINT len;
+     char *buf;
+ 
++    /* what the drivers use would be here; programs of NT 4 expect that the key exists */
++    if (!RegCreateKeyExW( HKEY_LOCAL_MACHINE, L"Hardware\\ResourceMap", 0, NULL,
++                          REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &map_key, NULL ))
++        RegCloseKey( map_key );
++
+     len = GetSystemFirmwareTable( RSMB, 0, NULL, 0 );
+     if (!(buf = malloc( len ))) return;
+     len = GetSystemFirmwareTable( RSMB, 0, buf, len );
+-- 
+2.55.0
+

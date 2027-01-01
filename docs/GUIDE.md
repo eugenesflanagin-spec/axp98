@@ -151,13 +151,39 @@ The tools were the compiler **GCC** 16.2.1, **Python** 3.14.10 and QEMU 11.2.0. 
 
 ### 2.4 What these tests do not show
 
-- **Few real programs were tried:** on the Alpha side 13 small tools without Wine and 23 programs with it, on the PC-98 side 14 titles. Other programs do more surprising things.
+- **Few real programs were used for long:** on the Alpha side 13 small tools without Wine and 23 programs with it, on the PC-98 side 14 titles. [2.5](#25-older-alpha-programs-windows-nt-31-to-40) tells about a short test with many more Alpha files. Other programs do more surprising things.
 - **Recognition can be wrong.** How often `pc98run` is right about real old disks has not been counted.
 - **Without Wine, only two threads were tested at a time.**
 - **The Alpha engine was not compared with a real Alpha computer.** No test ran on a real Windows NT either.
-- **Alpha programs that you must install first were not tried.** Game controllers and programs that use a network were not tried either.
+- **Only one large installation program for Alpha was run to its end,** and what it had installed was not used afterwards. Game controllers and programs that use a network were not tried.
 - **Speed was not measured.** The only exceptions: the first start of `axp98` took about 30 seconds, and the windows of three small programs then came after about 4 seconds. A program that looks at every font of the PC, such as the character map of Windows NT 4.0, needed more than two minutes on a PC with thousands of fonts.
 - **Only one PC was used.** Other Linux systems and other processors have not been tried.
+
+### 2.5 Older Alpha programs: Windows NT 3.1 to 4.0
+
+On 31 December 2026, 430 files for Alpha from four old disc sets were tried in the closed box with Wine. Most of them are small tools for administrators and programmers. This was the result before the repairs:
+
+| Files | Result |
+|------|----------------------------------|
+| 139 | Did what was checked. That was one action or one look at the window for each program, not everything that it can do. |
+| 36 | Started, and were only looked at. |
+| 37 | Libraries. They were loaded and not used. |
+| 86 | Need something that was not there, for example a network, another program, a library that is not on the disc, or a function that Wine does not have. |
+| 60 | Did something wrong. |
+| 72 | Cannot run here: parts of Windows itself that control devices, and programs for **POSIX**, a set of rules for Unix programs. |
+
+Then 21 faults were repaired. Most of them were faults of Wine that programs for normal PCs had too. Programs for Windows NT 3.1 and 3.5 now find the system functions of that time. The tool bars of programs for Windows NT 3.1 are right, and so are button pictures that a program keeps in a font of its own. Old process lists and monitors show the idle process, as on Windows NT. Its time also holds what your Linux programs use. Many of the programs with these faults were run again, but not all 430 files.
+
+Some old tools for administrators still do not work:
+
+| What the tool does | What happens |
+|----------------------|--------------------|
+| Changes user accounts and groups | The tool stops or shows an error. |
+| Shows performance counters, for example the load of each program | The list is empty, or the tool does not end. |
+| Shows shared folders and who uses them | The tool shows an error. |
+| Asks other devices over SNMP, a language for network devices | The tool stops. |
+
+**Services:** a service is a program that runs in the background. Services for Alpha start now. If you made one with an older version of axp98, remove it and make it again.
 
 ## 3. The two old computers
 
@@ -669,7 +695,7 @@ Many Alpha programs need a **library** that Wine does not have. axp98 looks for 
 | `~/.local/lib/axp98/tools/axpdlls DISC NAME...` | Copies the libraries that you name, and others that they need. | You know the names. |
 | `--prefix` and a folder, with each of these `axpdlls` commands | Uses another Windows folder than that of axp98. | For the test box ([7.8](#78-the-test-box)). |
 
-`DISC` is a folder, a disc or an ISO file, which is a disc stored in one file. For an ISO file `axpdlls` needs the program `bsdtar`, and for most compressed files the program `cabextract`. The copies go into the folder `C:\windows\alphadlls`. A library that Wine has itself is never replaced.
+`DISC` is a folder, a disc or an ISO file, which is a disc stored in one file. For an ISO file `axpdlls` needs the program `bsdtar`, and for most compressed files the program `cabextract`. The copies go into the folder `C:\windows\alphadlls`. The libraries of Visual C++, such as `mfc42.dll` and `msvcp60.dll`, go into the system folder for Alpha programs too. Some installation programs look for them there and stop when they do not find them. If you took such a library with an older version of axp98, give the command again with the name of the installation program. A library that Wine has itself is never replaced.
 
 This project does not contain such files, and this guide does not say where to download them.
 
@@ -1356,6 +1382,7 @@ These are not settings for users. A programmer who builds the engine into anothe
 | **Patch** | A file that says what to change in the source code of a program. |
 | **PC-98** | NEC's family of personal computers for Japan, sold from 1982. The full name is PC-9800 series. |
 | **PC-9821** | The later PC-98 models, from 1992. |
+| **POSIX** | A set of rules for Unix programs. Old versions of Windows NT could run some of these programs. Wine cannot. |
 | **Prefix** | A folder in which Wine keeps the drive C: and the settings of a Windows. One PC can have several. |
 | **Processor** | The chip that carries out a program's instructions. It is also called CPU. |
 | **Processor core** | One of several complete processors inside one chip. Each core can work at the same time as the others. |
