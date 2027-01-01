@@ -15,6 +15,7 @@
 - `axpdlls` uses the Windows folder of `axp98` when no other is named.
 - **Programs of the time from Windows NT 3.1 to 4.0.** 430 files for Alpha from four old disc sets were tried, and these faults were repaired. Most of them were faults of Wine that i386 programs had too:
   - functions that Windows NT 3.x for Alpha had in `ntdll` and `kernel32` are there, so programs of that time start;
+  - a service of an Alpha program starts. Before, it was looked for in the folder for i386 programs, and an i386 service with the same name ran instead. A service that was made before must be made again;
 - **Test tools for the Alpha half:**
   - `alpha/tests/sessions`: private desktop sessions with X11, Wayland, Xwayland and KWin, which operate windows from outside, listen to the sound and compare Wine's own tests between Alpha and i386. `desktop-run.sh` opens a program in a closed box on a real desktop; that was not tried yet;
   - `alpha/tests/accept`: checks of each milestone from a fresh build of the public patches, a scan for private details, and a check that nothing of your own Wine was changed. In the run of 31 December 2026 no check failed, but every milestone still has parts without a test;

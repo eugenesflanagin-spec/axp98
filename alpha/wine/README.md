@@ -118,6 +118,7 @@ To remove axp98, delete `$FOLDER`, `$WORK`, `$COMPILER` and the link `~/.local/b
 | L1-axp98-cpus | 1 | `AXP98_CPUS`: how many processors a program sees |
 | L2-axp98-own-dlls | 2 | `AXP98_OWN_DLLS`: a folder with libraries for one program |
 | N01-old-exports | 4 | functions that programs for Windows NT 3.x take from `ntdll` and `kernel32` |
+| N02-service-machine | 5 | a service of an Alpha program starts from the system folder for Alpha |
 
 A file can be in more than one patch.
 

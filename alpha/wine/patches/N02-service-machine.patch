@@ -1,0 +1,126 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eugene Flanagin <eflanagin@pm.me>
+Date: Thu, 31 Dec 2026 18:04:39 -0500
+Subject: [PATCH] services: Start a service of an Alpha program from the system folder for Alpha.
+
+The service manager looked for every 32-bit service of system32 in syswow64. If a program for i386
+with the same name was there, it ran instead. Now the processor of the program that makes the
+service is kept in the value WOW64. A service that was made before keeps 1 there, which is i386.
+---
+ dlls/rpcrt4/rpc_transport.c   |  2 +-
+ programs/services/Makefile.in |  2 +-
+ programs/services/rpc.c       | 16 ++++++++++++++++
+ programs/services/services.c  | 11 ++++++++---
+ programs/services/services.h  |  1 +
+ 5 files changed, 27 insertions(+), 5 deletions(-)
+
+diff --git a/dlls/rpcrt4/rpc_transport.c b/dlls/rpcrt4/rpc_transport.c
+index ad59637..b715900 100644
+--- a/dlls/rpcrt4/rpc_transport.c
++++ b/dlls/rpcrt4/rpc_transport.c
+@@ -3137,7 +3137,7 @@ static const struct connection_ops conn_protseq_list[] = {
+     rpcrt4_conn_np_impersonate_client,
+     rpcrt4_conn_np_revert_to_self,
+     RPCRT4_default_inquire_auth_client,
+-    NULL
++    rpcrt4_ncalrpc_inquire_client_pid
+   },
+   { "ncalrpc",
+     { EPM_PROTOCOL_NCALRPC, EPM_PROTOCOL_PIPE },
+diff --git a/programs/services/Makefile.in b/programs/services/Makefile.in
+index 743d43a..d75d433 100644
+--- a/programs/services/Makefile.in
++++ b/programs/services/Makefile.in
+@@ -1,5 +1,5 @@
+ MODULE    = services.exe
+-IMPORTS   = rpcrt4 advapi32 userenv setupapi
++IMPORTS   = rpcrt4 advapi32 userenv setupapi kernelbase
+ ENABLE_ARCHS = $(HOST_ARCH)
+ 
+ EXTRADLLFLAGS = -mwindows
+diff --git a/programs/services/rpc.c b/programs/services/rpc.c
+index 2f4d4a5..f93a63a 100644
+--- a/programs/services/rpc.c
++++ b/programs/services/rpc.c
+@@ -565,6 +565,21 @@ static DWORD parse_dependencies(const WCHAR *dependencies, struct service_entry
+     return ERROR_SUCCESS;
+ }
+ 
++/* There can be more than one kind of 32-bit programs, each with a system directory of its own.
++ * Returns 0 for i386, and when it cannot be found out. */
++static USHORT get_client_wow64_machine(void)
++{
++    USHORT machine = 0, native;
++    HANDLE process;
++    ULONG pid;
++
++    if (I_RpcBindingInqLocalClientPID( NULL, &pid )) return 0;
++    if (!(process = OpenProcess( PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid ))) return 0;
++    if (!IsWow64Process2( process, &machine, &native ) || machine == IMAGE_FILE_MACHINE_I386) machine = 0;
++    CloseHandle( process );
++    return machine;
++}
++
+ static DWORD create_serviceW(
+     SC_RPC_HANDLE hSCManager,
+     LPCWSTR lpServiceName,
+@@ -614,6 +629,7 @@ static DWORD create_serviceW(
+     if (lpDisplayName && !*lpDisplayName) lpDisplayName = NULL;
+ 
+     entry->is_wow64 = is_wow64;
++    if (is_wow64) entry->wow64_machine = get_client_wow64_machine();
+     entry->config.dwServiceType = entry->status.dwServiceType = dwServiceType;
+     entry->config.dwStartType = dwStartType;
+     entry->config.dwErrorControl = dwErrorControl;
+diff --git a/programs/services/services.c b/programs/services/services.c
+index 127332c..48b4195 100644
+--- a/programs/services/services.c
++++ b/programs/services/services.c
+@@ -153,8 +153,11 @@ static DWORD load_service_config(HKEY hKey, struct service_entry *entry)
+     if ((err = load_reg_dword(hKey, L"Tag", &entry->config.dwTagId))) return err;
+     if ((err = load_reg_dword(hKey, L"PreshutdownTimeout", &entry->preshutdown_timeout))) return err;
+ 
+-    if (load_reg_dword(hKey, L"WOW64", &value) == 0 && value == 1)
++    if (load_reg_dword(hKey, L"WOW64", &value) == 0 && value)
++    {
+         entry->is_wow64 = TRUE;
++        if (value != 1) entry->wow64_machine = value;
++    }
+     if (load_reg_dword(hKey, L"DelayedAutoStart", &value) == 0 && value == 1)
+         entry->delayed_autostart = TRUE;
+ 
+@@ -242,7 +245,7 @@ DWORD save_service_config(struct service_entry *entry)
+ 
+     if (entry->is_wow64)
+     {
+-        if ((err = reg_set_dword_value(hKey, L"WOW64", TRUE))) goto cleanup;
++        if ((err = reg_set_dword_value(hKey, L"WOW64", entry->wow64_machine ? entry->wow64_machine : TRUE))) goto cleanup;
+     }
+ 
+     if (entry->config.dwTagId)
+@@ -801,7 +804,9 @@ static DWORD get_service_binary_path(const struct service_entry *service_entry,
+         if (wcsnicmp( system_dir, *path, len ))
+             return ERROR_SUCCESS;
+ 
+-        GetSystemWow64DirectoryW( system_dir, MAX_PATH );
++        if (!service_entry->wow64_machine ||
++            !GetSystemWow64Directory2W( system_dir, MAX_PATH, service_entry->wow64_machine ))
++            GetSystemWow64DirectoryW( system_dir, MAX_PATH );
+ 
+         redirected = malloc( (wcslen( *path ) + wcslen( system_dir )) * sizeof(WCHAR) );
+         if (!redirected)
+diff --git a/programs/services/services.h b/programs/services/services.h
+index 1d9dbfd..51e879e 100644
+--- a/programs/services/services.h
++++ b/programs/services/services.h
+@@ -63,6 +63,7 @@ struct service_entry
+     BOOL force_shutdown;
+     BOOL marked_for_delete;
+     BOOL is_wow64;
++    USHORT wow64_machine;  /* processor of the program that made the service, 0 for i386 */
+     BOOL delayed_autostart;
+     struct list handles;
+ };
+-- 
+2.55.0
+
